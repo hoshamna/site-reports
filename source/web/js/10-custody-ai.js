@@ -1,12 +1,12 @@
 // why the AI reading failed, in words the user can act on (shown after the failure message)
-function aiWhy(e){ const m=String(e&&(e.message||e.text)||e&&e.code||e||"").toLowerCase();
+function aiWhy(e){ const m=String(e&&e.code==="invalid_json"?"invalid_json":e&&(e.message||e.text)||e&&e.code||e||"").toLowerCase();
   let why;
   if(/sign in|not signed|jwt|401/.test(m)) why=tr("الخادم لم يتعرّف على دخولك — اخرج وادخل مرة أخرى");
   else if(/credit|balance|billing|quota/.test(m)) why=tr("رصيد مفتاح Claude في Supabase انتهى");
   else if(/x-api-key|api key|authentication|permission/.test(m)) why=tr("مفتاح Claude في Supabase غير صالح");
   else if(/overloaded|rate|429|529/.test(m)) why=tr("الخدمة مزدحمة الآن، جرّب بعد دقيقة");
   else if(/network|failed to fetch|load failed/.test(m)) why=tr("لا يوجد اتصال بالإنترنت");
-  else if(/invalid_json/.test(m)) why=tr("الصورة غير واضحة");
+  else if(/invalid_json/.test(m)) why=tr("الصورة غير واضحة: افرد الفاتورة وصوّرها قريبة في إضاءة جيدة، ويكفي أن يظهر اسم المحل والإجمالي");
   else why=String(e&&(e.message||e.code)||"").slice(0,90);
   return why?" — "+why:""; }
 /* ---- AI reading ---- */

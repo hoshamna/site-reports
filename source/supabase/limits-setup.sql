@@ -49,3 +49,11 @@ language sql stable security definer set search_path = public as $fn$
 $fn$;
 revoke all on function public.schema_status() from public, anon;
 grant execute on function public.schema_status() to authenticated;
+
+-- the key that makes sign-in passwords unguessable (read only by the accounts function on the server); made once, never changed
+create table if not exists public.app_secrets (id text primary key, value text not null);
+alter table public.app_secrets enable row level security;
+revoke all on public.app_secrets from anon, authenticated;
+insert into public.app_secrets (id, value)
+values ('pin_pepper', replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', ''))
+on conflict (id) do nothing;

@@ -219,3 +219,9 @@ select pg_temp.expect((select v from r where k = 'l_stranger') = 'false', 'limit
 
 -- which setup files have run
 select pg_temp.expect((select count(*) from jsonb_each(schema_status()) where value = 'true'::jsonb) = 8, 'status: all eight setup files are seen as run');
+
+select pg_temp.expect((select length(value) from app_secrets where id = 'pin_pepper') = 64, 'sign-in key made once by limits-setup.sql');
+set role authenticated; set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+do $$ begin perform 1 from app_secrets; insert into r values ('s_read', 'allowed'); exception when others then insert into r values ('s_read', 'denied'); end $$;
+reset role;
+select pg_temp.expect((select v from r where k = 's_read') = 'denied', 'sign-in key unreadable from the app, even for Hesham');

@@ -22,16 +22,30 @@ const pinOkFor = (role: string, p: unknown) => pinOk(p) && (role !== "admin" || 
 const MAX_FAILS = 5, LOCK_MS = 15 * 60 * 1000;
 const emailOf = (id: string) => `${id}@users.aseelalum.com`;
 const pwOld = (id: string, pin: string) => `Aseel!${pin}#${id}`; // الطريقة القديمة (معروفة)، تُستبدل عند أول دخول
-// the Auth password: an HMAC of id and PIN with a key derived from the server's secret, never known to the app
+// the Auth password: an HMAC of id and PIN with a random key kept in app_secrets (limits-setup.sql makes it; only the
+// server reads it). It does not depend on the service key, so rotating that key never locks anyone out.
+// Without that key (file not run yet) the old password form stays, so nothing breaks.
+let pepper: string | null | undefined;
+async function getPepper() {
+  if (pepper !== undefined) return pepper;
+  const { data, error } = await admin.from("app_secrets").select("value").eq("id", "pin_pepper").maybeSingle();
+  pepper = !error && data?.value ? String(data.value) : null;
+  return pepper;
+}
 async function pwOf(id: string, pin: string) {
+  const key = await getPepper();
+  if (!key) return pwOld(id, pin);
   const enc = new TextEncoder();
-  const k = await crypto.subtle.importKey("raw", enc.encode("aseel-pin-v2|" + SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const k = await crypto.subtle.importKey("raw", enc.encode("aseel-pin-v2|" + key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const sig = new Uint8Array(await crypto.subtle.sign("HMAC", k, enc.encode(id + "|" + pin)));
   return "Ap2!" + [...sig].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 48);
 }
+// a session, or null for a wrong password; any other trouble (Auth busy or down) is thrown, so it never counts as a wrong PIN
 async function grant(email: string, password: string) {
   const r = await fetch(`${URL_}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: ANON || SECRET, "content-type": "application/json" }, body: JSON.stringify({ email, password }) });
-  return r.ok ? await r.json() : null;
+  if (r.ok) return await r.json();
+  if (r.status === 400) return null;
+  throw new Error("auth unavailable " + r.status);
 }
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 async function legacyHash(id: string, pin: string) {
@@ -90,10 +104,11 @@ Deno.serve(async (req) => {
       const d = { ...(P.data || {}) } as Record<string, unknown>;
       const until = Number(d.lockUntil || 0);
       if (until > Date.now()) return json({ error: "locked", until }, 423);
-      let s = await grant(emailOf(id), await pwOf(id, pin));
-      if (!s) { // an account still on the old, guessable password: check it once, then move it to the new one
-        const old = await grant(emailOf(id), pwOld(id, pin));
-        if (old) { await admin.auth.admin.updateUserById(P.auth_id, { password: await pwOf(id, pin) }); s = old; }
+      const pw = await pwOf(id, pin), pwo = pwOld(id, pin);
+      let s = await grant(emailOf(id), pw);
+      if (!s && pw !== pwo) { // an account still on the old, guessable password: check it once, then move it to the new one
+        const old = await grant(emailOf(id), pwo);
+        if (old) { await admin.auth.admin.updateUserById(P.auth_id, { password: pw }); s = old; }
       }
       if (!s) {
         const fails = Number(d.fails || 0) + 1;

@@ -9,7 +9,7 @@ function render(){
   if(!(S.mode==="loading"||!S.setLoaded)){ const sp=document.getElementById("splash"); if(sp&&!sp.dataset.going){ sp.dataset.going="1"; const wait=Math.max(0,3300-(Date.now()-(window.__splashT0||0))); setTimeout(()=>{ sp.classList.add("gone"); setTimeout(()=>sp.remove(),500); },wait); } }
   if(S.mode==="loading"||!S.setLoaded){ app.innerHTML=`<div class="empty">جارٍ التحميل…</div>`; translate(app); return; }
   if(!S.user){ app.innerHTML=loginView(); translate(app); return; }
-  if(S.user.mustChange||S.pinView){ const keep=["au-new1","au-new2"].map(k=>(document.getElementById(k)||{}).value||""); app.innerHTML=pinChangeView(); translate(app); ["au-new1","au-new2"].forEach((k,i)=>{ const el=document.getElementById(k); if(el&&keep[i]) el.value=keep[i]; }); return; }
+  if(S.user.mustChange||S.pinWeak||S.pinView){ const keep=["au-new1","au-new2"].map(k=>(document.getElementById(k)||{}).value||""); app.innerHTML=pinChangeView(); translate(app); ["au-new1","au-new2"].forEach((k,i)=>{ const el=document.getElementById(k); if(el&&keep[i]) el.value=keep[i]; }); return; }
   const pw=document.getElementById("planWrap"); const sc=pw?[pw.scrollLeft,pw.scrollTop]:null; const wy=window.scrollY;
   if(isBuyer()){ S.view="buyer"; app.innerHTML = buyerView(); }
   else if(S.view==="site" && site()){ attachMarks(site()); app.innerHTML = siteView(site()); }

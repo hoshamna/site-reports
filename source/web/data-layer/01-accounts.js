@@ -27,15 +27,22 @@
  else setTimeout(()=>{ A.ready=true; emitAuth(); },0);
  const tokenHdr=()=>A.session?{Authorization:"Bearer "+A.session.access_token}:{};
  async function fn(name,body){ let r; try{ r=await fetch(SB_URL+"/functions/v1/"+name,{method:"POST",headers:{"content-type":"application/json",apikey:SB_KEY,...tokenHdr()},body:JSON.stringify(body)}); }catch(e){ throw new Error("network"); }
-   const j=await r.json().catch(()=>({})); if(!r.ok){ const e=new Error(j.error||("HTTP "+r.status)); e.status=r.status; throw e; } return j; }
+   const j=await r.json().catch(()=>({})); if(!r.ok){ const e=new Error(j.error||("HTTP "+r.status)); e.status=r.status; e.left=j.left; e.until=j.until; throw e; } return j; }
  const emailOf=id=>`${id}@users.aseelalum.com`, pwOf=(id,pin)=>`Aseel!${pin}#${id}`;
- async function signIn(id,pin){ const {error}=await sb.auth.signInWithPassword({email:emailOf(id),password:pwOf(id,pin)}); if(error){ const e=new Error(error.message); e.status=error.status===400?401:error.status; throw e; } }
+ async function signInDirect(id,pin){ const {error}=await sb.auth.signInWithPassword({email:emailOf(id),password:pwOf(id,pin)}); if(error){ const e=new Error(error.message); e.status=error.status===400?401:error.status; throw e; } return {}; }
+ // sign-in goes through the accounts function (lockout after 5 wrong PINs; the Auth password is not guessable).
+ // While the function on the server is still the older one (no «login»), the direct way is used.
+ async function signIn(id,pin){ let j;
+   try{ j=await fn("accounts",{action:"login",id,pin}); }
+   catch(e){ if(/unknown action/i.test(String(e.message))) return signInDirect(id,pin); throw e; }
+   const {error}=await sb.auth.setSession({access_token:j.access_token,refresh_token:j.refresh_token}); if(error) throw new Error(error.message);
+   return {weak:!!j.weak}; }
  const refresh=async()=>{ await loadProfiles(); emitAuth(); };
  window.__auth={
   onChange:f=>{ A.subs.add(f); if(A.ready) setTimeout(()=>f(authState()),0); return ()=>A.subs.delete(f); },
   list:async()=>{ const {data,error}=await sb.rpc("login_list"); if(error) throw new Error(error.message); return data||[]; },
-  signIn:async(u,pin)=>{ if(u.legacy) await fn("accounts",{action:"claim",id:u.id,pin}); await signIn(u.id,pin); },
-  bootstrap:async(name,pin)=>{ const j=await fn("accounts",{action:"bootstrap",name,pin}); await signIn(j.id,pin); },
+  signIn:async(u,pin)=>{ if(u.legacy) await fn("accounts",{action:"claim",id:u.id,pin}); return await signIn(u.id,pin); },
+  bootstrap:async(name,pin)=>{ const j=await fn("accounts",{action:"bootstrap",name,pin}); return await signIn(j.id,pin); },
   signOut:async()=>{ await sb.auth.signOut(); },
   setPin:async(id,pin)=>{ await fn("accounts",{action:"setPin",id,pin}); await refresh(); },
   create:async(name,role,pin)=>{ await fn("accounts",{action:"create",name,role,pin}); await refresh(); },

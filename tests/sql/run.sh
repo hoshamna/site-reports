@@ -24,5 +24,7 @@ run -f "$SB/audit-setup.sql"   # must be safe to run twice
 psql -q -d "$DB" -c "update settings set data = data || '{\"staff\":[{\"id\":\"e1\",\"name\":\"A\",\"salary\":1000}],\"payDraft\":{\"2026-11\":{\"e1\":{\"other\":-50}}},\"payCarry\":{\"emp\":\"e1\",\"amount\":4000},\"payAppr\":{\"2026-10\":{\"by\":\"GM\",\"paper\":true}}}' where id = 'company'" >/dev/null
 run -f "$SB/payroll-setup.sql"
 run -f "$SB/payroll-setup.sql"   # must be safe to run twice
+run -f "$SB/limits-setup.sql"
+run -f "$SB/limits-setup.sql"   # must be safe to run twice
 psql -q -v ON_ERROR_STOP=1 -d "$DB" -f checks.sql 2>&1 | sed -n -e 's/^.*NOTICE:  //p' -e 's/^.*ERROR:  /❌ /p'; [ "${PIPESTATUS[0]}" -eq 0 ] || exit 1
 echo "SQL checks passed"

@@ -13,7 +13,8 @@ function run(fnFile, script) {
 let handler; const sent = [];
 globalThis.Deno = { serve: (h) => { handler = h; }, env: { get: (k) => ({ SUPABASE_URL: "https://x.supabase.co", ANTHROPIC_API_KEY: "k", SUPABASE_ANON_KEY: "a" })[k] } };
 globalThis.fetch = async (url, init) => { sent.push({ url: String(url), body: init && init.body });
-  if (String(url).includes("/auth/v1/user")) return new Response("{}", { status: /Bearer good/.test(init.headers.Authorization || "") ? 200 : 401 });
+  if (String(url).includes("/auth/v1/user")) return new Response("{}", { status: /Bearer (good|limited)/.test(init.headers.Authorization || "") ? 200 : 401 });
+  if (String(url).includes("/rpc/api_take")) return new Response(/limited/.test(init.headers.Authorization || "") ? "false" : "true", { status: 200 });
   if (String(url).includes("anthropic")) return new Response(JSON.stringify({ content: [{ type: "text", text: "{\\"ok\\":1}" }] }), { status: 200 });
   return new Response("[]", { status: 200 }); };
 await import("./${fnFile}");
@@ -31,7 +32,9 @@ test("read-doc starts, answers the browser's preflight, reads invoices and summa
     const inv = await call("POST", { authorization: "Bearer good", apikey: "pk" }, { kind: "invoice", image: "aGVsbG8=", mediaType: "image/jpeg", lang: "ar" });
     const notes = await call("POST", { authorization: "Bearer good", apikey: "pk" }, { kind: "notes", text: "ركبنا الفريم", lang: "ar" });
     const anon = await call("POST", { apikey: "pk" }, { kind: "invoice", image: "aGVsbG8=" });
-    console.log(JSON.stringify({ pre, inv, notes, anon }));`);
+    const lim = await call("POST", { authorization: "Bearer limited", apikey: "pk" }, { kind: "invoice", image: "aGVsbG8=", mediaType: "image/jpeg" });
+    console.log(JSON.stringify({ pre, inv, notes, anon, lim }));`);
+  assert.equal(r.lim.status, 429, "over the user's limit: refused before Anthropic is called");
   assert.equal(r.pre.cors, "*");
   assert.equal(r.inv.status, 200); assert.equal(JSON.parse(r.inv.body).text, '{"ok":1}'); assert.equal(r.inv.cors, "*");
   assert.equal(r.notes.status, 200);

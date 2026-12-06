@@ -1,6 +1,9 @@
 // Supabase Edge Function: accounts
 // حسابات الدخول لتطبيق أصيل: إنشاء المستخدمين وتغيير الرموز والصلاحيات — على الخادم فقط
-// الأوامر: claim | bootstrap | create | setPin | update | delete
+// الأوامر: login | claim | bootstrap | create | setPin | update | delete
+// الدخول (Dec 2026): يمر عبر هذه الدالة. 5 محاولات خاطئة تقفل الحساب 15 دقيقة. وكلمة مرور الحساب في Auth
+// لم تعد تُبنى من الرمز بطريقة معروفة، بل بمفتاح سري على الخادم، فلا يمكن تخمينها بالدخول المباشر إلى Auth.
+// حسابات الإدارة تحتاج رمزاً من 6 أرقام.
 // عند النشر: أوقف «Verify JWT» لهذه الدالة (الدالة تتحقق من المستخدم بنفسها)
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
@@ -12,10 +15,24 @@ const URL_ = Deno.env.get("SUPABASE_URL") ?? "";
 const SECRET = Deno.env.get("SERVICE_KEY") || Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
 const admin = createClient(URL_, SECRET, { auth: { persistSession: false, autoRefreshToken: false } });
 
+const ANON = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
 const ROLES = ["admin", "eng", "buyer"];
 const pinOk = (p: unknown) => typeof p === "string" && /^\d{4,6}$/.test(p);
+const pinOkFor = (role: string, p: unknown) => pinOk(p) && (role !== "admin" || String(p).length >= 6);
+const MAX_FAILS = 5, LOCK_MS = 15 * 60 * 1000;
 const emailOf = (id: string) => `${id}@users.aseelalum.com`;
-const pwOf = (id: string, pin: string) => `Aseel!${pin}#${id}`; // يُبنى بنفس الطريقة داخل التطبيق
+const pwOld = (id: string, pin: string) => `Aseel!${pin}#${id}`; // الطريقة القديمة (معروفة)، تُستبدل عند أول دخول
+// the Auth password: an HMAC of id and PIN with a key derived from the server's secret, never known to the app
+async function pwOf(id: string, pin: string) {
+  const enc = new TextEncoder();
+  const k = await crypto.subtle.importKey("raw", enc.encode("aseel-pin-v2|" + SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", k, enc.encode(id + "|" + pin)));
+  return "Ap2!" + [...sig].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 48);
+}
+async function grant(email: string, password: string) {
+  const r = await fetch(`${URL_}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: ANON || SECRET, "content-type": "application/json" }, body: JSON.stringify({ email, password }) });
+  return r.ok ? await r.json() : null;
+}
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 async function legacyHash(id: string, pin: string) {
   const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("aseel|" + id + "|" + pin));
@@ -35,16 +52,16 @@ async function caller(req: Request) {
 // ينشئ حساب Auth (أو يحدّث رمزه إن وُجد) ويعيد معرّفه
 async function upsertAuth(id: string, pin: string, authId?: string | null) {
   if (authId) {
-    const { error } = await admin.auth.admin.updateUserById(authId, { password: pwOf(id, pin) });
+    const { error } = await admin.auth.admin.updateUserById(authId, { password: await pwOf(id, pin) });
     if (error) throw error; return authId;
   }
-  const { data, error } = await admin.auth.admin.createUser({ email: emailOf(id), password: pwOf(id, pin), email_confirm: true, app_metadata: { app_id: id } });
+  const { data, error } = await admin.auth.admin.createUser({ email: emailOf(id), password: await pwOf(id, pin), email_confirm: true, app_metadata: { app_id: id } });
   if (error) {
     // الحساب موجود من محاولة سابقة: ابحث عنه وحدّث رمزه
     const { data: list } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
     const ex = list?.users?.find((x) => x.email === emailOf(id));
     if (!ex) throw error;
-    await admin.auth.admin.updateUserById(ex.id, { password: pwOf(id, pin) });
+    await admin.auth.admin.updateUserById(ex.id, { password: await pwOf(id, pin) });
     return ex.id;
   }
   return data.user.id;
@@ -63,6 +80,30 @@ Deno.serve(async (req) => {
   try {
     const b = await req.json().catch(() => ({}));
     const action = String(b.action || "");
+
+    // الدخول: 5 محاولات خاطئة تقفل الحساب 15 دقيقة؛ يعيد جلسة الدخول للتطبيق
+    if (action === "login") {
+      const id = String(b.id || ""), pin = b.pin;
+      if (!pinOk(pin)) return fail("bad pin");
+      const { data: P } = await admin.from("profiles").select("*").eq("id", id).maybeSingle();
+      if (!P || !P.auth_id) return fail("no user", 404);
+      const d = { ...(P.data || {}) } as Record<string, unknown>;
+      const until = Number(d.lockUntil || 0);
+      if (until > Date.now()) return json({ error: "locked", until }, 423);
+      let s = await grant(emailOf(id), await pwOf(id, pin));
+      if (!s) { // an account still on the old, guessable password: check it once, then move it to the new one
+        const old = await grant(emailOf(id), pwOld(id, pin));
+        if (old) { await admin.auth.admin.updateUserById(P.auth_id, { password: await pwOf(id, pin) }); s = old; }
+      }
+      if (!s) {
+        const fails = Number(d.fails || 0) + 1;
+        if (fails >= MAX_FAILS) { d.fails = 0; d.lockUntil = Date.now() + LOCK_MS; } else { d.fails = fails; delete d.lockUntil; }
+        await admin.from("profiles").update({ data: d }).eq("id", id);
+        return d.lockUntil ? json({ error: "locked", until: d.lockUntil }, 423) : json({ error: "wrong pin", left: MAX_FAILS - fails }, 401);
+      }
+      if (d.fails || d.lockUntil) { delete d.fails; delete d.lockUntil; await admin.from("profiles").update({ data: d }).eq("id", id); }
+      return json({ access_token: s.access_token, refresh_token: s.refresh_token, weak: P.role === "admin" && String(pin).length < 6 });
+    }
 
     // أول دخول بعد التحديث: يتحقق من الرمز القديم وينشئ الحساب بنفس الرمز
     if (action === "claim") {
@@ -103,9 +144,11 @@ Deno.serve(async (req) => {
       if (!pinOk(pin)) return fail("bad pin");
       if (!self && !isAdmin) return fail("forbidden", 403);
       const { data: P } = await admin.from("profiles").select("*").eq("id", id).maybeSingle();
+      if (P && !pinOkFor(P.role, pin)) return fail("admin pin 6", 400);
       if (P) {
         await upsertAuth(id, pin, P.auth_id);
-        await admin.from("profiles").update({ data: { ...(P.data || {}), mustChange: !self }, updated_at: new Date().toISOString() }).eq("id", id);
+        const nd = { ...(P.data || {}), mustChange: !self }; delete nd.fails; delete nd.lockUntil;
+        await admin.from("profiles").update({ data: nd, updated_at: new Date().toISOString() }).eq("id", id);
         return json({ ok: true });
       }
       // مستخدم قديم لم يدخل بعد: أنشئ حسابه مباشرة بالرمز الجديد
@@ -122,6 +165,7 @@ Deno.serve(async (req) => {
     if (action === "create") {
       const name = String(b.name || "").trim(), role = String(b.role || ""), pin = b.pin;
       if (!name || !ROLES.includes(role) || !pinOk(pin)) return fail("bad input");
+      if (!pinOkFor(role, pin)) return fail("admin pin 6", 400);
       if (await nameTaken(name)) return fail("name exists", 409);
       const id = newId(); const authId = await upsertAuth(id, pin);
       const { error } = await admin.from("profiles").insert({ id, auth_id: authId, name, role, data: { mustChange: true } });

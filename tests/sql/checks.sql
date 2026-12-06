@@ -204,3 +204,15 @@ set role authenticated; set request.jwt.claim.sub = '22222222-2222-2222-2222-222
 insert into r select 'p_b', count(*)::text from payroll;
 reset role;
 select pg_temp.expect((select v from r where k = 'p_b') = '0', 'payroll: a buyer sees none of it');
+
+-- usage limits for the reading and notification functions
+set role authenticated; set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+do $$ declare ok int := 0; begin for i in 1..65 loop if api_take('read') then ok := ok + 1; end if; end loop; insert into r values ('l_read', ok::text); end $$;
+insert into r values ('l_push', api_take('push')::text);
+reset role;
+select pg_temp.expect((select v from r where k = 'l_read') = '60', 'limits: 60 readings per 10 minutes, then refused');
+select pg_temp.expect((select v from r where k = 'l_push') = 'true', 'limits: each kind counted apart');
+set role authenticated; set request.jwt.claim.sub = '55555555-5555-5555-5555-555555555555';
+insert into r values ('l_stranger', api_take('read')::text);
+reset role;
+select pg_temp.expect((select v from r where k = 'l_stranger') = 'false', 'limits: a sign-in without an app account gets nothing');

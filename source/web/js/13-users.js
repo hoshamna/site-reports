@@ -4,8 +4,9 @@ S.user=null; S.setLoaded=false; S.profiles=[]; S.loginList=null;
 const users = () => S.profiles||[];
 const AU = () => window.__auth;
 function authMsg(e){ const m=String(e&&e.message||e||""); const st=e&&e.status;
-  if(st===401||/invalid login|wrong pin/i.test(m)) return "الرمز غير صحيح";
-  if(st===423||/locked/i.test(m)) return "توقف الدخول بعد محاولات خاطئة كثيرة. اطلب من صاحب الصلاحيات الكاملة رمزاً جديداً";
+  if(st===401||/invalid login|wrong pin/i.test(m)) return e&&e.left!=null?`الرمز غير صحيح — بقيت ${e.left} ${e.left===1?"محاولة":"محاولات"} قبل إقفال الحساب 15 دقيقة`:"الرمز غير صحيح";
+  if(st===423||/locked/i.test(m)) return e&&e.until?`الحساب مقفل حتى ${new Date(e.until).toTimeString().slice(0,5)} بسبب محاولات خاطئة كثيرة. أو اطلب من صاحب الصلاحيات الكاملة رمزاً جديداً`:"توقف الدخول بعد محاولات خاطئة كثيرة. اطلب من صاحب الصلاحيات الكاملة رمزاً جديداً";
+  if(/admin pin 6/i.test(m)) return "حسابات الصلاحيات الكاملة تحتاج رمزاً من 6 أرقام";
   if(st===429||/rate|too many/i.test(m)) return "محاولات كثيرة، انتظر دقيقة ثم حاول مرة أخرى";
   if(/name exists/i.test(m)) return "هذا الاسم موجود";
   if(/network|fetch/i.test(m)) return "تعذر الاتصال، تحقق من الإنترنت";
@@ -36,10 +37,12 @@ function payProbeRun(uid){ if(!window.__payProbe) return; window.__payProbe().th
   if(v===null){ setTimeout(()=>payProbeRun(uid),5000); return; } S.payDb=v; if(v===true&&S._payDocs) payMergeDb(S._payDocs); render(); }); }
 function userChip(){ return S.user?`<span class="userchip"><bdi class="u">${esc(S.user.name)}</bdi><button class="ghost xs" data-act="aumypin" aria-label="تغيير رمز الدخول">🔑</button><button class="logoutbtn" data-act="aulogoutask"><span aria-hidden="true">🚪</span> <span>خروج</span></button></span>`:""; }
 function logoutSheet(){ return `<div class="sheet logoutsheet" role="dialog" aria-label="تسجيل الخروج؟"><h3>🚪 <span>تسجيل الخروج؟</span></h3><p class="muted" style="margin:4px 0 12px"><span>ستحتاج إلى رمز الدخول (PIN) للدخول مرة أخرى.</span></p><div class="row"><button class="logoutyes big" data-act="aulogout">نعم، خروج</button><button class="ghost" data-act="aulogoutno">إلغاء</button></div></div>`; }
-function pinChangeView(){ const forced=!!S.user.mustChange;
+// full-access accounts need a 6-digit PIN (Dec 2026): one with a shorter PIN is asked to change it after signing in
+const pinMinFor=r=>r==="admin"?6:4;
+function pinChangeView(){ const forced=!!S.user.mustChange||!!S.pinWeak, min=pinMinFor(role());
   return `<div class="top"><div class="brand"><span class="eyebrow u">${esc(coName())}</span><h1>🔑 ${forced?"اختر رمز دخول جديداً":"تغيير رمز الدخول"}</h1></div><button class="lang ghost" data-act="lang"><bdi class="u">${lang==="en"?"عربي":"English"}</bdi></button></div>
-   <div class="panel loginbox"><p style="margin:0"><b><bdi class="u">${esc(S.user.name)}</bdi></b>${forced?"، هذا أول دخول لك. اختر رمزاً خاصاً بك لا يعرفه غيرك.":""}</p>
-    <label>الرمز الجديد (4 إلى 6 أرقام)<input id="au-new1" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="new-password" dir="ltr"></label>
+   <div class="panel loginbox"><p style="margin:0"><b><bdi class="u">${esc(S.user.name)}</bdi></b>${S.pinWeak&&!S.user.mustChange?"، حسابات الصلاحيات الكاملة تحتاج الآن رمزاً من 6 أرقام لحماية أفضل. اختر رمزاً جديداً.":forced?"، هذا أول دخول لك. اختر رمزاً خاصاً بك لا يعرفه غيرك.":""}</p>
+    <label>${min===6?"الرمز الجديد (6 أرقام)":"الرمز الجديد (4 إلى 6 أرقام)"}<input id="au-new1" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="new-password" dir="ltr"></label>
     <label>أعد كتابة الرمز الجديد<input id="au-new2" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="new-password" dir="ltr"></label>
     <div class="row"><button class="primary big" data-act="aupinset">حفظ الرمز الجديد</button>${forced?`<button class="ghost" data-act="aulogout">خروج</button>`:`<button class="ghost" data-act="aupinx">إلغاء</button>`}</div></div>`; }
 function loginView(){
@@ -182,19 +185,19 @@ app.addEventListener("click", async e=>{
   else if(a==="aumypin"){ S.pinView=true; render(); setTimeout(()=>{ const el=document.getElementById("au-new1"); el&&el.focus(); },50); }
   else if(a==="aupinx"){ S.pinView=false; render(); }
   else if(a==="aupinset"){ if(!S.user) return; const p1=val("au-new1"), p2=val("au-new2");
-    if(!pinOk(p1)){ toast("الرمز من 4 إلى 6 أرقام"); return; } if(p1!==p2){ toast("الرمزان غير متطابقين"); const el=document.getElementById("au-new2"); if(el){ el.value=""; el.focus(); } return; }
-    b.disabled=true; try{ await AU().setPin(S.user.id,p1); S.user.mustChange=false; S.pinView=false; render(); toast("✓ تم حفظ رمزك الجديد"); }catch(err){ b.disabled=false; toast(authMsg(err)); } }
+    if(!pinOk(p1)){ toast("الرمز من 4 إلى 6 أرقام"); return; } if(p1.length<pinMinFor(role())){ toast("حسابات الصلاحيات الكاملة تحتاج رمزاً من 6 أرقام"); return; } if(p1!==p2){ toast("الرمزان غير متطابقين"); const el=document.getElementById("au-new2"); if(el){ el.value=""; el.focus(); } return; }
+    b.disabled=true; try{ await AU().setPin(S.user.id,p1); S.user.mustChange=false; S.pinWeak=false; S.pinView=false; render(); toast("✓ تم حفظ رمزك الجديد"); }catch(err){ b.disabled=false; toast(authMsg(err)); } }
   else if(a==="auopen"){ S.usersOpen=!b.closest("details").open; }
   else if(a==="ausetup"){ const name=val("au-name").trim(), pin=val("au-pin"); if(!name){ toast("اكتب الاسم"); return; } if(!pinOk(pin)){ toast("الرمز من 4 إلى 6 أرقام"); return; }
     b.disabled=true; try{ await AU().bootstrap(name,pin); S.usersOpen=true; toast("أهلاً "+name+" — أضف بقية المستخدمين من «المستخدمون والصلاحيات»"); }catch(err){ b.disabled=false; toast(authMsg(err)); } }
   else if(a==="aulogin"){ const u=(S.loginList||[]).find(x=>x.id===S.loginPick); const pin=val("au-pin"); if(!u) return; if(!pinOk(pin)){ toast("الرمز من 4 إلى 6 أرقام"); return; }
     b.disabled=true; b.textContent=tr("جارٍ الدخول…");
-    try{ await AU().signIn(u,pin); window.scrollTo(0,0); }
+    try{ const r=await AU().signIn(u,pin); if(r&&r.weak) S.pinWeak=true; window.scrollTo(0,0); }
     catch(err){ b.disabled=false; b.textContent=tr("دخول"); toast(authMsg(err)); const el=document.getElementById("au-pin"); if(el){ el.value=""; el.focus(); } } }
   else if(a==="auadd"){ if(!isAdmin()) return; const name=val("au-add-name").trim(), pin=val("au-add-pin"), r=val("au-add-role")||"admin";
-    if(!name){ toast("اكتب الاسم"); return; } if(users().some(x=>x.name.trim()===name)){ toast("هذا الاسم موجود"); return; } if(!pinOk(pin)){ toast("الرمز من 4 إلى 6 أرقام"); return; }
+    if(!name){ toast("اكتب الاسم"); return; } if(users().some(x=>x.name.trim()===name)){ toast("هذا الاسم موجود"); return; } if(!pinOk(pin)){ toast("الرمز من 4 إلى 6 أرقام"); return; } if(pin.length<pinMinFor(r)){ toast("حسابات الصلاحيات الكاملة تحتاج رمزاً من 6 أرقام"); return; }
     b.disabled=true; try{ await AU().create(name,r,pin); S.usersOpen=true; toast("تمت إضافة "+name); render(); }catch(err){ b.disabled=false; toast(authMsg(err)); } }
-  else if(a==="aunewpin"){ if(!isAdmin()) return; const u=users().find(x=>x.id===id); const pin=val("au-np-"+id); if(!u) return; if(!pinOk(pin)){ toast("الرمز من 4 إلى 6 أرقام"); return; }
+  else if(a==="aunewpin"){ if(!isAdmin()) return; const u=users().find(x=>x.id===id); const pin=val("au-np-"+id); if(!u) return; if(!pinOk(pin)){ toast("الرمز من 4 إلى 6 أرقام"); return; } if(pin.length<pinMinFor(u.role)){ toast("حسابات الصلاحيات الكاملة تحتاج رمزاً من 6 أرقام"); return; }
     b.disabled=true; try{ await AU().setPin(u.id,pin); S.usersOpen=true; toast("تم تغيير الرمز"); render(); }catch(err){ b.disabled=false; toast(authMsg(err)); } }
   else if(a==="audel"){ if(!isAdmin()) return; const k="au"+id; if(S.armed===k){ S.armed=null; S.usersOpen=true; try{ await AU().del(id); toast("🗑️ تم حذف المستخدم"); }catch(err){ toast(authMsg(err)); } render(); } else { S.armed=k; S.usersOpen=true; setTimeout(()=>{ if(S.armed===k){ S.armed=null; render(); } },4000); render(); } }
 });

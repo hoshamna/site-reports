@@ -4,6 +4,7 @@ function aiWhy(e){ const m=String(e&&e.code==="invalid_json"?"invalid_json":e&&(
   if(/sign in|not signed|jwt|401/.test(m)) why=tr("الخادم لم يتعرّف على دخولك — اخرج وادخل مرة أخرى");
   else if(/credit|balance|billing|quota/.test(m)) why=tr("رصيد مفتاح Claude في Supabase انتهى");
   else if(/x-api-key|api key|authentication|permission/.test(m)) why=tr("مفتاح Claude في Supabase غير صالح");
+  else if(/^limit$|\blimit\b/.test(m)) why=tr("بلغت حد القراءات المسموح (60 كل 10 دقائق)، جرّب بعد قليل");
   else if(/overloaded|rate|429|529/.test(m)) why=tr("الخدمة مزدحمة الآن، جرّب بعد دقيقة");
   else if(/network|failed to fetch|load failed/.test(m)) why=tr("لا يوجد اتصال بالإنترنت");
   else if(/invalid_json/.test(m)) why=tr("الصورة غير واضحة: افرد الفاتورة وصوّرها قريبة في إضاءة جيدة، ويكفي أن يظهر اسم المحل والإجمالي");

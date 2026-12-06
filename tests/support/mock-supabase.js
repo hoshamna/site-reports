@@ -63,6 +63,8 @@
       onAuthStateChange:f=>{ authSubs.add(f); setTimeout(()=>f("INITIAL_SESSION",session),0); return {data:{subscription:{unsubscribe(){authSubs.delete(f);}}}}; },
       signInWithPassword:async({email,password})=>{ await new Promise(r=>setTimeout(r,10)); const u=DB.users[email]; if(!u||u.password!==password) return {error:{message:"Invalid login credentials",status:400}};
         session={access_token:"tok-"+u.id,user:{id:u.id,email}}; SV("session",session); fireAuth("SIGNED_IN"); return {data:{session},error:null}; },
+      setSession:async({access_token})=>{ const uid=String(access_token||"").replace(/^tok-/,""); const u=Object.entries(DB.users).find(([,x])=>x.id===uid); if(!u) return {error:{message:"bad token"}};
+        session={access_token,user:{id:uid,email:u[0]}}; SV("session",session); fireAuth("SIGNED_IN"); return {data:{session},error:null}; },
       signOut:async()=>{ session=null; SV("session",null); fireAuth("SIGNED_OUT"); return {error:null}; } },
     from:q,
     rpc:async(n,args)=>{
@@ -98,6 +100,13 @@
       const tok=(init.headers.Authorization||"").replace("Bearer tok-",""); const caller=Object.values(DB.profiles).find(p=>p.auth_id===tok);
       if(b.action==="claim"){ const L=DB.legacy_pins[b.id]; if(!L) return R({error:"no legacy"},404); if(await sha("aseel|"+b.id+"|"+b.pin)!==L.h){ L.fails++; save(); return R({error:"wrong pin"},401); }
         DB.profiles[b.id]={id:b.id,auth_id:mk(b.id,b.pin),name:L.name,role:L.role,data:L.data}; delete DB.legacy_pins[b.id]; save(); return R({ok:true}); }
+      // sign-in through the function, as accounts.ts: 5 wrong PINs lock the account for 15 minutes
+      if(b.action==="login"){ if(window.__oldAccountsFn) return R({error:"unknown action"},400);
+        const P=DB.profiles[b.id]; if(!P) return R({error:"no user"},404); const d=P.data||(P.data={});
+        if((d.lockUntil||0)>Date.now()) return R({error:"locked",until:d.lockUntil},423);
+        const U=DB.users[em(b.id)]; if(!U||U.password!==pw(b.id,b.pin)){ const f=(d.fails||0)+1; if(f>=5){ d.fails=0; d.lockUntil=Date.now()+15*60000; save(); return R({error:"locked",until:d.lockUntil},423); } d.fails=f; save(); return R({error:"wrong pin",left:5-f},401); }
+        delete d.fails; delete d.lockUntil; save();
+        return R({access_token:"tok-"+U.id,refresh_token:"r-"+U.id,weak:!!window.__weakPinCheck&&P.role==="admin"&&String(b.pin).length<6}); }
       if(!caller) return R({error:"not signed in"},401);
       if(b.action==="setPin"){ const self=b.id===caller.id; if(!self&&caller.role!=="admin") return R({error:"forbidden"},403); const P=DB.profiles[b.id]; mk(b.id,b.pin); P.data={...P.data,mustChange:!self}; save(); notify("profiles","UPDATE",{id:b.id,data:{}}); return R({ok:true}); }
       if(caller.role!=="admin") return R({error:"forbidden"},403);

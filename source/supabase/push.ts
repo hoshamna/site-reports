@@ -62,6 +62,19 @@ async function signedIn(req) {
   try { const r = await fetch(`${Deno.env.get("SUPABASE_URL")}/auth/v1/user`, { headers: { apikey: key, Authorization: auth } }); return r.ok; } catch (_) { return false; }
 }
 
+// one use counted against the user's limit (limits-setup.sql); also refuses a sign-in that has no app account.
+// Before that file is run (no api_take on the server), it lets the request through as before.
+async function allowed(req, kind) {
+  const auth = req.headers.get("authorization") || "";
+  const key = req.headers.get("apikey") || Deno.env.get("SUPABASE_ANON_KEY") || "";
+  try {
+    const r = await fetch(`${Deno.env.get("SUPABASE_URL")}/rest/v1/rpc/api_take`, { method: "POST", headers: { apikey: key, Authorization: auth, "content-type": "application/json" }, body: JSON.stringify({ p_kind: kind }) });
+    if (r.status === 404) return true;
+    if (!r.ok) return false;
+    return (await r.json()) === true;
+  } catch (_) { return false; }
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "method" }, 405);
@@ -106,6 +119,7 @@ Deno.serve(async (req) => {
     }
     if (action === "unsubscribe") { if (endpoint) await rest(`push_subs?id=eq.${await idOf(endpoint)}`, { method: "DELETE" }); return json({ ok: true }); }
     if (action === "notify" || action === "test") {
+      if (!(await allowed(req, "push"))) return json({ error: "limit" }, 429);
       const v = await getVapid();
       const r = await rest("push_subs?select=id,data"); const rows = r.ok ? await r.json() : [];
       let targets = rows;

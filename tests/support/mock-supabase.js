@@ -77,6 +77,8 @@
         const T=DB.pay_approvals||(DB.pay_approvals={});
         if(n==="unapprove_payroll"){ const ex=T[args.p_month]; delete T[args.p_month]; save(); if(ex) notify("pay_approvals","DELETE",ex); return {data:null,error:null}; }
         const d={...args.p_data,by:"GM",at:Date.now(),date:new Date().toISOString().slice(0,10)}; const row={id:args.p_month,data:d}; T[args.p_month]=row; save(); notify("pay_approvals","INSERT",row); return {data:d,error:null}; }
+      if(n==="schema_status"){ if(window.__noSchema) return {data:null,error:{code:"PGRST202",message:"Could not find the function public.schema_status"}};
+        return {data:{"security-setup":true,"backup-setup":true,"reminders-setup":true,"docs-setup":true,"custody-guard":true,"audit-setup":true,"payroll-setup":!window.__noPayroll,"limits-setup":true},error:null}; }
       if(n==="audit_of"){ return {data:(window.__auditRows||[]).filter(r=>r.tbl===args.p_tbl&&r.row_id===args.p_id),error:null}; }
       if(n==="is_cu_editor"){ if(window.__noGuardSql) return {data:null,error:{message:"Could not find the function public.is_cu_editor",code:"PGRST202"}}; const p=me(); return {data:!!p&&(window.__cuEditors||["هشام","GM"]).includes(p.name),error:null}; }
       if(n!=="login_list") return {error:{message:"no rpc"}}; return {data:[...Object.values(DB.profiles).map(p=>({id:p.id,name:p.name,role:p.role,legacy:false})),...Object.values(DB.legacy_pins).map(p=>({id:p.id,name:p.name,role:p.role,legacy:true}))],error:null}; },

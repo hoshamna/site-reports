@@ -129,3 +129,20 @@ begin
   delete from public.backups where kind = 'auto' and id not in (select id from public.backups where kind = 'auto' order by at desc limit 30);
   return new_id;
 end $fn$;
+
+-- ---------- what has been run on this database (the app shows it under الإعدادات ← قاعدة البيانات) ----------
+-- the same function in each setup file: whichever ran last keeps it up to date
+create or replace function public.schema_status() returns jsonb
+language sql stable security definer set search_path = public as $fn$
+  select jsonb_build_object(
+    'security-setup',  to_regprocedure('public.my_role()') is not null,
+    'backup-setup',    to_regclass('public.backups') is not null,
+    'reminders-setup', to_regclass('public.app_secrets') is not null,
+    'docs-setup',      to_regclass('public.docs') is not null,
+    'custody-guard',   to_regprocedure('public.is_cu_editor()') is not null,
+    'audit-setup',     to_regclass('public.audit_log') is not null,
+    'payroll-setup',   to_regclass('public.payroll') is not null,
+    'limits-setup',    to_regprocedure('public.api_take(text)') is not null)
+$fn$;
+revoke all on function public.schema_status() from public, anon;
+grant execute on function public.schema_status() to authenticated;

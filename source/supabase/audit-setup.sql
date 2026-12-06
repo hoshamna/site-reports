@@ -79,3 +79,20 @@ returns setof public.audit_log language sql stable security invoker set search_p
 $fn$;
 revoke all on function public.audit_of(text, text) from public, anon;
 grant execute on function public.audit_of(text, text) to authenticated;
+
+-- ---------- what has been run on this database (the app shows it under الإعدادات ← قاعدة البيانات) ----------
+-- the same function in each setup file: whichever ran last keeps it up to date
+create or replace function public.schema_status() returns jsonb
+language sql stable security definer set search_path = public as $fn$
+  select jsonb_build_object(
+    'security-setup',  to_regprocedure('public.my_role()') is not null,
+    'backup-setup',    to_regclass('public.backups') is not null,
+    'reminders-setup', to_regclass('public.app_secrets') is not null,
+    'docs-setup',      to_regclass('public.docs') is not null,
+    'custody-guard',   to_regprocedure('public.is_cu_editor()') is not null,
+    'audit-setup',     to_regclass('public.audit_log') is not null,
+    'payroll-setup',   to_regclass('public.payroll') is not null,
+    'limits-setup',    to_regprocedure('public.api_take(text)') is not null)
+$fn$;
+revoke all on function public.schema_status() from public, anon;
+grant execute on function public.schema_status() to authenticated;

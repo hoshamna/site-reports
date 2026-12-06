@@ -20,3 +20,15 @@ test("audit: an entry's history shows who changed which field, before and after"
   assert.doesNotMatch(txt, /updatedAt/);
   assert.deepEqual(app.errors, []);
 });
+
+test("settings: the database panel shows which setup files have run", async (t) => {
+  const app = await openApp({ init: () => { window.__noPayroll = true; } });
+  t.after(() => app.close()); const { page } = app;
+  await app.login("هشام", "1234");
+  await page.click('[data-act="navset"]'); await page.waitForTimeout(400);
+  await page.click("details.panel summary:has-text('قاعدة البيانات')"); await page.waitForTimeout(200);
+  const txt = (await app.text());
+  assert.match(txt, /سجل التعديلات audit-setup\.sql\s*✓/);
+  assert.match(txt, /payroll-setup\.sql\s*⚠️ لم يُشغَّل/);
+  assert.deepEqual(app.errors, []);
+});

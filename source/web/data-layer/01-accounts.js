@@ -34,7 +34,7 @@
  // While the function on the server is still the older one (no «login»), the direct way is used.
  async function signIn(id,pin){ let j;
    try{ j=await fn("accounts",{action:"login",id,pin}); }
-   catch(e){ if(/unknown action/i.test(String(e.message))) return signInDirect(id,pin); throw e; }
+   catch(e){ if(/unknown action/i.test(String(e.message))){ window.__accountsOld=true; return signInDirect(id,pin); } throw e; }
    const {error}=await sb.auth.setSession({access_token:j.access_token,refresh_token:j.refresh_token}); if(error) throw new Error(error.message);
    return {weak:!!j.weak}; }
  const refresh=async()=>{ await loadProfiles(); emitAuth(); };

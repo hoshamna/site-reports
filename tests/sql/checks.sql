@@ -216,3 +216,6 @@ set role authenticated; set request.jwt.claim.sub = '55555555-5555-5555-5555-555
 insert into r values ('l_stranger', api_take('read')::text);
 reset role;
 select pg_temp.expect((select v from r where k = 'l_stranger') = 'false', 'limits: a sign-in without an app account gets nothing');
+
+-- which setup files have run
+select pg_temp.expect((select count(*) from jsonb_each(schema_status()) where value = 'true'::jsonb) = 8, 'status: all eight setup files are seen as run');

@@ -2257,7 +2257,8 @@ function cuMerge(docs){
 const isExp=x=>!x.kind||x.kind==="exp";
 const invKey=t=>String(t||"").toUpperCase().replace(/[^A-Z0-9]/g,"").replace(/^0+/,"");
 function cuDupOf(x){ if(!isExp(x)||x.dupOk||x.reading) return null; const a=n(x.amount);
-  return Object.values(S.cu).find(o=>o!==x&&o.id!==x.id&&isExp(o)&&!o.reading&&(
+  // a bank-charges entry shares its receipt with the salaries or deposit it belongs to: that is not a duplicate
+  return Object.values(S.cu).find(o=>o!==x&&o.id!==x.id&&isExp(o)&&!o.reading&&x.bankFeeOf!==o.id&&o.bankFeeOf!==x.id&&(
     (x.fileId&&o.fileId===x.fileId) ||
     (x.invNo&&o.invNo&&invKey(x.invNo)===invKey(o.invNo)&&(!x.supplier||!o.supplier||supMatch(x.supplier,o.supplier))) ||
     (a>0&&n(o.amount)===a&&o.date===x.date&&x.supplier&&supMatch(x.supplier,o.supplier))))||null; }

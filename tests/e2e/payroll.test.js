@@ -61,6 +61,8 @@ test("payroll: bank and cash groups, advances, absence, carried amount, statemen
   // the bank's charges: their own movement, same receipt, outside the payroll and outside the VAT report
   const fees = await app.eval(() => Object.values(__T.S.cu).filter((x) => x.cat === "bank").map((x) => [x.amount, !!x.fileId, x.vatCo, /رسوم تحويل رواتب البنك/.test(x.supplier)]));
   assert.deepEqual(fees, [[52.5, true, "no", true]]);
+  // sharing the receipt with the bank salaries does not mark either as a possible duplicate
+  assert.equal(await app.eval(() => Object.values(__T.S.cu).filter((x) => x.fileId && __T.cuDupOf(x)).length), 0);
   // custody: advance 300 + cash 2250 + bank 6000 out (Hosham transfers the bank salaries himself), carried 400 in
   assert.equal(await app.eval(() => __T.holderBal("main")), -300 - 2250 - 6000 - 52.5 + 400);
   assert.deepEqual(await app.eval(() => __T.S.settings.payCarry), { emp: hes, amount: 400 });

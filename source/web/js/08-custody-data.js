@@ -17,6 +17,7 @@ const CATS0 = [
  ["tools","🛠️ عدد وأدوات","gen",/tool|drill|دريل|منشار|saw|عدة|أدوات|ادوات|blade|شفرة/i],
  ["office","🏢 مكتب وورشة","gen",/stationer|قرطاسية|dewa|كهرباء|internet|انترنت|إنترنت|etisalat|اتصالات|office|مكتب|printer|طابعة/i],
  ["misc","🍽️ ضيافة ونثريات","gen",/water|مياه|food|طعام|أكل|restaurant|مطعم|cafeteria|كافتيريا|بقالة|grocery|supermarket|سوبرماركت/i],
+ ["bank","🏦 رسوم بنكية","gen",/bank charges?|commission|عمولة|رسوم بنك|رسوم تحويل|رسوم بنكية/i],
  ["gov","📄 رسوم حكومية","gen",/municipality|بلدية|permit|تصريح|رسوم|fees?\b|government|حكوم/i]];
 const CTYPE = {site:"تكاليف على الموقع", car:"السيارات", gen:"مصاريف عامة على الشركة"};
 function cuCats(){ const nm=S.settings.cuCatNames||{}; const hid=S.settings.cuCatHide||[];

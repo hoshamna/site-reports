@@ -1,4 +1,6 @@
 /* ---------- المرتبات (26 Nov 2026, laid out like the company's own payroll sheet) ----------
+   The bank receipt is read on upload: whatever it shows above the bank salaries (charges and their VAT) is recorded
+   as its own movement «رسوم تحويل رواتب البنك», with the same receipt, so the custody matches the bank account.
    Paid as two movements: all bank salaries in one (with Hosham's bank receipt), all cash salaries in one.
    Bank salaries are transferred by Hosham from the main custody, so bank and cash both come out of it (26 Nov 2026).
    Its own section (bottom bar), for Hosham and GM only. GM approves the month's sheet before it can be paid;
@@ -107,7 +109,7 @@ function payrollPanel(m,T,A,lock,apprBox){
     <tr><th>− ${tr("مرحّل من راتب")} ${esc((staffById(T.carryEmp)||{}).name||"")}</th><td class="num" data-tot="carry">${money(T.carry)}</td></tr>
     <tr class="diff"><th>${tr("المرتبات")}</th><td class="num" data-tot="total">${money(T.total)}</td></tr></tbody></table>
    <p class="small muted" style="margin:0">${tr("يُخصم من العهدة الرئيسية عند الصرف")}: <b class="num" data-tot="fromcu">${money(T.fromCu)}</b> (${tr("البنك + الكاش − المرحّل")})</p>
-   ${unpaid.some(r=>r.mode==="bank")&&A&&A.ok?`<label class="payrcpt">📎 ${tr("إيصال تحويل رواتب البنك")} (<span class="num">${money(T.sum(unpaid.filter(r=>r.mode==="bank"),"net"))}</span>)<input type="file" id="pay-rcpt" accept="image/*,application/pdf"></label>${S.payRcpt?`<span class="chip done">✓ ${esc(S.payRcpt.name||tr("الإيصال"))}</span>`:""}`:""}
+   ${unpaid.some(r=>r.mode==="bank")&&A&&A.ok?`<label class="payrcpt">📎 ${tr("إيصال تحويل رواتب البنك")} (<span class="num">${money(T.sum(unpaid.filter(r=>r.mode==="bank"),"net"))}</span>)<input type="file" id="pay-rcpt" accept="image/*,application/pdf"></label>${S.payRcpt?`<span class="chip done">✓ ${esc(S.payRcpt.name||tr("الإيصال"))}</span>${payFeeBox(T.sum(unpaid.filter(r=>r.mode==="bank"),"net"))}`:""}`:""}
    <div class="row">${unpaid.length?(A&&A.ok?`<button class="primary ${S.armed==="paygo"?"armed":""}" data-act="paygo">${S.armed==="paygo"?tr("اضغط مرة أخرى للتأكيد"):`✓ ${tr("صرف مرتبات")} ${esc(monthName(m))}`}</button>`:`<button class="primary" disabled>🔒 ${tr("الصرف بعد اعتماد المدير العام")}</button>`):`<span class="chip done">✓ ${tr("صُرفت مرتبات الشهر")}</span>`}
     <button data-act="paypdf">📄 PDF</button><button data-act="payxlsx">📊 Excel</button></div>
    <p class="small muted" style="margin:0">${tr("رواتب البنك والكاش تُخصم من العهدة الرئيسية عند الصرف، والمرحّل يُسجَّل توريداً إليها.")}</p>`:`<p class="small muted" style="margin:0">${tr("أضف الموظفين ومرتباتهم أولاً.")}</p>`}
@@ -136,6 +138,21 @@ function advPanel(){ const m=S.payM||prevMonthOf(today());
       return `<div class="small advline"><span><span class="num">${esc(x.date||"")}</span> · ${money(x.amount)}${N>1?` · ${N} ${tr("أقساط")}`:""}</span>
        <span class="muted">${Object.entries(sc).map(([k,v])=>`${esc(monthName(k))}: <span class="num">${money(v)}</span>`).join(" · ")}</span>
        ${(due||skipped)&&!salPaid(x.salEmp,m)?`<button class="xs ghost" data-act="payskip" data-id="${esc(x.id)}" data-m="${m}">${skipped?tr("إلغاء التأجيل"):`${tr("تأجيل قسط")} ${esc(monthName(m))}`}</button>`:""}</div>`; }).join("")}</div>`).join("")}</div>`; }
+// what the bank receipt says: total taken from the account, and the bank's charges (editable)
+function payFeeBox(bankT){ const R=S.payRead||{};
+  if(R.busy) return `<div class="payfee small muted">⏳ ${tr("جارٍ قراءة الإيصال…")}</div>`;
+  const total=r2p(bankT+n(S.payFee));
+  return `<table class="vatsum payfee"><tbody><tr><th>${tr("رواتب البنك في الكشف")}</th><td class="num">${money(bankT)}</td></tr>
+   <tr><th>${tr("المخصوم من حسابك")}${R.ok?` <span class="small muted">(${tr("من الإيصال")})</span>`:""}</th><td class="num" data-fee="total">${money(total)}</td></tr>
+   <tr class="diff"><th>${tr("رسوم البنك والضريبة")}</th><td><input id="pay-fee" type="number" inputmode="decimal" dir="ltr" step="0.01" value="${S.payFee!=null&&S.payFee!==""?esc(S.payFee):""}" placeholder="0" style="max-width:120px"></td></tr></tbody></table>
+   ${R.err?`<p class="small muted" style="margin:0">${esc(R.err)}</p>`:R.ok&&!n(S.payFee)?`<p class="small muted" style="margin:0">${tr("لم تظهر رسوم في الإيصال. إن خُصمت رسوم، اكتبها هنا.")}</p>`:""}`; }
+async function payReadRcpt(file,bankT){ S.payRead={busy:true}; S.payFee=""; render();
+  if(!canRead||!sample){ S.payRead={err:tr("القراءة الآلية غير متاحة، اكتب الرسوم إن وُجدت.")}; render(); return; }
+  try{ const d=await readBankDoc(file); let fee=bankFeeOf(d);
+    if(!fee){ const t=n(d&&d.total)||n(d&&d.amount); if(t>bankT+0.009&&t-bankT<bankT*0.2) fee=r2p(t-bankT); }
+    S.payFee=fee?String(fee):""; S.payRead={ok:true}; }
+  catch(e){ S.payRead={err:tr("تعذرت قراءة الإيصال")+aiWhy(e)+". "+tr("اكتب الرسوم بيدك إن وُجدت.")}; }
+  if(S.payRcpt===file) render(); }
 function staffSave(){ settingsSave(); }
 async function payGo(m){ const T=payTotals(m); const rows=T.rows.filter(r=>!r.paid&&r.net>0); let k=0, rc=null;
   if(rows.some(r=>r.mode==="bank")){ if(!S.payRcpt){ toast(tr("أرفق إيصال تحويل البنك أولاً")); return false; }
@@ -145,12 +162,13 @@ async function payGo(m){ const T=payTotals(m); const rows=T.rows.filter(r=>!r.pa
     const x={id:uid(),kind:"exp",by:cuMe,holder:"main",hv:2,target:"gen",cat:"salary",pay:mode,salBatch:mode,supplier:`${lbl} ${monthName(m)}`,amount:r2p(L.reduce((a,r)=>a+r.net,0)),date:today(),
       desc:`${lbl} ${monthName(m)} — ${L.length} ${tr("موظف")}`,salMonth:m,ok:true,fileId:mode==="bank"&&rc?rc.id:null,fileType:mode==="bank"&&rc?rc.type:null,createdAt:Date.now()+(k++),
       salRows:L.map(r=>({salEmp:r.e.id,supplier:r.e.name,amount:r.net,salGross:r.base,salAllow:r.allow,salAdvDed:r.adv,salAbs:n(r.days)||0,salAbsDed:r.absDed,salOther:r.other,salNote:r.note}))};
-    S.cu[x.id]=x; cuPut(x,true); }
+    S.cu[x.id]=x; cuPut(x,true);
+    const fee=r2p(S.payFee); if(mode==="bank"&&fee>0){ const fx=bankFeeEntry(x,fee,`${tr("رسوم تحويل رواتب البنك")} ${monthName(m)}`,null); fx.supplier=`${tr("رسوم تحويل رواتب البنك")} ${monthName(m)}`; fx.ok=true; S.cu[fx.id]=fx; cuPut(fx,true); } }
   if(T.carry>0&&!T.carryDone){ const e=staffById(T.carryEmp);
     const x={id:uid(),kind:"dep",by:cuMe,amount:T.carry,date:today(),desc:`${tr("مرحّل من راتب")} ${e?e.name:""} ${tr("لمرتبات")} ${monthName(m)}`,salCarry:1,salMonth:m,salEmp:T.carryEmp||"",fileId:null,fileType:null,createdAt:Date.now()+(k++)};
     S.cu[x.id]=x; cuPut(x,true);
     S.settings.payCarry={emp:T.carryEmp,amount:T.carry}; staffSave(); }
-  delete payDrafts()[m]; staffSave(); S.payRcpt=null; toast(`✓ ${tr("صُرفت مرتبات")} ${monthName(m)} · ${rows.length} ${tr("موظف")}`); return true; }
+  delete payDrafts()[m]; staffSave(); S.payRcpt=null; S.payFee=""; S.payRead=null; toast(`✓ ${tr("صُرفت مرتبات")} ${monthName(m)} · ${rows.length} ${tr("موظف")}`); return true; }
 // the sheet as the company's paper: logo, brown title, BANK and CASH tables, totals box, notes, signatures
 const PAYHEAD=["رقم الموظف","اسم الموظف","الراتب الأساسي","البدلات","السلفيات","عدد أيام الغياب","خصم الغياب","أخرى","النوع","صافي الراتب"];
 function paySheetData(m){ const T=payTotals(m), ce=staffById(T.carryEmp), A=payAppr(m); const notes=T.rows.filter(r=>r.note).map(r=>[r.e.name,r.note]);
@@ -246,11 +264,13 @@ function payLive(m){ const T=payTotals(m);
   const set=(k,v)=>{ const el=document.querySelector(`[data-tot="${k}"]`); if(el) el.textContent=money(v); };
   set("bank",T.bankT); set("cash",T.cashT); set("carry",T.carry); set("fromcu",T.fromCu); set("total",T.total); set("all",T.allT); set("gbank",T.bankT); set("gcash",T.cashT); }
 app.addEventListener("input",e=>{ const t=e.target; const m=S.payM||prevMonthOf(today());
+  if(t.id==="pay-fee"){ S.payFee=t.value; const T=payTotals(m), el=document.querySelector('[data-fee="total"]'); if(el) el.textContent=money(r2p(T.sum(T.rows.filter(r=>!r.paid&&r.net>0&&r.mode==="bank"),"net")+n(t.value))); return; }
   if(t.dataset.pay){ const D=payDrafts()[m]||(payDrafts()[m]={}); const d=D[t.dataset.pay]||(D[t.dataset.pay]={}); d[t.dataset.pk]=t.value; payLive(m); clearTimeout(S._pdT); S._pdT=setTimeout(staffSave,800); }
   else if(t.dataset.paycarry){ const D=payDrafts()[m]||(payDrafts()[m]={}); const c=D._carry||(D._carry={...(S.settings.payCarry||{})}); c[t.dataset.paycarry]=t.dataset.paycarry==="amount"?n(t.value):t.value; payLive(m); clearTimeout(S._pdT); S._pdT=setTimeout(staffSave,800); }
   else if(t.dataset.staff){ const L=staffList(); const s=L.find(x=>x.id===t.dataset.staff); if(!s) return; const k=t.dataset.sk;
     s[k]=(k==="salary"||k==="allow")?(t.value===""?"":n(t.value)):t.value; S.settings.staff=L; clearTimeout(S._stT); S._stT=setTimeout(staffSave,700); } });
-app.addEventListener("change",e=>{ const t=e.target; if(t.id==="pay-rcpt"){ S.payRcpt=t.files&&t.files[0]||null; render(); return; } if(t.dataset.paym){ S.payM=t.value; S.payOpen=true; render(); }
+app.addEventListener("change",e=>{ const t=e.target; if(t.id==="pay-rcpt"){ S.payRcpt=t.files&&t.files[0]||null; S.payFee=""; S.payRead=null;
+    if(S.payRcpt){ const m=S.payM||prevMonthOf(today()), T=payTotals(m); payReadRcpt(S.payRcpt,T.sum(T.rows.filter(r=>!r.paid&&r.net>0&&r.mode==="bank"),"net")); } else render(); return; } if(t.dataset.paym){ S.payM=t.value; S.payOpen=true; render(); }
   else if(t.dataset.staff&&t.dataset.sk==="mode"){ clearTimeout(S._stT); staffSave(); S.payOpen=true; S.staffOpen=true; render(); } });
 app.addEventListener("click",async e=>{ const b=e.target.closest("[data-act]"); if(!b) return; const a=b.dataset.act; if(!/^(pay|staff)/.test(a)) return;
   if(a==="payopen"||a==="paygoto"){ e.preventDefault(); if(S.view!=="pay") S.payFrom=S.view; S.view="pay"; S.pick=null; if(b.dataset.m) S.payM=b.dataset.m; render(); window.scrollTo(0,0); return; }

@@ -5,7 +5,11 @@ const assert = require("node:assert/strict");
 const { openApp, libRoutes } = require("../support/app");
 
 test("payroll: bank and cash groups, advances, absence, carried amount, statements", async (t) => {
-  const app = await openApp({ routes: libRoutes, init: () => { setTimeout(() => { window.__mockDB().custody = {}; }, 0); } });
+  const app = await openApp({ routes: libRoutes, init: () => { setTimeout(() => { window.__mockDB().custody = {}; }, 0);
+    // the bank receipt: 6,000 transferred, 6,052.50 taken from the account (charges 50 + VAT 2.50)
+    const of = window.fetch; window.fetch = async (url, init) => String(url).includes("/functions/v1/read-doc")
+      ? new Response(JSON.stringify({ text: JSON.stringify({ type: "transfer", amount: 6000, total: 6052.5, fee: 0, net: 0, bank: "Al Maryah" }) }), { status: 200, headers: { "content-type": "application/json" } })
+      : of(url, init); } });
   t.after(() => app.close()); const { page } = app;
   await page.clock.setFixedTime(new Date("2026-11-26T10:00:00+04:00"));
   await app.login("هشام", "1234");
@@ -45,15 +49,20 @@ test("payroll: bank and cash groups, advances, absence, carried amount, statemen
   await page.click('[data-act="paygo"]'); await page.click('[data-act="paygo"]'); await page.waitForTimeout(300);
   assert.equal(await app.eval(() => Object.values(__T.S.cu).filter((x) => x.cat === "salary" && !x.salAdv).length), 0);
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
-  await page.setInputFiles("#pay-rcpt", { name: "bank.png", mimeType: "image/png", buffer: png }); await page.waitForTimeout(200);
+  await page.setInputFiles("#pay-rcpt", { name: "bank.png", mimeType: "image/png", buffer: png });
+  await page.waitForFunction(() => { const i = document.getElementById("pay-fee"); return i && i.value === "52.5"; }, null, { timeout: 10000 });
+  assert.match(await page.textContent('[data-fee="total"]'), /6,052\.5/);
   await page.click('[data-act="paygo"]'); await page.click('[data-act="paygo"]'); await page.waitForTimeout(800);
   // two movements: all bank salaries in one (with the receipt), all cash salaries in one
   const mv = await app.eval(() => Object.values(__T.S.cu).filter((x) => x.cat === "salary" && !x.salAdv).map((x) => [x.salBatch, x.amount, x.pay, !!x.fileId, x.salRows.length]).sort());
   assert.deepEqual(mv, [["bank", 6000, "bank", true, 1], ["cash", 2250, "cash", false, 2]]);
   const rowsOf = await app.eval(() => Object.values(__T.S.cu).filter((x) => x.salRows).flatMap((x) => x.salRows.map((r) => [r.supplier, r.amount, r.salAdvDed, r.salAbsDed, r.salOther])).sort());
   assert.deepEqual(rowsOf, [["HESHAM", 6000, 0, 0, 0], ["abd alla jad", 900, 0, 800, 0], ["mohamed suliman", 1350, 300, 0, -50]]);
+  // the bank's charges: their own movement, same receipt, outside the payroll and outside the VAT report
+  const fees = await app.eval(() => Object.values(__T.S.cu).filter((x) => x.cat === "bank").map((x) => [x.amount, !!x.fileId, x.vatCo, /رسوم تحويل رواتب البنك/.test(x.supplier)]));
+  assert.deepEqual(fees, [[52.5, true, "no", true]]);
   // custody: advance 300 + cash 2250 + bank 6000 out (Hosham transfers the bank salaries himself), carried 400 in
-  assert.equal(await app.eval(() => __T.holderBal("main")), -300 - 2250 - 6000 + 400);
+  assert.equal(await app.eval(() => __T.holderBal("main")), -300 - 2250 - 6000 - 52.5 + 400);
   assert.deepEqual(await app.eval(() => __T.S.settings.payCarry), { emp: hes, amount: 400 });
   assert.notEqual(await app.eval(() => __T.salaryDue()), "2026-10");
   assert.match(await app.text(), /صُرفت مرتبات الشهر/);

@@ -39,15 +39,28 @@ async function cuRead(id, file){
   cuPut(x,true); render();
   if(cuDupOf(x)) setTimeout(()=>{ toast("⚠️ تنبيه: يبدو أن هذه الفاتورة مسجّلة من قبل"); buzzOk(); },400);
 }
+// one bank document (transfer receipt, deposit notice, cheque): amount, and the bank's charges if it shows any
+const PAYREAD_PROMPT=`هذه صورة إثبات دفعة: شيك بنكي أو إشعار تحويل أو سند قبض. استخرج المبلغ الأصلي المحوَّل في amount، والتاريخ، ورسوم البنك مع ضريبتها إن ظهرت في fee، والمبلغ الكلي المخصوم من المرسل في total، والصافي الذي وصل للمستفيد في net، واترك ما لا يظهر صفراً. أجب بـ JSON فقط: {"type":"","amount":0,"fee":0,"total":0,"net":0,"date":"","chequeNo":"","ref":"","bank":"","payer":""}`;
+async function readBankDoc(file){ let f=file; if(f.type==="application/pdf"||/\.pdf$/i.test(f.name||"")){ const pages=await pdfPages(f,1); f=pages[0]; }
+  const img=await compress(f,1600); return await sample.json(PAYREAD_PROMPT,{images:[img],cache:false}); }
+// bank charges on a document: stated fee, else total debited − amount, else amount − net credited
+function bankFeeOf(d){ if(!d||typeof d!=="object") return 0; const a=n(d.amount), f=n(d.fee), t=n(d.total), nt=n(d.net);
+  if(f>0) return Math.round(f*100)/100; if(t>a&&a>0) return Math.round((t-a)*100)/100; if(nt>0&&a>nt) return Math.round((a-nt)*100)/100; return 0; }
+function bankFeeEntry(src,fee,desc,d){ return {id:uid(),kind:"exp",by:cuMe,holder:"main",hv:2,target:"gen",cat:"bank",pay:"cash",supplier:(d&&d.bank)||tr("البنك"),amount:fee,date:src.date||today(),desc,
+  bankFeeOf:src.id,vatCo:"no",vatCoHand:1,ok:typeof cuEditor==="function"?cuEditor():false,fileId:src.fileId||null,fileType:src.fileType||null,createdAt:Date.now()+1}; }
 async function cuReadDep(id, file){
   const x0=S.cu[id]; if(!x0||!canRead||!sample) return; x0.reading=true; render(); let d=null;
   try{ const img=await compress(file,1400);
-    d=await sample.json(`هذه صورة إثبات دفعة: شيك بنكي أو إشعار تحويل أو سند قبض. استخرج المبلغ والتاريخ. أجب بـ JSON فقط: {"type":"","amount":0,"date":"","chequeNo":"","ref":"","bank":"","payer":""}`,{images:[img],cache:false});
+    d=await sample.json(PAYREAD_PROMPT,{images:[img],cache:false});
   }catch(e){ toast(tr("تعذرت القراءة، أدخل المبلغ يدوياً")+aiWhy(e)); }
   const x=S.cu[id]; if(!x) return; delete x.reading;
   if(d&&typeof d==="object"){ if(n(d.amount)>0) x.amount=n(d.amount); if(/^\d{4}-\d{2}-\d{2}$/.test(d.date||"")) x.date=d.date;
     const ref=[d.chequeNo&&(tr("شيك ")+d.chequeNo),d.ref,d.bank].filter(Boolean).join(" — "); if(ref&&!x.desc) x.desc=String(ref).slice(0,120);
-    toast(n(x.amount)>0?"✓ تمت قراءة الإشعار":"لم أجد المبلغ، أدخله يدوياً"); }
+    // bank charges taken off on receipt: the deposit stays at the full amount, the charges are their own expense
+    const fee=bankFeeOf(d); if(n(d.amount)>0&&fee>0&&fee<n(d.amount)&&!Object.values(S.cu).some(y=>y.bankFeeOf===x.id)){
+      const fx=bankFeeEntry(x,fee,`${tr("رسوم بنكية على توريد")} ${money(d.amount)}`,d); S.cu[fx.id]=fx; cuPut(fx,true);
+      toast(`✓ ${tr("تمت قراءة الإشعار")} · ${tr("رسوم البنك")} ${money(fee)} ${tr("سُجّلت مصروفاً منفصلاً")}`); }
+    else toast(n(x.amount)>0?"✓ تمت قراءة الإشعار":"لم أجد المبلغ، أدخله يدوياً"); }
   cuPut(x,true); render();
 }
 async function cuUpload(file){

@@ -83,7 +83,7 @@ end $do$;
 do $do$
 declare s jsonb; e jsonb; i int := 0; k text; v jsonb;
 begin
-  select data into s from public.settings where id = 'company';
+  s := (select data from public.settings where id = 'company');
   if s is null then return; end if;
   for e in select * from jsonb_array_elements(coalesce(s->'staff', '[]'::jsonb)) loop
     i := i + 1;

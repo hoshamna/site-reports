@@ -43,7 +43,6 @@ language plpgsql security definer set search_path = public as $fn$
 declare
   o jsonb := case when tg_op in ('UPDATE','DELETE') then old.data end;
   n jsonb := case when tg_op in ('INSERT','UPDATE') then new.data end;
-  d record;
   rid text := coalesce(case when tg_op = 'DELETE' then old.id else new.id end, '');
   who text;
 begin
@@ -51,8 +50,9 @@ begin
   -- an app save stamps updatedAt every time: a change of that alone is not worth a line
   if tg_op = 'UPDATE' and (o - 'updatedAt') is not distinct from (n - 'updatedAt') then return null; end if;
   if tg_table_name = 'settings' and tg_op = 'UPDATE' then
-    select * into d from public.audit_diff(o - 'updatedAt', n - 'updatedAt');
-    o := d.o; n := d.n;
+    -- (assignments, not «select … into»: the Supabase SQL editor misreads that form)
+    o := (select x.o from public.audit_diff(old.data - 'updatedAt', new.data - 'updatedAt') x);
+    n := (select x.n from public.audit_diff(old.data - 'updatedAt', new.data - 'updatedAt') x);
   end if;
   begin who := public.my_name(); exception when others then who := null; end;
   insert into public.audit_log (tbl, row_id, op, actor, actor_name, old, new)

@@ -40,9 +40,14 @@ async function cuRead(id, file){
   if(cuDupOf(x)) setTimeout(()=>{ toast("⚠️ تنبيه: يبدو أن هذه الفاتورة مسجّلة من قبل"); buzzOk(); },400);
 }
 // one bank document (transfer receipt, deposit notice, cheque): amount, and the bank's charges if it shows any
-const PAYREAD_PROMPT=`هذه صورة إثبات دفعة: شيك بنكي أو إشعار تحويل أو سند قبض. استخرج المبلغ الأصلي المحوَّل في amount، والتاريخ، ورسوم البنك مع ضريبتها إن ظهرت في fee، والمبلغ الكلي المخصوم من المرسل في total، والصافي الذي وصل للمستفيد في net، واترك ما لا يظهر صفراً. أجب بـ JSON فقط: {"type":"","amount":0,"fee":0,"total":0,"net":0,"date":"","chequeNo":"","ref":"","bank":"","payer":""}`;
-async function readBankDoc(file){ let f=file; if(f.type==="application/pdf"||/\.pdf$/i.test(f.name||"")){ const pages=await pdfPages(f,1); f=pages[0]; }
-  const img=await compress(f,1600); return await sample.json(PAYREAD_PROMPT,{images:[img],cache:false}); }
+const PAYREAD_PROMPT=`هذه صورة إثبات دفعة: شيك بنكي أو إشعار تحويل أو سند قبض. استخرج المبلغ الأصلي المحوَّل في amount، والتاريخ، ورسوم البنك مع ضريبتها إن ظهرت في fee، والمبلغ الكلي المدفوع أو المخصوم من المرسل في total، والصافي الذي وصل للمستفيد في net. في إيصالات الصرافة ونظام حماية الأجور WPS (مثل لولو والإمارات للصرافة): total هو Total MPN Amount أو Total Amount Payable أو Net Amount Paid، وcollected هو Total Amount Collected (النقد المستلم من العميل)، وchange هو Balance Paid To Customer (الباقي المُرجع). لا تضع رقم Collected في total. اترك ما لا يظهر صفراً، وأجب بنفس JSON حتى لو كانت الصورة غير واضحة. أجب بـ JSON فقط: {"type":"","amount":0,"fee":0,"total":0,"net":0,"collected":0,"change":0,"date":"","chequeNo":"","ref":"","bank":"","payer":""}`;
+// a PDF receipt: the totals are usually on the last page (exchange-house WPS summaries are "Page 2 of 2"), so read from the end
+async function readBankDoc(file){ const isPdf=file.type==="application/pdf"||/\.pdf$/i.test(file.name||"");
+  const pages=isPdf?(await pdfPages(file,4)).reverse():[file]; let last=null;
+  for(const p of pages){ const img=await compress(p,1600); const d=await sample.json(PAYREAD_PROMPT,{images:[img],cache:false}); last=d;
+    if(d&&(n(d.total)>0||n(d.amount)>0||n(d.collected)>0)) break; }
+  if(last&&!(n(last.total)>0)&&n(last.collected)>0) last.total=Math.round((n(last.collected)-n(last.change))*100)/100;
+  return last; }
 // bank charges on a document: stated fee, else total debited − amount, else amount − net credited
 function bankFeeOf(d){ if(!d||typeof d!=="object") return 0; const a=n(d.amount), f=n(d.fee), t=n(d.total), nt=n(d.net);
   if(f>0) return Math.round(f*100)/100; if(t>a&&a>0) return Math.round((t-a)*100)/100; if(nt>0&&a>nt) return Math.round((a-nt)*100)/100; return 0; }

@@ -41,6 +41,13 @@ async function pwOf(id: string, pin: string) {
   return "Ap2!" + [...sig].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 48);
 }
 // a session, or null for a wrong password; any other trouble (Auth busy or down) is thrown, so it never counts as a wrong PIN
+// the first version of 7 Dec 2026 (key taken from the service key): accounts that signed in with it are on this form
+async function pwV1(id: string, pin: string) {
+  const enc = new TextEncoder();
+  const k = await crypto.subtle.importKey("raw", enc.encode("aseel-pin-v2|" + SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", k, enc.encode(id + "|" + pin)));
+  return "Ap2!" + [...sig].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 48);
+}
 async function grant(email: string, password: string) {
   const r = await fetch(`${URL_}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: ANON || SECRET, "content-type": "application/json" }, body: JSON.stringify({ email, password }) });
   if (r.ok) return await r.json();
@@ -104,11 +111,14 @@ Deno.serve(async (req) => {
       const d = { ...(P.data || {}) } as Record<string, unknown>;
       const until = Number(d.lockUntil || 0);
       if (until > Date.now()) return json({ error: "locked", until }, 423);
-      const pw = await pwOf(id, pin), pwo = pwOld(id, pin);
+      const pw = await pwOf(id, pin);
       let s = await grant(emailOf(id), pw);
-      if (!s && pw !== pwo) { // an account still on the old, guessable password: check it once, then move it to the new one
-        const old = await grant(emailOf(id), pwo);
-        if (old) { await admin.auth.admin.updateUserById(P.auth_id, { password: pw }); s = old; }
+      // an account still on an earlier password form (the old guessable one, or the first version of 7 Dec): check each once,
+      // then move it to the current one
+      for (const older of [pwOld(id, pin), await pwV1(id, pin)]) {
+        if (s || older === pw) continue;
+        const o = await grant(emailOf(id), older);
+        if (o) { await admin.auth.admin.updateUserById(P.auth_id, { password: pw }); s = o; }
       }
       if (!s) {
         const fails = Number(d.fails || 0) + 1;

@@ -25,7 +25,9 @@ const PAYMODES=[["bank","تحويل بنكي — BANK"],["cash","نقداً — 
 // entries of one employee: salaries paid and advances given
 // a month is paid as two custody movements, «رواتب البنك» (with the bank receipt) and «رواتب الكاش»; each keeps every
 // employee's line in salRows, read back here as that employee's own entry for his statement
-const salEntries=id=>Object.values(S.cu).flatMap(x=>!isExp(x)||x.cat!=="salary"?[]:x.salRows?x.salRows.filter(r=>r.salEmp===id).map(r=>({...r,id:x.id+":"+id,date:x.date,salMonth:x.salMonth,pay:x.pay,salMode:r.salMode||x.salBatch,batch:x.id})):x.salEmp===id?[x]:[]);
+// an employee's line is his by id, or by name when that id is no longer in the staff list (the list was re-entered)
+const salMine=(id,empId,name)=>empId===id||(!!empId&&!staffById(empId)&&!!staffById(id)&&nmKey(name)===nmKey(staffById(id).name));
+const salEntries=id=>Object.values(S.cu).flatMap(x=>!isExp(x)||x.cat!=="salary"?[]:x.salRows?x.salRows.filter(r=>salMine(id,r.salEmp,r.supplier)).map(r=>({...r,id:x.id+":"+id,date:x.date,salMonth:x.salMonth,pay:x.pay,salMode:r.salMode||x.salBatch,batch:x.id})):salMine(id,x.salEmp,x.supplier)?[x]:[]);
 const salPaid=(id,m)=>salEntries(id).find(x=>!x.salAdv&&x.salMonth===m);
 const carryEntry=m=>Object.values(S.cu).find(x=>x.kind==="dep"&&x.salCarry&&x.salMonth===m);
 const salEntryOf=m=>Object.values(S.cu).find(x=>isExp(x)&&x.cat==="salary"&&x.salRows&&x.salMonth===m&&x.salCarryAmt!=null);
@@ -98,7 +100,7 @@ function payrollPanel(m,T,A,lock,apprBox){
   const grp=(L,lbl,k)=>L.length?`<h4 class="paygh">${tr(lbl)}</h4><div class="tbl-wrap"><table class="paytbl"><thead><tr>${head.map(h=>`<th>${tr(h)}</th>`).join("")}</tr></thead><tbody>${L.map(payRowHtml).join("")}</tbody>
     <tfoot><tr><th colspan="9">${tr("المجموع")}</th><th class="num" data-tot="${k}">${money(T.sum(L,"net"))}</th><th></th></tr></tfoot></table></div>`:"";
   return `<div class="panel paybox">
-   ${paySheetPending()?`<div class="row" style="align-items:center"><button class="primary" data-act="paysheet">📋 ${tr("اعتماد كشف مرتبات أكتوبر 2026")}</button><span class="small muted">${tr("يضيف الموظفين التسعة بأرقامهم ومرتباتهم ونوع الصرف، والمرحّل 4,000، وخصومات أكتوبر")}</span></div>`:""}
+   ${paySheetPending()&&!isGM()&&!Object.values(S.cu).some(x=>isExp(x)&&x.cat==="salary"&&x.salMonth===PAY_SHEET.month)?`<div class="row" style="align-items:center"><button class="ghost" data-act="paysheet">📋 ${tr("إدخال موظفي كشف أكتوبر 2026")}</button><span class="small muted">${tr("يضيف الموظفين التسعة بأرقامهم ومرتباتهم ونوع الصرف، والمرحّل 4,000، وخصومات أكتوبر")}</span></div>`:""}
    ${staffActive().length?`${apprBox}<label>${tr("الشهر")}<select data-paym="1">${payMonths().map(k=>`<option value="${k}" ${k===m?"selected":""}>${esc(monthName(k))}</option>`).join("")}</select></label>
    <div class="paylist">${grp(T.bank,"تحويل بنكي — BANK","gbank")}${grp(T.cash,"نقداً — CASH","gcash")}</div>
    <div class="paycarry"><b>${tr("مرحّل من راتب")}</b>
@@ -115,7 +117,7 @@ function payrollPanel(m,T,A,lock,apprBox){
    ${unpaid.some(r=>r.mode==="bank")&&A&&A.ok?`<label class="payrcpt">📎 ${tr("إيصال تحويل رواتب البنك")} (<span class="num">${money(T.sum(unpaid.filter(r=>r.mode==="bank"),"net"))}</span>)<input type="file" id="pay-rcpt" accept="image/*,application/pdf"></label>${S.payRcpt?`<span class="chip done">✓ ${esc(S.payRcpt.name||tr("الإيصال"))}</span>${payFeeBox(T.sum(unpaid.filter(r=>r.mode==="bank"),"net"))}`:""}`:""}
    <div class="row">${unpaid.length?(A&&A.ok?`<button class="primary ${S.armed==="paygo"?"armed":""}" data-act="paygo">${S.armed==="paygo"?tr("اضغط مرة أخرى للتأكيد"):`✓ ${tr("صرف مرتبات")} ${esc(monthName(m))}`}</button>`:`<button class="primary" disabled>🔒 ${tr("الصرف بعد اعتماد المدير العام")}</button>`):`<span class="chip done">✓ ${tr("صُرفت مرتبات الشهر")}</span>`}
     <button data-act="paypdf">📄 PDF</button><button data-act="payxlsx">📊 Excel</button></div>
-   <p class="small muted" style="margin:0">${tr("رواتب البنك والكاش تُخصم من العهدة الرئيسية عند الصرف، والمرحّل يُسجَّل توريداً إليها.")}</p>`:`<p class="small muted" style="margin:0">${tr("أضف الموظفين ومرتباتهم أولاً.")}</p>`}
+   <p class="small muted" style="margin:0">${tr("عند الصرف يُسجَّل في العهدة قيد واحد بمبلغ «المرتبات»، ورسوم البنك قيداً منفصلاً.")}</p>`:`<p class="small muted" style="margin:0">${tr("أضف الموظفين ومرتباتهم أولاً.")}</p>`}
    <details ${S.staffOpen||!staffList().length?"open":""}><summary style="cursor:pointer" data-act="staffopen">👥 ${tr("الموظفون والمرتبات")} <span class="num">${staffActive().length}</span></summary>
     <div class="list">${staffList().map(e=>`<div class="staffrow ${e.active===false?"off":""}">
       <input class="sno" data-staff="${esc(e.id)}" data-sk="no" value="${esc(e.no||"")}" placeholder="${tr("رقم")}" aria-label="${tr("رقم الموظف")}" dir="ltr">

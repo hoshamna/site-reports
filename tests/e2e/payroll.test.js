@@ -141,3 +141,16 @@ test("payroll: a month paid earlier as bank and cash entries is merged into one,
   assert.match(await app.eval(() => __T.S.cu.b1.desc), /1,500.*300.*1,200/);
   assert.deepEqual(app.errors, []);
 });
+
+test("payroll: a paid month still shows as paid after the staff list was re-entered (new ids, same names)", async (t) => {
+  const app = await openApp({ routes: libRoutes, init: () => { setTimeout(() => { window.__mockDB().custody = {}; }, 0); } });
+  t.after(() => app.close());
+  await app.login("هشام", "1234");
+  const r = await app.eval(() => { const S = __T.S; S.settings.staff = [{ id: "new1", name: "abd alla jad", salary: 1300, allow: 400, mode: "cash", active: true }];
+    const x = { id: "p1", kind: "exp", by: "هشام", holder: "main", hv: 2, target: "gen", cat: "salary", pay: "cash", salBatch: "all", salMonth: "2026-10", ok: true, date: "2026-12-06", amount: 900, createdAt: Date.now(), salCarryAmt: 0,
+      salRows: [{ salEmp: "old1", salMode: "cash", supplier: "abd alla jad", amount: 900, salGross: 1300, salAllow: 400, salAbs: 14, salAbsDed: 800, salAdvDed: 0, salOther: 0 }] };
+    S.cu.p1 = x; __T.cuPut(x, true); S.payM = "2026-10"; S.view = "pay"; __T.render();
+    return { paid: !!document.querySelector("tr.payrow.paid"), net: document.querySelector("tr.payrow [data-net]").textContent }; });
+  assert.equal(r.paid, true); assert.match(r.net, /900/);
+  assert.deepEqual(app.errors, []);
+});

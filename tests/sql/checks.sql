@@ -160,3 +160,24 @@ set role authenticated; set request.jwt.claim.sub = '33333333-3333-3333-3333-333
 insert into custody (id, data) values ('g3', jsonb_build_object('kind','exp','holder','محمد','amount',7,'createdAt',pg_temp.now_ms()));
 reset role;
 select pg_temp.expect((select data->>'holder' from custody where id = 'g3') = 'main', 'an employee without custody: his invoice stays on the main custody');
+
+-- audit log: every change recorded by the server, readable only by Hesham and GM, never changeable
+select pg_temp.expect((select actor_name from audit_log where tbl = 'custody' and row_id = 'g1' and op = 'update' order by id desc limit 1) = 'هشام', 'audit: Hesham''s edit of an invoice is recorded with his name');
+select pg_temp.expect((select (old->>'amount')::numeric from audit_log where tbl = 'custody' and row_id = 'g1' and op = 'update' order by id desc limit 1) is not null
+  and (select (new->>'amount')::int from audit_log where tbl = 'custody' and row_id = 'g1' and op = 'update' order by id desc limit 1) = 62, 'audit: before and after kept');
+select pg_temp.expect(exists (select 1 from audit_log where tbl = 'custody' and row_id = 'g4' and op = 'delete' and old is not null), 'audit: a deleted invoice is kept in the log');
+insert into r select 'a_n0', count(*)::text from audit_log where tbl = 'custody' and row_id = 'g1';
+set role authenticated; set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+update custody set data = data || jsonb_build_object('updatedAt', 123) where id = 'g1';
+update settings set data = data || '{"payCarry":{"emp":"u1","amount":4000}}' where id = 'company';
+insert into r select 'a_h', count(*)::text from audit_of('custody', 'g1');
+do $$ begin delete from audit_log; insert into r values ('a_del', (select count(*)::text from audit_log)); exception when others then insert into r values ('a_del', 'denied'); end $$;
+reset role;
+select pg_temp.expect((select count(*) from audit_log where tbl = 'custody' and row_id = 'g1')::text = (select v from r where k = 'a_n0'), 'audit: a save that only stamps updatedAt adds no line');
+select pg_temp.expect((select new from audit_log where tbl = 'settings' order by id desc limit 1) = '{"payCarry":{"emp":"u1","amount":4000}}'::jsonb, 'audit: settings keep only the keys that changed');
+select pg_temp.expect((select v::int from r where k = 'a_h') >= 2, 'audit: Hesham reads an invoice''s history');
+select pg_temp.expect((select v from r where k = 'a_del') <> '0', 'audit: nobody can empty the log');
+set role authenticated; set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
+insert into r select 'a_b', count(*)::text from audit_log;
+reset role;
+select pg_temp.expect((select v from r where k = 'a_b') = '0', 'audit: a buyer sees nothing of the log');

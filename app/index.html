@@ -694,6 +694,8 @@ body.with-nav .toast{bottom:calc(88px + env(safe-area-inset-bottom,0px))!importa
 .psok{position:absolute;top:-30px;inset-inline:0;color:#0d7a3a;font-weight:700;font-size:12px}
 .payrcpt{display:flex;flex-direction:column;gap:4px;margin:6px 0}
 .payfee{margin:6px 0}
+.auditbox{flex-basis:100%;border:1px solid var(--line);border-radius:var(--r-s);padding:8px 10px;display:flex;flex-direction:column;gap:6px;margin-top:6px}
+.audline{border-top:1px dashed var(--line);padding-top:6px;display:flex;flex-direction:column;gap:2px}
 </style>
 </head>
 <body>
@@ -808,6 +810,8 @@ body.with-nav .toast{bottom:calc(88px + env(safe-area-inset-bottom,0px))!importa
  };
 
  // may this account change invoices? (Hesham and GM; null when custody-guard.sql has not been run yet)
+ // the history of one row from the server's audit log (Hosham and GM only)
+ window.__audit=async(tbl,id)=>{ const {data,error}=await sb.rpc("audit_of",{p_tbl:tbl,p_id:id}); if(error) throw error; return data||[]; };
  window.__cuEditor=async()=>{ try{ const {data,error}=await sb.rpc("is_cu_editor"); return error?null:!!data; }catch(e){ return null; } };
  // ---- images: private storage, opened with short-lived signed links ----
  const BLANK="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
@@ -2355,7 +2359,9 @@ function targetOpts(x){ const o=[["","— اختر —"],...activeSites().map(s=
   if(x.target&&!o.some(v=>v[0]===x.target)) o.splice(1,0,[x.target,cuTargetName(x)]); return o; }
 function catOpts(){ return [["","— بدون بند —"],...cuCats().map(c=>[c.k,c.l])]; }
 function cuThumb(x){ return x.fileId?(x.fileType==="image"?`<button class="invbtn" data-act="cuview" data-id="${x.id}" aria-label="فتح الصورة"><img class="inv" src="${blobUrl(x.fileId)}" alt="الصورة"><span>🔍 فتح</span></button>`:`<span class="chip">ملف PDF مرفق</span>`):""; }
-function delBtn(x){ if(isExp(x)&&!cuEditor()) return ""; const k="cu"+x.id; return `<button class="ghost danger ${S.armed===k?"armed":""}" data-act="cudel" data-id="${x.id}">${S.armed===k?(x.purId?"تأكيد الحذف (ومن مشتريات الموقع)":"تأكيد الحذف"):"حذف"}</button>`; }
+// every entry's button row: its history (Hosham and GM) then delete
+function delBtn(x){ return (x&&x.id?auditBtn("custody",x.id):"")+delBtn0(x)+(x&&x.id?auditBox("custody",x.id):""); }
+function delBtn0(x){ if(isExp(x)&&!cuEditor()) return ""; const k="cu"+x.id; return `<button class="ghost danger ${S.armed===k?"armed":""}" data-act="cudel" data-id="${x.id}">${S.armed===k?(x.purId?"تأكيد الحذف (ومن مشتريات الموقع)":"تأكيد الحذف"):"حذف"}</button>`; }
 const revMark=x=>!cuEditor()||!isExp(x)?"":x.rev?`<span class="chip done" title="${esc(x.rev.by||"")}">✓ ${tr("رُوجعت")} <span class="num">${esc(String(x.rev.at||"").slice(0,10))}</span></span>`:unrev(x)?`<button class="small revbtn" data-act="curev" data-id="${x.id}">✓ ${tr("راجعتها")}</button>`:"";
 function cuCompact(x){
   const miss=isExp(x)?cuMissing(x):[], dup=isExp(x)&&cuDupOf(x), c=isExp(x)&&cuCat(x.cat);
@@ -4017,6 +4023,7 @@ function docEditor(){
    <div class="row" style="margin-top:10px">${!issued?`<button class="primary big ${S.busy==="doc"?"busy":""}" data-act="docissue">${S.busy==="doc"?"جارٍ الإصدار…":"✓ إصدار برقم جديد وتنزيل PDF"}</button>`
      :`<button class="primary big" data-act="docsave">💾 حفظ التعديلات</button><button class="big ${S.busy==="docpdf"?"busy":""}" data-act="docpdf">${S.busy==="docpdf"?"جارٍ التجهيز…":"⬇️ تنزيل PDF"}</button>`}</div>
    ${S.lastDoc===d.id?`<div class="notice small"><b>${window.__ios?"✓ الملف جاهز.":"✓ تم حفظ الملف في التنزيلات."}</b> أرسله للعميل بزر «مشاركة»، أو من الواتساب: 📎 ثم «مستند».</div>${window.__lastFile?`<div class="row">${navigator.canShare?`<button class="primary big" data-act="sharefile">📤 مشاركة (واتساب…)</button>`:""}<button class="big" data-act="dlagain">${window.__ios?"📥 حفظ في الملفات / فتح":"⬇️ تحميل مرة أخرى"}</button></div>`:""}`:""}
+   ${issued?`<div class="row">${auditBtn("docs",d.id)}</div>${auditBox("docs",d.id)}`:""}
    ${issued&&!voided?`<button class="ghost danger ${S.armed==="docvoid"?"armed":""}" data-act="docvoid">${S.armed==="docvoid"?"اضغط مرة أخرى لتأكيد الإلغاء":"🚫 إلغاء المستند (يبقى رقمه محفوظاً)"}</button>`:""}
    ${!issued?`<p class="small muted" style="margin:0">لا يأخذ المستند رقماً حتى تضغط «إصدار». بعد الإصدار لا يُحذف، ويمكن إلغاؤه فقط.</p>`:""}</div>`; }
 
@@ -4109,6 +4116,43 @@ app.addEventListener("click",async e=>{ const b=e.target.closest("[data-act]"); 
     try{ for(const c of ["rv","inv"]){ const x=parseInt(v[c],10); if(!isFinite(x)||x<0){ toast("اكتب رقماً صحيحاً"); return; } if(S.docCnt&&x!==S.docCnt[c]) await window.__docNo.set(c,x); }
       toast("✓ تم حفظ الترقيم"); docLoadCounters(); }
     catch(err){ const m=String(err&&err.message||""); toast(/below issued/.test(m)?tr("لا يمكن: صدر مستند برقم أكبر من هذا"):docErr(err)); } } });
+/* ---------- سجل التعديلات (Dec 2026) ----------
+   The server writes every insert, change and deletion of custody entries, documents and settings into audit_log
+   (audit-setup.sql); only Hosham and GM can read it. «🕘 السجل» on an entry or a document shows its history:
+   who, when, and each field before → after. */
+S.audit=null; // {tbl,id,busy,rows,err}
+const AUDIT_LBL={amount:"المبلغ",supplier:"المورد",date:"التاريخ",desc:"البيان",cat:"البند",pay:"الدفع",holder:"دُفعت من",target:"على حساب",
+  vat:"الضريبة",supTrn:"TRN المورد",invNo:"رقم الفاتورة",rev:"المراجعة",ok:"محفوظة",fileId:"الصورة",to:"إلى",method:"طريقة السداد",
+  vatCo:"باسم الشركة",salRows:"تفاصيل المرتبات",salCarryAmt:"المرحّل",salMonth:"الشهر",status:"الحالة",no:"الرقم",total:"الإجمالي",
+  party:"العميل",items:"البنود",staff:"الموظفون",payAppr:"اعتماد المرتبات",payDraft:"مسودات المرتبات",payCarry:"المرحّل الثابت",kind:"النوع",by:"صوّرها"};
+const AUDIT_SKIP=new Set(["updatedAt","createdAt","reading","notified","hv","hvm","vatCoHand","dupOk"]);
+const auditCan=()=>!!window.__audit&&(typeof cuEditor==="function"?cuEditor():isAdmin());
+const auditBtn=(tbl,id)=>auditCan()?`<button class="ghost" data-act="auditopen" data-tbl="${esc(tbl)}" data-id="${esc(id)}">🕘 ${tr("السجل")}</button>`:"";
+function auditVal(k,v){ if(v==null||v==="") return "—";
+  if(k==="amount"||k==="vat"||k==="total"||k==="salCarryAmt") return money(v);
+  if(k==="rev") return v&&v.by?`✓ ${v.by}`:"✓"; if(k==="ok") return v?"✓":"✗"; if(k==="fileId") return tr("صورة");
+  if(k==="salRows"&&Array.isArray(v)) return `${v.length} ${tr("موظف")} · ${money(v.reduce((a,r)=>a+n(r.amount),0))}`;
+  if(typeof v==="object") return Array.isArray(v)?`${v.length} ${tr("عنصر")}`:tr("(تفاصيل)");
+  const s=String(v); return s.length>60?s.slice(0,60)+"…":s; }
+function auditLine(r){ const o=r.old||{}, nw=r.new||{}, when=new Date(r.at); const t=`${ldate(when)} ${pad2(when.getHours())}:${pad2(when.getMinutes())}`;
+  const op=r.op==="insert"?tr("أنشأها"):r.op==="delete"?tr("حذفها"):tr("عدّلها");
+  const keys=r.op==="update"?[...new Set([...Object.keys(o),...Object.keys(nw)])].filter(k=>!AUDIT_SKIP.has(k)&&JSON.stringify(o[k])!==JSON.stringify(nw[k])):[];
+  const body=r.op==="update"?keys.map(k=>`<div class="small"><b>${tr(AUDIT_LBL[k]||k)}</b>: <span class="neg">${esc(auditVal(k,o[k]))}</span> ← <span class="pos">${esc(auditVal(k,nw[k]))}</span></div>`).join("")
+    :r.op==="delete"?`<div class="small muted">${esc(auditVal("amount",o.amount))} ${o.supplier?"· "+esc(o.supplier):""}</div>`
+    :`<div class="small muted">${nw.amount!=null?esc(auditVal("amount",nw.amount)):""} ${nw.supplier?"· "+esc(nw.supplier):""}</div>`;
+  if(r.op==="update"&&!keys.length) return "";
+  return `<div class="audline"><div class="small"><b><bdi class="u">${esc(r.actor_name||tr("غير معروف"))}</bdi></b> ${op} · <span class="num">${esc(t)}</span></div>${body}</div>`; }
+function auditBox(tbl,id){ const A=S.audit; if(!A||A.tbl!==tbl||A.id!==id) return "";
+  return `<div class="full auditbox"><div class="row" style="justify-content:space-between;align-items:center"><b>🕘 ${tr("سجل التعديلات")}</b><button class="ghost xs" data-act="auditclose">✕</button></div>
+   ${A.busy?`<p class="small muted" style="margin:0">⏳ ${tr("جارٍ التحميل…")}</p>`:A.err?`<p class="small neg" style="margin:0">${esc(A.err)}</p>`
+    :(A.rows||[]).map(auditLine).join("")||`<p class="small muted" style="margin:0">${tr("لا توجد تعديلات مسجّلة بعد. السجل يبدأ من يوم تفعيله.")}</p>`}</div>`; }
+async function auditLoad(tbl,id){ S.audit={tbl,id,busy:true}; render();
+  try{ const rows=await window.__audit(tbl,id); if(S.audit&&S.audit.id===id) S.audit={tbl,id,rows}; }
+  catch(e){ const m=String(e&&(e.message||e.code)||""); if(S.audit&&S.audit.id===id) S.audit={tbl,id,err:/audit_of|PGRST20|does not exist|schema cache/i.test(m)?tr("سجل التعديلات غير مفعّل بعد: شغّل ملف audit-setup.sql مرة واحدة في Supabase."):tr("تعذر تحميل السجل")+": "+m.slice(0,80)}; }
+  render(); }
+app.addEventListener("click",e=>{ const b=e.target.closest("[data-act]"); if(!b) return; const a=b.dataset.act;
+  if(a==="auditopen"){ e.preventDefault(); e.stopPropagation(); if(S.audit&&S.audit.id===b.dataset.id){ S.audit=null; render(); return; } auditLoad(b.dataset.tbl,b.dataset.id); }
+  else if(a==="auditclose"){ e.preventDefault(); S.audit=null; render(); } });
 window.addEventListener("pagehide",()=>flushAll());
 document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="hidden") Object.keys(dirty).forEach(id=>{ if(dirty[id]){ clearTimeout(timers[id]); flush(id); } }); });
 document.getElementById("savePill").addEventListener("click",()=>{ if(saveState.err) retryAll(); });

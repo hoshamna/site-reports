@@ -5,7 +5,9 @@ function targetOpts(x){ const o=[["","— اختر —"],...activeSites().map(s=
   if(x.target&&!o.some(v=>v[0]===x.target)) o.splice(1,0,[x.target,cuTargetName(x)]); return o; }
 function catOpts(){ return [["","— بدون بند —"],...cuCats().map(c=>[c.k,c.l])]; }
 function cuThumb(x){ return x.fileId?(x.fileType==="image"?`<button class="invbtn" data-act="cuview" data-id="${x.id}" aria-label="فتح الصورة"><img class="inv" src="${blobUrl(x.fileId)}" alt="الصورة"><span>🔍 فتح</span></button>`:`<span class="chip">ملف PDF مرفق</span>`):""; }
-function delBtn(x){ if(isExp(x)&&!cuEditor()) return ""; const k="cu"+x.id; return `<button class="ghost danger ${S.armed===k?"armed":""}" data-act="cudel" data-id="${x.id}">${S.armed===k?(x.purId?"تأكيد الحذف (ومن مشتريات الموقع)":"تأكيد الحذف"):"حذف"}</button>`; }
+// every entry's button row: its history (Hosham and GM) then delete
+function delBtn(x){ return (x&&x.id?auditBtn("custody",x.id):"")+delBtn0(x)+(x&&x.id?auditBox("custody",x.id):""); }
+function delBtn0(x){ if(isExp(x)&&!cuEditor()) return ""; const k="cu"+x.id; return `<button class="ghost danger ${S.armed===k?"armed":""}" data-act="cudel" data-id="${x.id}">${S.armed===k?(x.purId?"تأكيد الحذف (ومن مشتريات الموقع)":"تأكيد الحذف"):"حذف"}</button>`; }
 const revMark=x=>!cuEditor()||!isExp(x)?"":x.rev?`<span class="chip done" title="${esc(x.rev.by||"")}">✓ ${tr("رُوجعت")} <span class="num">${esc(String(x.rev.at||"").slice(0,10))}</span></span>`:unrev(x)?`<button class="small revbtn" data-act="curev" data-id="${x.id}">✓ ${tr("راجعتها")}</button>`:"";
 function cuCompact(x){
   const miss=isExp(x)?cuMissing(x):[], dup=isExp(x)&&cuDupOf(x), c=isExp(x)&&cuCat(x.cat);

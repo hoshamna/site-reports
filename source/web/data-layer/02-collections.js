@@ -63,4 +63,6 @@
  };
 
  // may this account change invoices? (Hesham and GM; null when custody-guard.sql has not been run yet)
+ // the history of one row from the server's audit log (Hosham and GM only)
+ window.__audit=async(tbl,id)=>{ const {data,error}=await sb.rpc("audit_of",{p_tbl:tbl,p_id:id}); if(error) throw error; return data||[]; };
  window.__cuEditor=async()=>{ try{ const {data,error}=await sb.rpc("is_cu_editor"); return error?null:!!data; }catch(e){ return null; } };

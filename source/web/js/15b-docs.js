@@ -135,6 +135,7 @@ function docEditor(){
    <div class="row" style="margin-top:10px">${!issued?`<button class="primary big ${S.busy==="doc"?"busy":""}" data-act="docissue">${S.busy==="doc"?"جارٍ الإصدار…":"✓ إصدار برقم جديد وتنزيل PDF"}</button>`
      :`<button class="primary big" data-act="docsave">💾 حفظ التعديلات</button><button class="big ${S.busy==="docpdf"?"busy":""}" data-act="docpdf">${S.busy==="docpdf"?"جارٍ التجهيز…":"⬇️ تنزيل PDF"}</button>`}</div>
    ${S.lastDoc===d.id?`<div class="notice small"><b>${window.__ios?"✓ الملف جاهز.":"✓ تم حفظ الملف في التنزيلات."}</b> أرسله للعميل بزر «مشاركة»، أو من الواتساب: 📎 ثم «مستند».</div>${window.__lastFile?`<div class="row">${navigator.canShare?`<button class="primary big" data-act="sharefile">📤 مشاركة (واتساب…)</button>`:""}<button class="big" data-act="dlagain">${window.__ios?"📥 حفظ في الملفات / فتح":"⬇️ تحميل مرة أخرى"}</button></div>`:""}`:""}
+   ${issued?`<div class="row">${auditBtn("docs",d.id)}</div>${auditBox("docs",d.id)}`:""}
    ${issued&&!voided?`<button class="ghost danger ${S.armed==="docvoid"?"armed":""}" data-act="docvoid">${S.armed==="docvoid"?"اضغط مرة أخرى لتأكيد الإلغاء":"🚫 إلغاء المستند (يبقى رقمه محفوظاً)"}</button>`:""}
    ${!issued?`<p class="small muted" style="margin:0">لا يأخذ المستند رقماً حتى تضغط «إصدار». بعد الإصدار لا يُحذف، ويمكن إلغاؤه فقط.</p>`:""}</div>`; }
 

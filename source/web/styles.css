@@ -668,3 +668,5 @@ body.with-nav .toast{bottom:calc(88px + env(safe-area-inset-bottom,0px))!importa
 .psok{position:absolute;top:-30px;inset-inline:0;color:#0d7a3a;font-weight:700;font-size:12px}
 .payrcpt{display:flex;flex-direction:column;gap:4px;margin:6px 0}
 .payfee{margin:6px 0}
+.auditbox{flex-basis:100%;border:1px solid var(--line);border-radius:var(--r-s);padding:8px 10px;display:flex;flex-direction:column;gap:6px;margin-top:6px}
+.audline{border-top:1px dashed var(--line);padding-top:6px;display:flex;flex-direction:column;gap:2px}

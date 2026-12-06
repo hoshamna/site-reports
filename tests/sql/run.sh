@@ -19,5 +19,7 @@ run -f "$SB/docs-setup.sql"
 run -f "$SB/docs-setup.sql"   # must be safe to run twice
 run -f "$SB/custody-guard.sql"
 run -f "$SB/custody-guard.sql"   # must be safe to run twice
+run -f "$SB/audit-setup.sql"
+run -f "$SB/audit-setup.sql"   # must be safe to run twice
 psql -q -v ON_ERROR_STOP=1 -d "$DB" -f checks.sql 2>&1 | sed -n -e 's/^.*NOTICE:  //p' -e 's/^.*ERROR:  /❌ /p'; [ "${PIPESTATUS[0]}" -eq 0 ] || exit 1
 echo "SQL checks passed"

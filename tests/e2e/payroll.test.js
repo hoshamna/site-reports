@@ -13,15 +13,16 @@ test("payroll: bank and cash groups, advances, absence, carried amount, statemen
   t.after(() => app.close()); const { page } = app;
   await page.clock.setFixedTime(new Date("2026-11-26T10:00:00+04:00"));
   await app.login("هشام", "1234");
+  await app.page.waitForFunction(() => __T.S.payDb !== null, null, { timeout: 15000 });
   await page.click('[data-act="cuopen"]'); await page.waitForTimeout(300);
   await page.click('[data-act="payopen"]');
   for (const [nm, no, sal, al, mode] of [["HESHAM", "1", 5600, 400, "bank"], ["abd alla jad", "5", 1300, 400, "cash"], ["mohamed suliman", "4", 1300, 400, "cash"]]) {
     await page.fill("#staff-new", nm); await page.fill("#staff-no", no); await page.fill("#staff-sal", String(sal)); await page.fill("#staff-allow", String(al));
     await page.selectOption("#staff-mode", mode); await page.click('[data-act="staffadd"]'); await page.waitForTimeout(200);
   }
-  assert.deepEqual(await app.eval(() => __T.S.settings.staff.map((e) => [e.name, e.no, e.salary, e.allow, e.mode])),
+  assert.deepEqual(await app.eval(() => __T.PS().staff.map((e) => [e.name, e.no, e.salary, e.allow, e.mode])),
     [["HESHAM", "1", 5600, 400, "bank"], ["abd alla jad", "5", 1300, 400, "cash"], ["mohamed suliman", "4", 1300, 400, "cash"]]);
-  const [hes, abd, moh] = await app.eval(() => __T.S.settings.staff.map((e) => e.id));
+  const [hes, abd, moh] = await app.eval(() => __T.PS().staff.map((e) => e.id));
   // an advance of 300 to mohamed in October: deducted from his salary directly
   await app.eval((id) => { const x = { id: "adv1", kind: "exp", by: "هشام", holder: "main", hv: 2, target: "gen", cat: "salary", pay: "cash", supplier: "mohamed suliman", amount: 300, date: "2026-10-12", salEmp: id, salMonth: "2026-10", salAdv: 1, ok: true, createdAt: 1 }; __T.S.cu[x.id] = x; __T.cuPut(x, true); __T.render(); }, moh);
   assert.equal(await page.inputValue("select[data-paym]"), "2026-10");
@@ -41,10 +42,12 @@ test("payroll: bank and cash groups, advances, absence, carried amount, statemen
   const sent = await app.eval(() => window.__sent);
   assert.equal(sent.length, 1); assert.match(sent[0][1], /بانتظار اعتمادك/);
   assert.match(await app.text(), /أُرسل للمدير العام/);
-  await app.eval(() => { __T.S.user.name = "GM"; __T.render(); });
+  // even if Hesham's screen showed the button, the server refuses an approval that is not from GM
+  assert.match(await app.eval(async () => { try { await window.__payApprove("2026-10", { total: 1 }); return "accepted"; } catch (e) { return String(e.message); } }), /only the general manager/);
+  await app.eval(() => { __T.S.user.name = "GM"; window.__mockGM = true; __T.render(); });
   await page.click('[data-act="payappr"]'); await page.click('[data-act="payappr"]'); await page.waitForTimeout(200);
   assert.match(await app.text(), /اعتمد المدير العام كشف/);
-  await app.eval(() => { __T.S.user.name = "هشام"; __T.render(); });
+  await app.eval(() => { __T.S.user.name = "هشام"; window.__mockGM = false; __T.render(); });
   // the bank salaries need the bank receipt
   await page.click('[data-act="paygo"]'); await page.click('[data-act="paygo"]'); await page.waitForTimeout(300);
   assert.equal(await app.eval(() => Object.values(__T.S.cu).filter((x) => x.cat === "salary" && !x.salAdv).length), 0);
@@ -71,7 +74,7 @@ test("payroll: bank and cash groups, advances, absence, carried amount, statemen
   assert.equal(await app.eval(() => Object.values(__T.S.cu).filter((x) => x.fileId && __T.cuDupOf(x)).length), 0);
   // custody: advance 300 + cash 2250 + bank 6000 out (Hosham transfers the bank salaries himself), carried 400 in
   assert.equal(await app.eval(() => __T.holderBal("main")), -300 - 2250 - 6000 - 52.5 + 400);
-  assert.deepEqual(await app.eval(() => __T.S.settings.payCarry), { emp: hes, amount: 400 });
+  assert.deepEqual(await app.eval(() => __T.PS().payCarry), { emp: hes, amount: 400 });
   assert.notEqual(await app.eval(() => __T.salaryDue()), "2026-10");
   assert.match(await app.text(), /صُرفت مرتبات الشهر/);
   await app.eval(() => __T.makePayPdf("2026-10")); await app.eval((id) => __T.makeEmpPdf(id), moh);
@@ -84,10 +87,11 @@ test("payroll: the company's October sheet is adopted in one tap, figures match 
   t.after(() => app.close()); const { page } = app;
   await page.clock.setFixedTime(new Date("2026-11-26T10:00:00+04:00"));
   await app.login("هشام", "1234");
+  await app.page.waitForFunction(() => __T.S.payDb !== null, null, { timeout: 15000 });
   await page.click('[data-act="cuopen"]'); await page.waitForTimeout(300);
   await page.click('[data-act="payopen"]');
   await page.click('[data-act="paysheet"]'); await page.waitForTimeout(300);
-  assert.equal(await app.eval(() => __T.S.settings.staff.length), 9);
+  assert.equal(await app.eval(() => __T.PS().staff.length), 9);
   const num = async (k) => Number((await page.textContent(`[data-tot="${k}"]`)).replace(/[^\d.-]/g, ""));
   assert.equal(await num("gbank"), 7400); assert.equal(await num("gcash"), 10150);
   assert.equal(await num("all"), 7400 + 10150);
@@ -101,7 +105,7 @@ test("payroll: the company's October sheet is adopted in one tap, figures match 
   await app.eval(() => __T.makePayXlsx("2026-10"));
   assert.match(await app.eval(() => window.__lastFile && window.__lastFile.name), /\.xlsx$/);
   // an advance of 1,200 over 3 months, given in November: 400 from December, January, February; January postponed
-  const vic = await app.eval(() => __T.S.settings.staff.find((e) => e.name === "VICTOR ASANTE").id);
+  const vic = await app.eval(() => __T.PS().staff.find((e) => e.name === "VICTOR ASANTE").id);
   await page.click(`[data-act="staffopen"]`); await page.waitForTimeout(100);
   await page.click(`[data-act="payadv"][data-id="${vic}"]`); await page.fill("#pay-adv", "1200"); await page.fill("#pay-advn", "3");
   await page.click(`[data-act="payadvok"][data-id="${vic}"]`); await page.waitForTimeout(200);
@@ -117,7 +121,7 @@ test("payroll: the company's October sheet is adopted in one tap, figures match 
   assert.equal(await page.locator('[data-act="paysheet"]').count(), 0);
   assert.equal(await page.locator("table.paytbl tbody tr").count(), 9);
   // the month's figures survive closing the app (kept in settings)
-  assert.equal(await app.eval(() => __T.S.settings.payDraft["2026-10"] && Object.keys(__T.S.settings.payDraft["2026-10"]).length), 4);
+  assert.equal(await app.eval(() => __T.PS().payDraft["2026-10"] && Object.keys(__T.PS().payDraft["2026-10"]).length), 4);
   await app.eval(() => __T.makePayPdf("2026-10"));
   assert.deepEqual(app.errors, []);
 });
@@ -126,7 +130,8 @@ test("payroll: a month paid earlier as bank and cash entries is merged into one,
   const app = await openApp({ routes: libRoutes, init: () => { setTimeout(() => { window.__mockDB().custody = {}; }, 0); } });
   t.after(() => app.close());
   await app.login("هشام", "1234");
-  await app.eval(() => { const S = __T.S; S.settings.staff = [{ id: "e1", name: "A", salary: 1000, mode: "bank" }, { id: "e2", name: "B", salary: 500, mode: "cash" }];
+  await app.page.waitForFunction(() => __T.S.payDb !== null, null, { timeout: 15000 });
+  await app.eval(() => { const S = __T.S; __T.PS().staff = [{ id: "e1", name: "A", salary: 1000, mode: "bank" }, { id: "e2", name: "B", salary: 500, mode: "cash" }];
     const base = { kind: "exp", by: "هشام", holder: "main", hv: 2, target: "gen", cat: "salary", salMonth: "2026-10", ok: true, date: "2026-12-06", createdAt: Date.now() };
     const b = { ...base, id: "b1", pay: "bank", salBatch: "bank", amount: 1000, fileId: "r1", fileType: "image", salRows: [{ salEmp: "e1", supplier: "A", amount: 1000, salGross: 1000 }] };
     const c = { ...base, id: "c1", pay: "cash", salBatch: "cash", amount: 500, salRows: [{ salEmp: "e2", supplier: "B", amount: 500, salGross: 500 }] };
@@ -146,11 +151,43 @@ test("payroll: a paid month still shows as paid after the staff list was re-ente
   const app = await openApp({ routes: libRoutes, init: () => { setTimeout(() => { window.__mockDB().custody = {}; }, 0); } });
   t.after(() => app.close());
   await app.login("هشام", "1234");
-  const r = await app.eval(() => { const S = __T.S; S.settings.staff = [{ id: "new1", name: "abd alla jad", salary: 1300, allow: 400, mode: "cash", active: true }];
+  await app.page.waitForFunction(() => __T.S.payDb !== null, null, { timeout: 15000 });
+  const r = await app.eval(() => { const S = __T.S; __T.PS().staff = [{ id: "new1", name: "abd alla jad", salary: 1300, allow: 400, mode: "cash", active: true }];
     const x = { id: "p1", kind: "exp", by: "هشام", holder: "main", hv: 2, target: "gen", cat: "salary", pay: "cash", salBatch: "all", salMonth: "2026-10", ok: true, date: "2026-12-06", amount: 900, createdAt: Date.now(), salCarryAmt: 0,
       salRows: [{ salEmp: "old1", salMode: "cash", supplier: "abd alla jad", amount: 900, salGross: 1300, salAllow: 400, salAbs: 14, salAbsDed: 800, salAdvDed: 0, salOther: 0 }] };
     S.cu.p1 = x; __T.cuPut(x, true); S.payM = "2026-10"; S.view = "pay"; __T.render();
     return { paid: !!document.querySelector("tr.payrow.paid"), net: document.querySelector("tr.payrow [data-net]").textContent }; });
   assert.equal(r.paid, true); assert.match(r.net, /900/);
+  assert.deepEqual(app.errors, []);
+});
+
+test("payroll: each employee is saved as his own row, so another phone's changes are not overwritten", async (t) => {
+  const app = await openApp({ routes: libRoutes, init: () => { setTimeout(() => { window.__mockDB().custody = {}; }, 0); } });
+  t.after(() => app.close()); const { page } = app;
+  await app.login("هشام", "1234");
+  await app.page.waitForFunction(() => __T.S.payDb !== null, null, { timeout: 15000 });
+  await page.click('[data-act="payopen"]'); await page.waitForTimeout(200);
+  for (const nm of ["A", "B"]) { await page.fill("#staff-new", nm); await page.fill("#staff-sal", "1000"); await page.click('[data-act="staffadd"]'); await page.waitForTimeout(200); }
+  const [a, b] = await app.eval(() => __T.PS().staff.map((e) => e.id));
+  // another phone changes B's salary on the server
+  await app.eval((id) => { const row = window.__mockDB().payroll["staff:" + id]; row.data = { ...row.data, salary: 2000 }; }, b);
+  await app.eval(() => { window.__log.length = 0; });
+  // this phone changes A only
+  await page.fill(`[data-staff="${a}"][data-sk="salary"]`, "1500"); await page.waitForTimeout(1200);
+  const log = await app.eval(() => window.__log.filter((x) => /payroll/.test(x)));
+  assert.deepEqual(log, [`upsert payroll staff:${a}`]);
+  assert.equal(await app.eval((id) => window.__mockDB().payroll["staff:" + id].data.salary, b), 2000);
+  assert.deepEqual(app.errors, []);
+});
+
+test("payroll: before payroll-setup.sql is run, it keeps working from the settings and says what to do", async (t) => {
+  const app = await openApp({ routes: libRoutes, init: () => { window.__noPayroll = true; setTimeout(() => { window.__mockDB().custody = {}; }, 0); } });
+  t.after(() => app.close()); const { page } = app;
+  await app.login("هشام", "1234");
+  await app.page.waitForFunction(() => __T.S.payDb !== null, null, { timeout: 15000 });
+  await page.click('[data-act="payopen"]'); await page.waitForTimeout(300);
+  assert.match(await app.text(), /payroll-setup\.sql/);
+  await page.fill("#staff-new", "A"); await page.fill("#staff-sal", "1000"); await page.click('[data-act="staffadd"]'); await page.waitForTimeout(300);
+  assert.equal(await app.eval(() => __T.S.settings.staff.length), 1);
   assert.deepEqual(app.errors, []);
 });

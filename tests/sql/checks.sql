@@ -181,3 +181,26 @@ set role authenticated; set request.jwt.claim.sub = '22222222-2222-2222-2222-222
 insert into r select 'a_b', count(*)::text from audit_log;
 reset role;
 select pg_temp.expect((select v from r where k = 'a_b') = '0', 'audit: a buyer sees nothing of the log');
+
+-- payroll in its own tables; GM alone approves
+select pg_temp.expect((select data->>'name' from payroll where id = 'staff:e1') = 'A' and (select data->>'ord' from payroll where id = 'staff:e1') = '1', 'payroll: staff moved from the settings');
+select pg_temp.expect((select (data->'e1'->>'other')::int from payroll where id = 'draft:2026-11') = -50 and (select (data->>'amount')::int from payroll where id = 'carry') = 4000, 'payroll: drafts and carried amount moved');
+select pg_temp.expect((select data->>'by' from pay_approvals where id = '2026-10') = 'GM', 'payroll: approvals moved');
+select pg_temp.expect(not ((select data from settings where id = 'company') ?| array['staff','payDraft','payAppr']), 'payroll: removed from the settings');
+insert into profiles (id, auth_id, name, role) values ('u9', '99999999-9999-9999-9999-999999999999', 'GM', 'admin') on conflict do nothing;
+insert into cu_editors (profile_id) values ('u9') on conflict do nothing;
+set role authenticated; set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+insert into payroll (id, data) values ('staff:e2', '{"id":"e2","name":"B"}');
+do $$ begin perform approve_payroll('2026-11', '{"total":13350}'); insert into r values ('p_h', 'allowed'); exception when others then insert into r values ('p_h', 'denied'); end $$;
+do $$ begin insert into pay_approvals (id, data) values ('2026-12', '{"by":"GM"}'); insert into r values ('p_hd', 'allowed'); exception when others then insert into r values ('p_hd', 'denied'); end $$;
+reset role;
+select pg_temp.expect(exists (select 1 from payroll where id = 'staff:e2'), 'payroll: Hesham adds an employee');
+select pg_temp.expect((select v from r where k = 'p_h') = 'denied' and (select v from r where k = 'p_hd') = 'denied', 'payroll: Hesham cannot approve, not even by writing the table');
+set role authenticated; set request.jwt.claim.sub = '99999999-9999-9999-9999-999999999999';
+select approve_payroll('2026-11', '{"total":13350,"by":"someone else"}');
+reset role;
+select pg_temp.expect((select data->>'by' from pay_approvals where id = '2026-11') = 'GM' and (select (data->>'total')::int from pay_approvals where id = '2026-11') = 13350, 'payroll: GM approves; the server writes who approved');
+set role authenticated; set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
+insert into r select 'p_b', count(*)::text from payroll;
+reset role;
+select pg_temp.expect((select v from r where k = 'p_b') = '0', 'payroll: a buyer sees none of it');

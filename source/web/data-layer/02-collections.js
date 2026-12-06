@@ -65,4 +65,9 @@
  // may this account change invoices? (Hesham and GM; null when custody-guard.sql has not been run yet)
  // the history of one row from the server's audit log (Hosham and GM only)
  window.__audit=async(tbl,id)=>{ const {data,error}=await sb.rpc("audit_of",{p_tbl:tbl,p_id:id}); if(error) throw error; return data||[]; };
+ // GM's approval of a month's payroll goes through the server, which accepts it only from GM's account
+ window.__payProbe=async()=>{ try{ const {error}=await sb.from("payroll").select("id").limit(1); if(!error) return true;
+   return /PGRST20[0-9]|42P01|Could not find|does not exist|schema cache/i.test(String(error.message||error.code||""))?false:null; }catch(e){ return null; } };
+ window.__payApprove=async(m,rec)=>{ const {data,error}=await sb.rpc("approve_payroll",{p_month:m,p_data:rec}); if(error) throw error; return data; };
+ window.__payUnapprove=async m=>{ const {error}=await sb.rpc("unapprove_payroll",{p_month:m}); if(error) throw error; };
  window.__cuEditor=async()=>{ try{ const {data,error}=await sb.rpc("is_cu_editor"); return error?null:!!data; }catch(e){ return null; } };

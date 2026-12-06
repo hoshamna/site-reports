@@ -22,13 +22,18 @@ async function pinHash(uidv, pin){
 function checkLogin(){}
 function onAuth(st){
   const was=S.user&&S.user.id; S.profiles=st.profiles||[]; S.user=st.user?{...st.user}:null; S.setLoaded=!!st.ready;
-  if(S.user&&was!==S.user.id){ S.cuEditor=undefined; if(window.__cuEditor) window.__cuEditor().then(v=>{ S.cuEditor=v; render(); }); }
+  if(S.user&&was!==S.user.id){ S.cuEditor=undefined; if(window.__cuEditor) window.__cuEditor().then(v=>{ S.cuEditor=v; render(); });
+    // is the payroll in its own tables yet (payroll-setup.sql run)? until then it stays in the settings
+    S.payDb=null; payProbeRun(S.user.id); }
   if(!S.user) S.cuEditor=undefined;
   if(S.user){ cuMe=S.user.name; if(was!==S.user.id){ S.view="list"; S.loginPick=null; S.loginList=null; setTimeout(refreshPush,500);
     if(window.__push&&window.Notification&&Notification.permission==="granted") window.__push.enable(S.user.id,S.user.name).catch(()=>{}); } }
   else if(S.setLoaded&&!S.loginList) loadLoginList();
   if(!document.activeElement || !document.activeElement.matches("input,textarea,select") || was!==(S.user&&S.user.id)) render(); }
 async function logout(){ S.view="list"; S.loginPick=null; S.cuPick=null; S.sites={}; S.cu={}; S.mk={}; try{ await AU().signOut(); }catch(e){} S.user=null; S.loginList=null; loadLoginList(); render(); }
+// no answer (offline): ask again shortly, and never fall back to the settings while unsure
+function payProbeRun(uid){ if(!window.__payProbe) return; window.__payProbe().then(v=>{ if(!S.user||S.user.id!==uid) return;
+  if(v===null){ setTimeout(()=>payProbeRun(uid),5000); return; } S.payDb=v; if(v===true&&S._payDocs) payMergeDb(S._payDocs); render(); }); }
 function userChip(){ return S.user?`<span class="userchip"><bdi class="u">${esc(S.user.name)}</bdi><button class="ghost xs" data-act="aumypin" aria-label="تغيير رمز الدخول">🔑</button><button class="logoutbtn" data-act="aulogoutask"><span aria-hidden="true">🚪</span> <span>خروج</span></button></span>`:""; }
 function logoutSheet(){ return `<div class="sheet logoutsheet" role="dialog" aria-label="تسجيل الخروج؟"><h3>🚪 <span>تسجيل الخروج؟</span></h3><p class="muted" style="margin:4px 0 12px"><span>ستحتاج إلى رمز الدخول (PIN) للدخول مرة أخرى.</span></p><div class="row"><button class="logoutyes big" data-act="aulogout">نعم، خروج</button><button class="ghost" data-act="aulogoutno">إلغاء</button></div></div>`; }
 function pinChangeView(){ const forced=!!S.user.mustChange;
@@ -108,7 +113,7 @@ function backupPanel(){
 }
 async function makeBackup(){
   const strip=JSON.parse(JSON.stringify(S.sites)); Object.values(strip).forEach(x=>(x.floors||[]).forEach(fl=>Object.values(fl.faces||{}).forEach(f=>{ f.marks=[]; })));
-  const data={app:"aseel",version:1,at:new Date().toISOString(),by:cuMe||"",sites:strip,marks:S.mk,custody:S.cu,docs:S.docs,settings:S.settings};
+  const data={app:"aseel",version:1,at:new Date().toISOString(),by:cuMe||"",sites:strip,marks:S.mk,custody:S.cu,docs:S.docs,settings:S.settings,...(S.payDb===true?{payroll:payRows(),pay_approvals:S.payStore.payAppr}:{})};
   const blob=new Blob([JSON.stringify(data)],{type:"application/json"});
   if(!downloads) throw new Error(tr("الحفظ غير متاح في هذا العرض"));
   await downloads.save({filename:`aseel-backup-${today()}.json`,data:blob}); S.lastPdf="backup";
@@ -170,6 +175,8 @@ app.addEventListener("click", async e=>{
     Object.values(d.marks||{}).forEach(m=>{ delete tomb[m.id]; putMark(m); });
     Object.values(d.custody||{}).forEach(x=>{ delete cuTomb[x.id]; S.cu[x.id]=x; cuPut(x,true); });
     Object.values(d.docs||{}).forEach(x=>{ if(x&&x.id) docPut({...x}).catch(()=>{}); });
+    // payroll rows (approvals are GM's to give again: the server takes them only from his account)
+    if(d.payroll&&S.payDb===true&&db) Object.entries(d.payroll).forEach(([id,v])=>{ if(/^(staff:|draft:|ask:|carry$)/.test(id)) track(db.doc("payroll/"+id).set(v)).catch(()=>{}); });
     if(d.settings){ const st={...S.settings,...d.settings}; delete st.users; S.settings=st; settingsSave(); }
     toast(tr("✓ تمت الاستعادة: ")+n); render(); }
   else if(a==="aumypin"){ S.pinView=true; render(); setTimeout(()=>{ const el=document.getElementById("au-new1"); el&&el.focus(); },50); }

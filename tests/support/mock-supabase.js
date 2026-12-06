@@ -25,12 +25,14 @@
     if(t==="profiles"||t==="settings"||t==="sites") return true;
     if(t==="site_fin"||t==="backups"||t==="docs") return R==="admin"; if(t==="marks") return R!=="buyer";
     if(t==="doc_counters") return R==="admin";
+    if(t==="payroll"||t==="pay_approvals") return (window.__cuEditors||["هشام","GM"]).includes(name());
     if(t==="custody") return R==="admin"||r.created_by===session.user.id||[r.data.by,r.data.to,r.data.holder].includes(name());
     return false; };
   const canWrite=(t,r,op)=>{ const R=role(); if(!R) return false;
     if(t==="sites") return op==="delete"?R==="admin":R!=="buyer";
     if(t==="site_fin"||t==="settings") return R==="admin"; if(t==="marks") return R!=="buyer";
     if(t==="docs") return R==="admin"&&op!=="delete";
+    if(t==="payroll") return (window.__cuEditors||["هشام","GM"]).includes(name()); if(t==="pay_approvals") return false;
     if(t==="custody") return R==="admin"||((r.created_by===session.user.id)&&kind(r.data)==="exp");
     return false; };
   const listeners=new Set();
@@ -42,6 +44,7 @@
     const st={op:"select",filters:[],single:false};
     const run=async()=>{ await new Promise(r=>setTimeout(r,table==="profiles"?(window.__mockSlowProfiles||5):5)); const T=DB[table]||(DB[table]={});
       if(st.op==="select"){ if(!session) return {data:null,error:{code:"42501",message:"permission denied"}};
+        if(window.__noPayroll&&(table==="payroll"||table==="pay_approvals")) return {data:null,error:{code:"PGRST205",message:"Could not find the table 'public."+table+"' in the schema cache"}};
         let rows=Object.values(T).filter(r=>canRead(table,r)).filter(r=>st.filters.every(([k,v])=>String(r[k])===String(v)));
         if(table==="doc_counters") seedCounters();
         if(table==="profiles"||table==="backups"||table==="doc_counters") rows=rows.map(r=>({...r}));
@@ -68,6 +71,10 @@
         const used=Math.max(0,...Object.values(DB.docs||{}).filter(d=>d.data.counter===k).map(d=>+d.data.seq||0));
         if(n==="set_doc_counter"){ if(args.p_last<used) return {data:null,error:{message:"below issued "+used}}; C[k].last=args.p_last; save(); return {data:args.p_last,error:null}; }
         const nx=Math.max(C[k].last,used)+1; C[k].last=nx; save(); window.__log.push("docno "+k+" "+nx); return {data:nx,error:null}; }
+      if(n==="approve_payroll"||n==="unapprove_payroll"){ const gm=name()==="GM"||window.__mockGM===true; if(!gm) return {data:null,error:{code:"42501",message:"only the general manager can approve the payroll"}};
+        const T=DB.pay_approvals||(DB.pay_approvals={});
+        if(n==="unapprove_payroll"){ const ex=T[args.p_month]; delete T[args.p_month]; save(); if(ex) notify("pay_approvals","DELETE",ex); return {data:null,error:null}; }
+        const d={...args.p_data,by:"GM",at:Date.now(),date:new Date().toISOString().slice(0,10)}; const row={id:args.p_month,data:d}; T[args.p_month]=row; save(); notify("pay_approvals","INSERT",row); return {data:d,error:null}; }
       if(n==="audit_of"){ return {data:(window.__auditRows||[]).filter(r=>r.tbl===args.p_tbl&&r.row_id===args.p_id),error:null}; }
       if(n==="is_cu_editor"){ if(window.__noGuardSql) return {data:null,error:{message:"Could not find the function public.is_cu_editor",code:"PGRST202"}}; const p=me(); return {data:!!p&&(window.__cuEditors||["هشام","GM"]).includes(p.name),error:null}; }
       if(n!=="login_list") return {error:{message:"no rpc"}}; return {data:[...Object.values(DB.profiles).map(p=>({id:p.id,name:p.name,role:p.role,legacy:false})),...Object.values(DB.legacy_pins).map(p=>({id:p.id,name:p.name,role:p.role,legacy:true}))],error:null}; },

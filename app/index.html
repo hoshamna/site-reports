@@ -812,6 +812,11 @@ body.with-nav .toast{bottom:calc(88px + env(safe-area-inset-bottom,0px))!importa
  // may this account change invoices? (Hesham and GM; null when custody-guard.sql has not been run yet)
  // the history of one row from the server's audit log (Hosham and GM only)
  window.__audit=async(tbl,id)=>{ const {data,error}=await sb.rpc("audit_of",{p_tbl:tbl,p_id:id}); if(error) throw error; return data||[]; };
+ // GM's approval of a month's payroll goes through the server, which accepts it only from GM's account
+ window.__payProbe=async()=>{ try{ const {error}=await sb.from("payroll").select("id").limit(1); if(!error) return true;
+   return /PGRST20[0-9]|42P01|Could not find|does not exist|schema cache/i.test(String(error.message||error.code||""))?false:null; }catch(e){ return null; } };
+ window.__payApprove=async(m,rec)=>{ const {data,error}=await sb.rpc("approve_payroll",{p_month:m,p_data:rec}); if(error) throw error; return data; };
+ window.__payUnapprove=async m=>{ const {error}=await sb.rpc("unapprove_payroll",{p_month:m}); if(error) throw error; };
  window.__cuEditor=async()=>{ try{ const {data,error}=await sb.rpc("is_cu_editor"); return error?null:!!data; }catch(e){ return null; } };
  // ---- images: private storage, opened with short-lived signed links ----
  const BLANK="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
@@ -1235,6 +1240,10 @@ async function boot(){
       if(!document.activeElement || !document.activeElement.matches("input,textarea,select")) render();
     }, ()=>toast("انقطع الاتصال بقاعدة البيانات"));
     db.collection("custody").onSnapshot(q=>{ cuMerge(q.docs); S.cuLoaded=true; cuRecover(); cuCheckLow(); cuCheckIdle(); setTimeout(cuRecover,50000); if(!document.activeElement || !document.activeElement.matches("input,textarea,select")) render(); }, ()=>{});
+    // payroll in its own tables (payroll-setup.sql); until that file is run, it stays in the settings
+    { 
+      db.collection("payroll").onSnapshot(q=>{ payMergeDb(q.docs); if(S.view==="pay"&&(!document.activeElement||!document.activeElement.matches("input,textarea,select"))) render(); }, ()=>{});
+      db.collection("pay_approvals").onSnapshot(q=>{ payMergeAppr(q.docs); if(S.view==="pay") render(); }, ()=>{}); }
     db.collection("docs").onSnapshot(q=>{ docMerge(q.docs); S.docsLoaded=true; S.docsOk=true; if(!document.activeElement || !document.activeElement.matches("input,textarea,select")) render(); }, err=>{ if(isAdmin()&&/PGRST20[0-9]|42P01|Could not find|does not exist|schema cache/i.test(String(err&&(err.message||err.code)||""))){ S.docsOk=false; if(S.view==="docs") render(); } });
     db.doc("settings/company").onSnapshot(d=>{ if(d.exists){ S.settings={...S.settings,...JSON.parse(JSON.stringify(d.data()||{}))}; } if(!document.activeElement || !document.activeElement.matches("input,textarea,select")) render(); },()=>{});
     if(AU()) AU().onChange(onAuth); else { S.setLoaded=true; render(); }
@@ -3012,8 +3021,37 @@ app.addEventListener("click", async e=>{
    and, when there is a carried amount, one deposit into the main custody «مرحّل من راتب …». */
 S.payM=null; S.payOpen=false; S.staffOpen=false;
 // the month's typed values (absence, other, notes) are kept in settings so they survive closing the app
-const payDrafts=()=>S.settings.payDraft||(S.settings.payDraft={});
-const staffList=()=>(S.settings.staff||[]).filter(e=>e&&e.id);
+/* Where payroll lives (Dec 2026): its own tables (payroll-setup.sql) — one row per employee (staff:<id>), per month's
+   draft (draft:<month>), the standing carried amount (carry), the approval request (ask:<month>); approvals in
+   pay_approvals, written only by the server for GM. Until that file is run, the old place (the shared settings). */
+S.payDb=null; S.payStore={staff:[],payDraft:{},payCarry:null,payAsk:{},payAppr:{}}; S.paySaved={};
+const PS=()=>S.payDb===true?S.payStore:S.settings;
+// rows of the payroll table as they should be now
+function payRows(){ const P=S.payStore, out={};
+  (P.staff||[]).forEach((e,i)=>{ if(e&&e.id) out["staff:"+e.id]={...e,ord:i+1}; });
+  Object.entries(P.payDraft||{}).forEach(([m,d])=>{ if(d&&Object.keys(d).length) out["draft:"+m]=d; });
+  if(P.payCarry) out.carry=P.payCarry;
+  Object.entries(P.payAsk||{}).forEach(([m,a])=>{ if(a) out["ask:"+m]=a; });
+  return out; }
+// save only the rows that changed, so two phones never overwrite each other's work
+S.payPend={}; // rows sent and not yet seen back from the server: id -> {j: JSON or null (deleted), at}
+function payFlush(){ if(S.payDb!==true||!db) return; const want=payRows(), at=Date.now();
+  Object.entries(want).forEach(([id,d])=>{ const j=JSON.stringify(d); if(S.paySaved[id]===j) return; S.paySaved[id]=j; S.payPend[id]={j,at};
+    track(db.doc("payroll/"+id).set(JSON.parse(j))).catch(e=>{ delete S.paySaved[id]; delete S.payPend[id]; toast(tr("تعذر حفظ المرتبات")+": "+String(e&&e.message||"").slice(0,60)); }); });
+  Object.keys(S.paySaved).forEach(id=>{ if(want[id]) return; delete S.paySaved[id]; S.payPend[id]={j:null,at}; track(db.doc("payroll/"+id).delete()).catch(()=>{}); }); }
+// what the server holds, into memory; rows this phone has just sent, or is still typing, are kept as they are here
+function payMergeDb(docs){ S._payDocs=docs; if(S.payDb!==true) return; if(S._pdT||S._stT){ S._payQ=docs; return; } S._payQ=null;
+  const srv={}; docs.forEach(d=>{ srv[d.id]=JSON.stringify(d.data()||{}); });
+  Object.entries(S.payPend).forEach(([id,p])=>{ const back=p.j===null?!(id in srv):srv[id]===p.j;
+    if(back||Date.now()-p.at>15000) delete S.payPend[id]; else if(p.j===null) delete srv[id]; else srv[id]=p.j; });
+  const P={staff:[],payDraft:{},payCarry:null,payAsk:{},payAppr:S.payStore.payAppr||{}};
+  Object.entries(srv).forEach(([id,j])=>{ const v=JSON.parse(j);
+    if(id.startsWith("staff:")) P.staff.push(v); else if(id.startsWith("draft:")) P.payDraft[id.slice(6)]=v; else if(id==="carry") P.payCarry=v; else if(id.startsWith("ask:")) P.payAsk[id.slice(4)]=v; });
+  P.staff.sort((x,y)=>(x.ord||0)-(y.ord||0)).forEach(e=>{ delete e.ord; });
+  S.payStore=P; S.paySaved=srv; }
+function payMergeAppr(docs){ const A={}; docs.forEach(d=>{ A[d.id]=JSON.parse(JSON.stringify(d.data()||{})); }); S.payStore.payAppr=A; }
+const payDrafts=()=>PS().payDraft||(PS().payDraft={});
+const staffList=()=>(PS().staff||[]).filter(e=>e&&e.id);
 const staffActive=()=>staffList().filter(e=>e.active!==false);
 const staffById=id=>staffList().find(e=>e.id===id);
 const staffMode=e=>e&&e.mode==="bank"?"bank":"cash";
@@ -3048,7 +3086,7 @@ function payRow(e,m){ const d=(payDrafts()[m]||{})[e.id]||{}; const p=salPaid(e.
 // the carried amount of a month: what was recorded, else the month's draft, else the standing one
 function payCarry(m){ const se=salEntryOf(m); if(se) return {amount:n(se.salCarryAmt),emp:se.salCarryEmp||"",done:true};
   const c=carryEntry(m); if(c) return {amount:n(c.amount),emp:c.salEmp||"",done:true};
-  const d=(payDrafts()[m]||{})._carry, s=S.settings.payCarry||{};
+  const d=(payDrafts()[m]||{})._carry, s=PS().payCarry||{};
   return {amount:n(d&&d.amount!=null?d.amount:s.amount),emp:(d&&d.emp)||s.emp||"",done:false}; }
 function payTotals(m){ const byNo=(a,b)=>(parseFloat(a.e.no)||1e9)-(parseFloat(b.e.no)||1e9); const rows=staffActive().map(e=>payRow(e,m)).concat(staffList().filter(e=>e.active===false&&salPaid(e.id,m)).map(e=>payRow(e,m))).sort(byNo);
   const sum=(L,k)=>r2p(L.reduce((a,r)=>a+n(r[k]),0)); const bank=rows.filter(r=>r.mode==="bank"), cash=rows.filter(r=>r.mode==="cash");
@@ -3061,7 +3099,7 @@ const payCan=()=>typeof cuEditor==="function"?cuEditor():isAdmin();
 const gmIds=()=>(typeof users==="function"?users():[]).filter(u=>/^(gm|المدير العام)$/i.test(String(u.name||"").trim())).map(u=>u.id);
 function payNotify(ids,title,body,tag){ if(!ids.length||!window.__push||!window.__push.notify) return false; Promise.resolve(window.__push.notify(ids,title,body,tag)).catch(e=>console.warn("push",e)); return true; }
 function paySig(m){ const T=payTotals(m); return JSON.stringify([T.rows.map(r=>[r.e.id,r.e.name,r.base,r.allow,r.adv,n(r.days),r.absDed,r.other,r.mode,r.net]),T.carry,T.carryEmp]); }
-function payAppr(m){ const a=(S.settings.payAppr||{})[m]; if(!a) return null; return {...a,ok:a.sig===paySig(m)}; }
+function payAppr(m){ const a=(PS().payAppr||{})[m]; if(!a) return null; return {...a,ok:a.sig===paySig(m)}; }
 function payMonths(){ const out=[]; let k=ym(+today().slice(0,4),+today().slice(5,7)); for(let i=0;i<7;i++){ out.push(k); k=prevMonthOf(k+"-15"); } return out; }
 const empLbl=e=>`${e.no?`<span class="num muted">${esc(e.no)}</span> `:""}<bdi>${esc(e.name)}</bdi>`;
 function payRowHtml(r){ const id=r.e.id, dis=r.paid||S._payLock?"disabled":""; const d=(payDrafts()[S.payM||prevMonthOf(today())]||{})[id]||{};
@@ -3082,15 +3120,16 @@ function paySheetApply(){ const L=staffList(), D=payDrafts()[PAY_SHEET.month]||(
   for(const [no,name,salary,allow,mode,mon] of PAY_SHEET.staff){ let e=L.find(x=>nmKey(x.name)===nmKey(name));
     if(e) Object.assign(e,{no,salary,allow,mode,active:true}); else { e={id:uid(),no,name,salary,allow,mode,active:true}; L.push(e); }
     if(mon&&!salPaid(e.id,PAY_SHEET.month)) D[e.id]={...mon}; }
-  S.settings.staff=L; const c=L.find(x=>nmKey(x.name)===nmKey(PAY_SHEET.carry.name)); if(c) S.settings.payCarry={emp:c.id,amount:PAY_SHEET.carry.amount};
+  PS().staff=L; const c=L.find(x=>nmKey(x.name)===nmKey(PAY_SHEET.carry.name)); if(c) PS().payCarry={emp:c.id,amount:PAY_SHEET.carry.amount};
   staffSave(); S.payM=PAY_SHEET.month; }
+function payDbNote(){ return S.payDb===false?`<div class="panel notice small"><b>${tr("المرتبات ما زالت في ملف الإعدادات المشترك.")}</b> ${tr("شغّل ملف payroll-setup.sql مرة واحدة في Supabase، لتصبح في جداول مستقلة ويُعتمد الكشف من الخادم.")}</div>`:""; }
 function payView(){ if(!payCan()) return header("👔 "+tr("المرتبات"))+`<div class="panel"><p class="small muted" style="margin:0">${tr("قسم المرتبات لـ Hosham والمدير العام فقط.")}</p></div>`;
   const m=S.payM||prevMonthOf(today()); const T=payTotals(m), A=payAppr(m), allPaid=T.rows.length&&T.rows.every(r=>r.paid||r.net<=0), lock=!!(A&&A.ok)||allPaid;
   const apprBox=!staffActive().length?"":allPaid?"":A&&A.ok?`<div class="panel payappr ok"><b>✓ ${tr("اعتمد المدير العام كشف")} ${esc(monthName(m))}</b><span class="small muted">${esc(A.by)} · <span class="num">${esc(A.date)}</span></span>${isGM()?`<button class="xs ghost" data-act="payunappr">${tr("إلغاء الاعتماد للتعديل")}</button>`:""}</div>`
-    :`<div class="panel payappr"><b>${A?`⚠️ ${tr("تغيّر الكشف بعد اعتماده، يحتاج اعتماداً جديداً")}`:`⏳ ${tr("بانتظار اعتماد المدير العام")}`}</b>${isGM()?`<button class="primary ${S.armed==="payappr"?"armed":""}" data-act="payappr">${S.armed==="payappr"?tr("اضغط مرة أخرى للتأكيد"):`✓ ${tr("اعتماد الكشف")} — ${money(T.total)}`}</button>`:`<span class="small muted">${tr("يعتمده المدير العام من حسابه، ثم يُفتح زر الصرف.")}</span>${(()=>{ const q=(S.settings.payAsk||{})[m], sent=q&&q.sig===paySig(m);
+    :`<div class="panel payappr"><b>${A?`⚠️ ${tr("تغيّر الكشف بعد اعتماده، يحتاج اعتماداً جديداً")}`:`⏳ ${tr("بانتظار اعتماد المدير العام")}`}</b>${isGM()?`<button class="primary ${S.armed==="payappr"?"armed":""}" data-act="payappr">${S.armed==="payappr"?tr("اضغط مرة أخرى للتأكيد"):`✓ ${tr("اعتماد الكشف")} — ${money(T.total)}`}</button>`:`<span class="small muted">${tr("يعتمده المدير العام من حسابه، ثم يُفتح زر الصرف.")}</span>${(()=>{ const q=(PS().payAsk||{})[m], sent=q&&q.sig===paySig(m);
       return `<button class="${sent?"ghost":"primary"}" data-act="payask">🔔 ${sent?`${tr("أُرسل للمدير العام")} <span class="num">${esc(q.time)}</span> · ${tr("إرسال مرة أخرى")}`:tr("إرسال تنبيه للمدير العام للاعتماد")}</button>`; })()}`}</div>`;
   return `<div class="top top-site"><div class="brand"><button class="backbtn" data-act="payback" aria-label="${tr("رجوع")}">${lang==="en"?"←":"→"}</button><span class="eyebrow u">${esc(coName())}</span><h1>👔 ${tr("المرتبات")}</h1></div><div class="row">${userChip()}</div></div>
-  ${pdfNotice("pay")}${payrollPanel(m,T,A,lock,apprBox)}`; }
+  ${S.payDb===null?`<div class="panel"><p class="small muted" style="margin:0">⏳ ${tr("جارٍ تحميل المرتبات…")}</p></div>`:payDbNote()+pdfNotice("pay")+payrollPanel(m,T,A,lock,apprBox)}`; }
 function payrollPanel(m,T,A,lock,apprBox){
   S._payLock=lock; const unpaid=T.rows.filter(r=>!r.paid&&r.net>0), bankEmps=staffList().filter(e=>staffMode(e)==="bank");
   const head=["رقم الموظف","اسم الموظف","الراتب الأساسي","البدلات","السلفيات","أيام الغياب","خصم الغياب","أخرى ±","النوع","صافي الراتب","ملاحظة"];
@@ -3175,7 +3214,8 @@ function payMergeBatches(){ if(!S.cuLoaded||!payCan()||S.canWrite===false) retur
     const carry=d?n(d.amount):0, ce=staffById(d&&d.salEmp);
     x.salCarryAmt=carry; x.salCarryEmp=d?d.salEmp||"":""; x.amount=r2p(bank+cash-carry); x.desc=salDescOf(x.salMonth,bank,cash,carry,ce?ce.name:""); x.updatedAt=Date.now();
     cuPut(x,true); if(d) cuDel(d.id); }); }
-function staffSave(){ settingsSave(); }
+function staffSave(){ S._pdT=null; S._stT=null;
+  if(S.payDb===true){ payFlush(); if(S._payQ){ const q=S._payQ; S._payQ=null; payMergeDb(q); } } else settingsSave(); }
 async function payGo(m){ const T=payTotals(m); const rows=T.rows.filter(r=>!r.paid&&r.net>0); let k=0, rc=null;
   if(rows.some(r=>r.mode==="bank")){ if(!S.payRcpt){ toast(tr("أرفق إيصال تحويل البنك أولاً")); return false; }
     const u=await cuUpload(S.payRcpt); if(!u){ toast(tr("تعذر رفع الإيصال")); return false; } rc=u.r; }
@@ -3187,7 +3227,7 @@ async function payGo(m){ const T=payTotals(m); const rows=T.rows.filter(r=>!r.pa
     salRows:rows.map(r=>({salEmp:r.e.id,salMode:r.mode,supplier:r.e.name,amount:r.net,salGross:r.base,salAllow:r.allow,salAdvDed:r.adv,salAbs:n(r.days)||0,salAbsDed:r.absDed,salOther:r.other,salNote:r.note}))};
   S.cu[x.id]=x; cuPut(x,true);
   const fee=r2p(S.payFee); if(bankL.length&&fee>0){ const fx=bankFeeEntry(x,fee,`${tr("رسوم تحويل رواتب البنك")} ${monthName(m)}`,null); fx.supplier=`${tr("رسوم تحويل رواتب البنك")} ${monthName(m)}`; fx.ok=true; S.cu[fx.id]=fx; cuPut(fx,true); }
-  if(carry>0){ S.settings.payCarry={emp:T.carryEmp,amount:carry}; staffSave(); }
+  if(carry>0){ PS().payCarry={emp:T.carryEmp,amount:carry}; staffSave(); }
   delete payDrafts()[m]; staffSave(); S.payRcpt=null; S.payFee=""; S.payRead=null; toast(`✓ ${tr("صُرفت مرتبات")} ${monthName(m)} · ${rows.length} ${tr("موظف")}`); return true; }
 // the sheet as the company's paper: logo, brown title, BANK and CASH tables, totals box, notes, signatures
 const PAYHEAD=["رقم الموظف","اسم الموظف","الراتب الأساسي","البدلات","السلفيات","عدد أيام الغياب","خصم الغياب","أخرى","النوع","صافي الراتب"];
@@ -3286,9 +3326,9 @@ function payLive(m){ const T=payTotals(m);
 app.addEventListener("input",e=>{ const t=e.target; const m=S.payM||prevMonthOf(today());
   if(t.id==="pay-fee"){ S.payFee=t.value; const T=payTotals(m), el=document.querySelector('[data-fee="total"]'); if(el) el.textContent=money(r2p(T.sum(T.rows.filter(r=>!r.paid&&r.net>0&&r.mode==="bank"),"net")+n(t.value))); return; }
   if(t.dataset.pay){ const D=payDrafts()[m]||(payDrafts()[m]={}); const d=D[t.dataset.pay]||(D[t.dataset.pay]={}); d[t.dataset.pk]=t.value; payLive(m); clearTimeout(S._pdT); S._pdT=setTimeout(staffSave,800); }
-  else if(t.dataset.paycarry){ const D=payDrafts()[m]||(payDrafts()[m]={}); const c=D._carry||(D._carry={...(S.settings.payCarry||{})}); c[t.dataset.paycarry]=t.dataset.paycarry==="amount"?n(t.value):t.value; payLive(m); clearTimeout(S._pdT); S._pdT=setTimeout(staffSave,800); }
+  else if(t.dataset.paycarry){ const D=payDrafts()[m]||(payDrafts()[m]={}); const c=D._carry||(D._carry={...(PS().payCarry||{})}); c[t.dataset.paycarry]=t.dataset.paycarry==="amount"?n(t.value):t.value; payLive(m); clearTimeout(S._pdT); S._pdT=setTimeout(staffSave,800); }
   else if(t.dataset.staff){ const L=staffList(); const s=L.find(x=>x.id===t.dataset.staff); if(!s) return; const k=t.dataset.sk;
-    s[k]=(k==="salary"||k==="allow")?(t.value===""?"":n(t.value)):t.value; S.settings.staff=L; clearTimeout(S._stT); S._stT=setTimeout(staffSave,700); } });
+    s[k]=(k==="salary"||k==="allow")?(t.value===""?"":n(t.value)):t.value; PS().staff=L; clearTimeout(S._stT); S._stT=setTimeout(staffSave,700); } });
 app.addEventListener("change",e=>{ const t=e.target; if(t.id==="pay-rcpt"){ S.payRcpt=t.files&&t.files[0]||null; S.payFee=""; S.payRead=null;
     if(S.payRcpt){ const m=S.payM||prevMonthOf(today()), T=payTotals(m); payReadRcpt(S.payRcpt,T.sum(T.rows.filter(r=>!r.paid&&r.net>0&&r.mode==="bank"),"net")); } else render(); return; } if(t.dataset.paym){ S.payM=t.value; S.payOpen=true; render(); }
   else if(t.dataset.staff&&t.dataset.sk==="mode"){ clearTimeout(S._stT); staffSave(); S.payOpen=true; S.staffOpen=true; render(); } });
@@ -3300,8 +3340,8 @@ app.addEventListener("click",async e=>{ const b=e.target.closest("[data-act]"); 
   if(a==="paysheet"){ paySheetApply(); S.payOpen=true; render(); toast(`✓ ${tr("اعتُمد كشف أكتوبر")}: ${staffActive().length} ${tr("موظف")}`); return; }
   if(a==="staffadd"){ const nm=val("staff-new");
     if(!nm){ toast(tr("اكتب اسم الموظف")); return; } if(staffList().some(x=>String(x.name).trim()===nm)){ toast(tr("الاسم موجود")); return; }
-    S.settings.staff=[...staffList(),{id:uid(),no:val("staff-no"),name:nm,salary:n(val("staff-sal")),allow:n(val("staff-allow")),mode:val("staff-mode")==="bank"?"bank":"cash",active:true}]; staffSave(); S.staffOpen=true; S.payOpen=true; render(); }
-  else if(a==="staffoff"){ const s=staffById(b.dataset.id); if(!s) return; s.active=s.active===false; S.settings.staff=staffList(); staffSave(); render(); }
+    PS().staff=[...staffList(),{id:uid(),no:val("staff-no"),name:nm,salary:n(val("staff-sal")),allow:n(val("staff-allow")),mode:val("staff-mode")==="bank"?"bank":"cash",active:true}]; staffSave(); S.staffOpen=true; S.payOpen=true; render(); }
+  else if(a==="staffoff"){ const s=staffById(b.dataset.id); if(!s) return; s.active=s.active===false; PS().staff=staffList(); staffSave(); render(); }
   else if(a==="payadv"){ S.payAdv=S.payAdv===b.dataset.id?null:b.dataset.id; S.staffOpen=true; render(); setTimeout(()=>{ const i=document.getElementById("pay-adv"); i&&i.focus(); },50); }
   else if(a==="payadvok"){ const s=staffById(b.dataset.id), v=r2p((document.getElementById("pay-adv")||{}).value); if(!s||!(v>0)){ toast(tr("اكتب مبلغ السلفة")); return; } if(!cuMe){ toast(tr("اكتب اسمك أولاً")); return; }
     const k=ym(+today().slice(0,4),+today().slice(5,7));
@@ -3311,14 +3351,19 @@ app.addEventListener("click",async e=>{ const b=e.target.closest("[data-act]"); 
   else if(a==="payfeeok"){ const R=S.payRead||{}; if(R.sug){ S.payFee=String(R.sug); render(); } }
   else if(a==="payskip"){ const x=S.cu[b.dataset.id]; if(!x) return; const k=b.dataset.m; const sk=new Set(x.salSkip||[]); sk.has(k)?sk.delete(k):sk.add(k); x.salSkip=[...sk]; cuPut(x,true); render(); }
   else if(a==="payappr"){ if(!isGM()) return; if(S.armed!=="payappr"){ S.armed="payappr"; render(); setTimeout(()=>{ if(S.armed==="payappr"){ S.armed=null; render(); } },5000); return; }
-    S.armed=null; const ap=S.settings.payAppr||(S.settings.payAppr={}); ap[m]={by:S.user.name,date:today(),at:Date.now(),total:payTotals(m).total,sig:paySig(m)}; staffSave(); toast(`✓ ${tr("اعتُمد كشف")} ${monthName(m)}`);
-    const q=(S.settings.payAsk||{})[m], back=[...new Set([q&&q.uid].concat((typeof users==="function"?users():[]).filter(u=>/^(hosham|هشام)$/i.test(String(u.name||"").trim())).map(u=>u.id)).filter(x=>x&&x!==(S.user&&S.user.id)))];
+    S.armed=null; const rec={total:payTotals(m).total,sig:paySig(m)};
+    if(S.payDb===true){ try{ const d=await window.__payApprove(m,rec); S.payStore.payAppr[m]=d||{...rec,by:S.user.name,date:today()}; }catch(err){ toast(tr("لم يُقبل الاعتماد")+": "+String(err&&err.message||"").slice(0,80)); render(); return; } }
+    else { const ap=PS().payAppr||(PS().payAppr={}); ap[m]={...rec,by:S.user.name,date:today(),at:Date.now()}; staffSave(); }
+    toast(`✓ ${tr("اعتُمد كشف")} ${monthName(m)}`);
+    const q=(PS().payAsk||{})[m], back=[...new Set([q&&q.uid].concat((typeof users==="function"?users():[]).filter(u=>/^(hosham|هشام)$/i.test(String(u.name||"").trim())).map(u=>u.id)).filter(x=>x&&x!==(S.user&&S.user.id)))];
     payNotify(back,`✓ ${tr("اعتمد المدير العام كشف")} ${monthName(m)}`,`${tr("المرتبات")} ${money(payTotals(m).total)} ${tr("درهم")}. ${tr("يمكنك الصرف الآن.")}`,"payok-"+m); render(); }
   else if(a==="payask"){ const T=payTotals(m), ids=gmIds();
     if(!ids.length){ toast(tr("لا يوجد حساب باسم GM في المستخدمين")); return; }
     if(!payNotify(ids,`👔 ${tr("كشف مرتبات")} ${monthName(m)} ${tr("بانتظار اعتمادك")}`,`${tr("المرتبات")} ${money(T.total)} ${tr("درهم")} · ${T.rows.length} ${tr("موظف")} — ${tr("من")} ${cuMe||""}. ${tr("افتح التطبيق ← المرتبات ← اعتماد الكشف.")}`,"payask-"+m)){ toast(tr("الإشعارات غير متاحة الآن")); return; }
-    const ak=S.settings.payAsk||(S.settings.payAsk={}); ak[m]={by:cuMe||"",uid:S.user&&S.user.id,time:new Date().toTimeString().slice(0,5)+" "+today(),sig:paySig(m)}; staffSave(); toast(`✓ ${tr("أُرسل التنبيه للمدير العام")}`); render(); }
-  else if(a==="payunappr"){ if(!isGM()) return; const ap=S.settings.payAppr||{}; delete ap[m]; S.settings.payAppr=ap; staffSave(); render(); }
+    const ak=PS().payAsk||(PS().payAsk={}); ak[m]={by:cuMe||"",uid:S.user&&S.user.id,time:new Date().toTimeString().slice(0,5)+" "+today(),sig:paySig(m)}; staffSave(); toast(`✓ ${tr("أُرسل التنبيه للمدير العام")}`); render(); }
+  else if(a==="payunappr"){ if(!isGM()) return;
+    if(S.payDb===true){ try{ await window.__payUnapprove(m); delete S.payStore.payAppr[m]; }catch(err){ toast(String(err&&err.message||"").slice(0,80)); } render(); return; }
+    const ap=PS().payAppr||{}; delete ap[m]; PS().payAppr=ap; staffSave(); render(); }
   else if(a==="paygo"){ const A=payAppr(m); if(!A||!A.ok){ toast(tr("الكشف يحتاج اعتماد المدير العام أولاً")); return; } if(!cuMe){ toast(tr("اكتب اسمك أولاً")); return; } if(S.armed!=="paygo"){ S.armed="paygo"; render(); setTimeout(()=>{ if(S.armed==="paygo"){ S.armed=null; render(); } },5000); return; }
     S.armed=null; b.classList.add("busy"); try{ await payGo(m); }catch(err){ toast((err&&err.message)||tr("تعذر الصرف")); } render(); }
   else if(a==="paypdf"||a==="payemp"||a==="payxlsx"){ if(S.busy) return; S.busy=true; b.classList.add("busy");
@@ -3347,13 +3392,18 @@ async function pinHash(uidv, pin){
 function checkLogin(){}
 function onAuth(st){
   const was=S.user&&S.user.id; S.profiles=st.profiles||[]; S.user=st.user?{...st.user}:null; S.setLoaded=!!st.ready;
-  if(S.user&&was!==S.user.id){ S.cuEditor=undefined; if(window.__cuEditor) window.__cuEditor().then(v=>{ S.cuEditor=v; render(); }); }
+  if(S.user&&was!==S.user.id){ S.cuEditor=undefined; if(window.__cuEditor) window.__cuEditor().then(v=>{ S.cuEditor=v; render(); });
+    // is the payroll in its own tables yet (payroll-setup.sql run)? until then it stays in the settings
+    S.payDb=null; payProbeRun(S.user.id); }
   if(!S.user) S.cuEditor=undefined;
   if(S.user){ cuMe=S.user.name; if(was!==S.user.id){ S.view="list"; S.loginPick=null; S.loginList=null; setTimeout(refreshPush,500);
     if(window.__push&&window.Notification&&Notification.permission==="granted") window.__push.enable(S.user.id,S.user.name).catch(()=>{}); } }
   else if(S.setLoaded&&!S.loginList) loadLoginList();
   if(!document.activeElement || !document.activeElement.matches("input,textarea,select") || was!==(S.user&&S.user.id)) render(); }
 async function logout(){ S.view="list"; S.loginPick=null; S.cuPick=null; S.sites={}; S.cu={}; S.mk={}; try{ await AU().signOut(); }catch(e){} S.user=null; S.loginList=null; loadLoginList(); render(); }
+// no answer (offline): ask again shortly, and never fall back to the settings while unsure
+function payProbeRun(uid){ if(!window.__payProbe) return; window.__payProbe().then(v=>{ if(!S.user||S.user.id!==uid) return;
+  if(v===null){ setTimeout(()=>payProbeRun(uid),5000); return; } S.payDb=v; if(v===true&&S._payDocs) payMergeDb(S._payDocs); render(); }); }
 function userChip(){ return S.user?`<span class="userchip"><bdi class="u">${esc(S.user.name)}</bdi><button class="ghost xs" data-act="aumypin" aria-label="تغيير رمز الدخول">🔑</button><button class="logoutbtn" data-act="aulogoutask"><span aria-hidden="true">🚪</span> <span>خروج</span></button></span>`:""; }
 function logoutSheet(){ return `<div class="sheet logoutsheet" role="dialog" aria-label="تسجيل الخروج؟"><h3>🚪 <span>تسجيل الخروج؟</span></h3><p class="muted" style="margin:4px 0 12px"><span>ستحتاج إلى رمز الدخول (PIN) للدخول مرة أخرى.</span></p><div class="row"><button class="logoutyes big" data-act="aulogout">نعم، خروج</button><button class="ghost" data-act="aulogoutno">إلغاء</button></div></div>`; }
 function pinChangeView(){ const forced=!!S.user.mustChange;
@@ -3433,7 +3483,7 @@ function backupPanel(){
 }
 async function makeBackup(){
   const strip=JSON.parse(JSON.stringify(S.sites)); Object.values(strip).forEach(x=>(x.floors||[]).forEach(fl=>Object.values(fl.faces||{}).forEach(f=>{ f.marks=[]; })));
-  const data={app:"aseel",version:1,at:new Date().toISOString(),by:cuMe||"",sites:strip,marks:S.mk,custody:S.cu,docs:S.docs,settings:S.settings};
+  const data={app:"aseel",version:1,at:new Date().toISOString(),by:cuMe||"",sites:strip,marks:S.mk,custody:S.cu,docs:S.docs,settings:S.settings,...(S.payDb===true?{payroll:payRows(),pay_approvals:S.payStore.payAppr}:{})};
   const blob=new Blob([JSON.stringify(data)],{type:"application/json"});
   if(!downloads) throw new Error(tr("الحفظ غير متاح في هذا العرض"));
   await downloads.save({filename:`aseel-backup-${today()}.json`,data:blob}); S.lastPdf="backup";
@@ -3495,6 +3545,8 @@ app.addEventListener("click", async e=>{
     Object.values(d.marks||{}).forEach(m=>{ delete tomb[m.id]; putMark(m); });
     Object.values(d.custody||{}).forEach(x=>{ delete cuTomb[x.id]; S.cu[x.id]=x; cuPut(x,true); });
     Object.values(d.docs||{}).forEach(x=>{ if(x&&x.id) docPut({...x}).catch(()=>{}); });
+    // payroll rows (approvals are GM's to give again: the server takes them only from his account)
+    if(d.payroll&&S.payDb===true&&db) Object.entries(d.payroll).forEach(([id,v])=>{ if(/^(staff:|draft:|ask:|carry$)/.test(id)) track(db.doc("payroll/"+id).set(v)).catch(()=>{}); });
     if(d.settings){ const st={...S.settings,...d.settings}; delete st.users; S.settings=st; settingsSave(); }
     toast(tr("✓ تمت الاستعادة: ")+n); render(); }
   else if(a==="aumypin"){ S.pinView=true; render(); setTimeout(()=>{ const el=document.getElementById("au-new1"); el&&el.focus(); },50); }

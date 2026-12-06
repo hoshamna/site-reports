@@ -26,7 +26,8 @@ test("login: a full-access account with a 4-digit PIN is asked for 6 digits", as
   await page.fill("#au-new1", "4321"); await page.fill("#au-new2", "4321"); await page.click('[data-act="aupinset"]');
   assert.match(await app.toast(), /6 أرقام/);
   await app.setPin("135790");
-  assert.equal(await app.eval(() => __T.S.pinWeak), false);
+  await page.waitForFunction(() => __T.S.pinWeak === false, null, { timeout: 15000 });
+  assert.equal(await page.locator("#au-new1").count(), 0, "back in the app");
   assert.deepEqual(app.errors, []);
 });
 

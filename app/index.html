@@ -3055,7 +3055,7 @@ const payCan=()=>typeof cuEditor==="function"?cuEditor():isAdmin();
 const gmIds=()=>(typeof users==="function"?users():[]).filter(u=>/^(gm|المدير العام)$/i.test(String(u.name||"").trim())).map(u=>u.id);
 function payNotify(ids,title,body,tag){ if(!ids.length||!window.__push||!window.__push.notify) return false; Promise.resolve(window.__push.notify(ids,title,body,tag)).catch(e=>console.warn("push",e)); return true; }
 function paySig(m){ const T=payTotals(m); return JSON.stringify([T.rows.map(r=>[r.e.id,r.e.name,r.base,r.allow,r.adv,n(r.days),r.absDed,r.other,r.mode,r.net]),T.carry,T.carryEmp]); }
-function payAppr(m){ const a=(S.settings.payAppr||{})[m]; if(!a) return null; return {...a,ok:!!a.paper||a.sig===paySig(m)}; }
+function payAppr(m){ const a=(S.settings.payAppr||{})[m]; if(!a) return null; return {...a,ok:a.sig===paySig(m)}; }
 function payMonths(){ const out=[]; let k=ym(+today().slice(0,4),+today().slice(5,7)); for(let i=0;i<7;i++){ out.push(k); k=prevMonthOf(k+"-15"); } return out; }
 const empLbl=e=>`${e.no?`<span class="num muted">${esc(e.no)}</span> `:""}<bdi>${esc(e.name)}</bdi>`;
 function payRowHtml(r){ const id=r.e.id, dis=r.paid||S._payLock?"disabled":""; const d=(payDrafts()[S.payM||prevMonthOf(today())]||{})[id]||{};
@@ -3078,44 +3078,13 @@ function paySheetApply(){ const L=staffList(), D=payDrafts()[PAY_SHEET.month]||(
     if(mon&&!salPaid(e.id,PAY_SHEET.month)) D[e.id]={...mon}; }
   S.settings.staff=L; const c=L.find(x=>nmKey(x.name)===nmKey(PAY_SHEET.carry.name)); if(c) S.settings.payCarry={emp:c.id,amount:PAY_SHEET.carry.amount};
   staffSave(); S.payM=PAY_SHEET.month; }
-/* The paper sheet GM approved (titled October 2026, paid on 1 Dec 2026 and kept in the app as NOVEMBER 2026, as Hosham
-   decided on 6 Dec 2026): that month's salaries entry is rewritten from the sheet (PAY_SHEET): every line, the carried 4,000,
-   GM's approval.
-   The custody changes only by the difference shown before confirming. Runs once, by Hosham or GM, on confirmation. */
-const PAPER_M="2026-11";
-function octPaperNet(r){ const [,,base,allow,,mon]=r, d=mon||{}; return r2p(n(base)+n(allow)-n(d.absDed)+n(d.other)); }
-function octPlan(){ payMergeBatches();
-  const L=Object.values(S.cu).filter(x=>isExp(x)&&x.cat==="salary"&&x.salRows&&(x.salMonth==="2026-10"||x.salMonth==="2026-11")).sort((a,b)=>(a.salMonth<b.salMonth?-1:1));
-  const target=L.find(x=>x.salMonth===PAPER_M)||(L.length===1?L[0]:null);
-  const bank=r2p(PAY_SHEET.staff.filter(r=>r[4]==="bank").reduce((a,r)=>a+octPaperNet(r),0)), cash=r2p(PAY_SHEET.staff.filter(r=>r[4]==="cash").reduce((a,r)=>a+octPaperNet(r),0));
-  const amount=r2p(bank+cash-PAY_SHEET.carry.amount);
-  return {target,others:L.filter(x=>x!==target),bank,cash,amount,delta:r2p(amount-(target?n(target.amount):0))}; }
-function octPanel(m){ if(m!==PAPER_M||!payCan()||(S.settings.payOctPaper)) return ""; const P=octPlan(), t=P.target;
-  return `<div class="panel payappr"><b>🧾 ${tr("تسجيل")} ${esc(monthName(PAPER_M))} ${tr("حسب الكشف الورقي المعتمد")}</b>
-   <table class="vatsum"><tbody><tr><th>${tr("البنك")} + ${tr("الكاش")}</th><td class="num">${money(P.bank)} + ${money(P.cash)}</td></tr><tr><th>− ${tr("مرحّل من راتب")} HESHAM</th><td class="num">${money(PAY_SHEET.carry.amount)}</td></tr>
-    <tr class="diff"><th>${tr("المرتبات حسب الكشف")}</th><td class="num">${money(P.amount)}</td></tr>
-    <tr><th>${t?`${tr("القيد الموجود في العهدة")}: ${esc(t.supplier||"")} (${esc(t.date||"")})`:tr("لا يوجد قيد مرتبات لهذا الشهر في العهدة")}</th><td class="num">${t?money(t.amount):"—"}</td></tr>
-    <tr><th>${P.delta>0?tr("يُخصم من العهدة فرقاً"):P.delta<0?tr("يُعاد إلى العهدة فرقاً"):tr("لا يتغيّر رصيد العهدة")}</th><td class="num">${money(Math.abs(P.delta))}</td></tr></tbody></table>
-   ${P.others.length?`<p class="small neg" style="margin:0">⚠️ ${tr("يوجد قيد مرتبات آخر لنفس الفترة")}: ${P.others.map(x=>`${esc(x.supplier||"")} ${money(x.amount)}`).join(" · ")}. ${tr("لن يُغيَّر.")}</p>`:""}
-   <p class="small muted" style="margin:0">${t?tr("يُكتب في القيد كل سطر من الكشف الورقي بخصوماته، ويُسجَّل الاعتماد «المدير العام — الكشف الورقي»، وتظهر علامة ✓ صُرف."):tr("سيُسجَّل قيد جديد بمبلغ المرتبات ويُخصم من العهدة. لا تؤكّد إن كانت هذه المرتبات مسجّلة في العهدة بطريقة أخرى.")}</p>
-   <button class="primary ${S.armed==="payoct"?"armed":""}" data-act="payoct">${S.armed==="payoct"?tr("اضغط مرة أخرى للتأكيد"):`✓ ${tr("تسجيل")} ${esc(monthName(PAPER_M))} ${tr("كما في الكشف المعتمد")}`}</button></div>`; }
-function octApply(){ const P=octPlan(); paySheetApply(); delete payDrafts()[PAY_SHEET.month]; delete payDrafts()[PAPER_M];
-  const L=staffList(), byName=nm=>L.find(e=>nmKey(e.name)===nmKey(nm)), ce=byName(PAY_SHEET.carry.name), m=PAPER_M;
-  const rows=PAY_SHEET.staff.map(r=>{ const [,name,base,allow,mode,mon]=r, d=mon||{}, e=byName(name);
-    return {salEmp:e?e.id:"",salMode:mode,supplier:name,amount:octPaperNet(r),salGross:base,salAllow:allow,salAdvDed:0,salAbs:n(d.days)||0,salAbsDed:n(d.absDed),salOther:n(d.other),salNote:d.note||""}; });
-  const x=P.target||{id:uid(),kind:"exp",by:cuMe,holder:"main",hv:2,target:"gen",cat:"salary",pay:"cash",ok:true,date:today(),fileId:null,fileType:null,createdAt:Date.now()};
-  Object.assign(x,{salMonth:m,salBatch:"all",salRows:rows,salCarryAmt:PAY_SHEET.carry.amount,salCarryEmp:ce?ce.id:"",amount:P.amount,supplier:`${tr("مرتبات")} ${monthName(m)}`,
-    desc:salDescOf(m,P.bank,P.cash,PAY_SHEET.carry.amount,PAY_SHEET.carry.name),salPaper:1,updatedAt:Date.now()});
-  S.cu[x.id]=x; cuPut(x,true);
-  const ap=S.settings.payAppr||(S.settings.payAppr={}); ap[m]={by:"GM",date:x.date,at:Date.now(),paper:true,recBy:cuMe||"",total:P.amount,sig:paySig(m)};
-  S.settings.payOctPaper=Date.now(); staffSave(); S.payM=m; }
 function payView(){ if(!payCan()) return header("👔 "+tr("المرتبات"))+`<div class="panel"><p class="small muted" style="margin:0">${tr("قسم المرتبات لـ Hosham والمدير العام فقط.")}</p></div>`;
   const m=S.payM||prevMonthOf(today()); const T=payTotals(m), A=payAppr(m), allPaid=T.rows.length&&T.rows.every(r=>r.paid||r.net<=0), lock=!!(A&&A.ok)||allPaid;
   const apprBox=!staffActive().length?"":allPaid?"":A&&A.ok?`<div class="panel payappr ok"><b>✓ ${tr("اعتمد المدير العام كشف")} ${esc(monthName(m))}</b><span class="small muted">${esc(A.by)} · <span class="num">${esc(A.date)}</span></span>${isGM()?`<button class="xs ghost" data-act="payunappr">${tr("إلغاء الاعتماد للتعديل")}</button>`:""}</div>`
     :`<div class="panel payappr"><b>${A?`⚠️ ${tr("تغيّر الكشف بعد اعتماده، يحتاج اعتماداً جديداً")}`:`⏳ ${tr("بانتظار اعتماد المدير العام")}`}</b>${isGM()?`<button class="primary ${S.armed==="payappr"?"armed":""}" data-act="payappr">${S.armed==="payappr"?tr("اضغط مرة أخرى للتأكيد"):`✓ ${tr("اعتماد الكشف")} — ${money(T.total)}`}</button>`:`<span class="small muted">${tr("يعتمده المدير العام من حسابه، ثم يُفتح زر الصرف.")}</span>${(()=>{ const q=(S.settings.payAsk||{})[m], sent=q&&q.sig===paySig(m);
       return `<button class="${sent?"ghost":"primary"}" data-act="payask">🔔 ${sent?`${tr("أُرسل للمدير العام")} <span class="num">${esc(q.time)}</span> · ${tr("إرسال مرة أخرى")}`:tr("إرسال تنبيه للمدير العام للاعتماد")}</button>`; })()}`}</div>`;
   return `<div class="top top-site"><div class="brand"><button class="backbtn" data-act="payback" aria-label="${tr("رجوع")}">${lang==="en"?"←":"→"}</button><span class="eyebrow u">${esc(coName())}</span><h1>👔 ${tr("المرتبات")}</h1></div><div class="row">${userChip()}</div></div>
-  ${pdfNotice("pay")}${octPanel(m)}${payrollPanel(m,T,A,lock,apprBox)}`; }
+  ${pdfNotice("pay")}${payrollPanel(m,T,A,lock,apprBox)}`; }
 function payrollPanel(m,T,A,lock,apprBox){
   S._payLock=lock; const unpaid=T.rows.filter(r=>!r.paid&&r.net>0), bankEmps=staffList().filter(e=>staffMode(e)==="bank");
   const head=["رقم الموظف","اسم الموظف","الراتب الأساسي","البدلات","السلفيات","أيام الغياب","خصم الغياب","أخرى ±","النوع","صافي الراتب","ملاحظة"];
@@ -3333,8 +3302,6 @@ app.addEventListener("click",async e=>{ const b=e.target.closest("[data-act]"); 
     const N=Math.min(24,Math.max(1,parseInt((document.getElementById("pay-advn")||{}).value)||1)), k2=nextMonth(k);
     const x={id:uid(),kind:"exp",by:cuMe,holder:"main",hv:2,target:"gen",cat:"salary",pay:"cash",supplier:s.name,amount:v,date:today(),desc:`${tr("سلفة")} — ${s.name}${N>1?` (${N} ${tr("أقساط")})`:""}`,salEmp:s.id,salMonth:k2,salInstN:N,salAdv:1,ok:true,fileId:null,fileType:null,createdAt:Date.now()};
     S.cu[x.id]=x; cuPut(x,true); S.payAdv=null; toast(`✓ ${tr("سُجّلت سلفة")} ${money(v)} — ${s.name}${N>1?` · ${N} × ${money(advSched(x)[k2])}`:""}`); render(); }
-  else if(a==="payoct"){ if(S.armed!=="payoct"){ S.armed="payoct"; render(); setTimeout(()=>{ if(S.armed==="payoct"){ S.armed=null; render(); } },6000); return; }
-    S.armed=null; octApply(); toast(`✓ ${tr("سُجّل")} ${monthName(PAPER_M)} ${tr("كما في الكشف المعتمد")}`); render(); }
   else if(a==="payfeeok"){ const R=S.payRead||{}; if(R.sug){ S.payFee=String(R.sug); render(); } }
   else if(a==="payskip"){ const x=S.cu[b.dataset.id]; if(!x) return; const k=b.dataset.m; const sk=new Set(x.salSkip||[]); sk.has(k)?sk.delete(k):sk.add(k); x.salSkip=[...sk]; cuPut(x,true); render(); }
   else if(a==="payappr"){ if(!isGM()) return; if(S.armed!=="payappr"){ S.armed="payappr"; render(); setTimeout(()=>{ if(S.armed==="payappr"){ S.armed=null; render(); } },5000); return; }

@@ -154,28 +154,3 @@ test("payroll: a paid month still shows as paid after the staff list was re-ente
   assert.equal(r.paid, true); assert.match(r.net, /900/);
   assert.deepEqual(app.errors, []);
 });
-
-test("payroll: the month paid on 1 Dec (November) is rewritten from the approved paper sheet, after a preview", async (t) => {
-  const app = await openApp({ routes: libRoutes, init: () => { setTimeout(() => { window.__mockDB().custody = {}; }, 0); } });
-  t.after(() => app.close()); const { page } = app;
-  await page.clock.setFixedTime(new Date("2026-12-06T17:00:00+04:00"));
-  await app.login("هشام", "1234");
-  await app.eval(() => { const S = __T.S; S.settings.staff = [{ id: "h1", no: "1", name: "HESHAM KHAIRELSEED", salary: 5600, allow: 400, mode: "bank", active: true }, { id: "j1", no: "5", name: "abd alla jad", salary: 1300, allow: 400, mode: "cash", active: true }];
-    const x = { id: "n1", kind: "exp", by: "هشام", holder: "main", hv: 2, target: "gen", cat: "salary", pay: "cash", salBatch: "all", salMonth: "2026-11", ok: true, date: "2026-12-06", amount: 13350, fileId: "r1", createdAt: Date.now(), salCarryAmt: 4000, salCarryEmp: "h1",
-      salRows: [{ salEmp: "h1", salMode: "bank", supplier: "HESHAM KHAIRELSEED", amount: 6000 }, { salEmp: "j1", salMode: "cash", supplier: "abd alla jad", amount: 1700 }] };
-    S.cu.n1 = x; __T.cuPut(x, true); S.payM = "2026-11"; S.view = "pay"; __T.render(); });
-  const before = await app.eval(() => __T.holderBal("main"));
-  // the preview: the sheet's figures and what changes in the custody
-  const p = await app.eval(() => { const P = __T.octPlan(); return [P.target && P.target.id, P.bank, P.cash, P.amount, P.delta]; });
-  assert.deepEqual(p, ["n1", 7400, 10150, 13550, 200]);
-  assert.match(await app.text(), /حسب الكشف الورقي المعتمد/);
-  await page.click('[data-act="payoct"]'); await page.click('[data-act="payoct"]'); await page.waitForTimeout(300);
-  const r = await app.eval(() => { const x = __T.S.cu.n1; return { amount: x.amount, month: x.salMonth, rows: x.salRows.length, file: x.fileId, appr: __T.S.settings.payAppr["2026-11"].paper, staff: __T.S.settings.staff.length,
-    paid: document.querySelectorAll("tr.payrow.paid").length, jad: x.salRows.find((r) => r.supplier === "abd alla jad") }; });
-  assert.equal(r.amount, 13550); assert.equal(r.month, "2026-11"); assert.equal(r.rows, 9); assert.equal(r.file, "r1"); assert.equal(r.appr, true); assert.equal(r.staff, 9);
-  assert.equal(r.paid, 9); assert.equal(r.jad.amount, 900); assert.equal(r.jad.salAbsDed, 800);
-  assert.equal(await app.eval(() => __T.holderBal("main")), before - 200);
-  assert.equal(await page.locator('[data-act="payoct"]').count(), 0);
-  assert.match(await app.eval(() => __T.paySheetHtml("2026-11")), /معتمد — GM/);
-  assert.deepEqual(app.errors, []);
-});

@@ -103,7 +103,7 @@ function cuFixHolders(){ if(!S.user||!cuEditor()||!S.cuLoaded||S.canWrite===fals
   Object.values(S.cu).forEach(x=>{ if(!isExp(x)||x.hv||!L.includes(x.by)||(x.holder&&x.holder!=="main")||(x.createdAt||0)<EMP_CU_FROM||x.reading||cuT[x.id]) return;
     x.holder=x.by; x.hv=2; x.updatedAt=Date.now(); cuPut(x,true); }); }
 function cuReconcile(){
-  cuFixHolders();
+  cuFixHolders(); if(typeof payMergeBatches==="function") payMergeBatches();
   if(!cuEditor()||!S.cuLoaded||!S.sitesLoaded) return;
   Object.values(S.cu).forEach(x=>{ if(x.kind!=="exp"||x.reading||cuPend[x.id]>0||cuT[x.id]) return;
     const want=S.sites[x.target]?x.target:null; const s=want&&S.sites[want]; const p=s&&(s.purchases||[]).find(q=>q.id===x.purId||q.cuId===x.id);

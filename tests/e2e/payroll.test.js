@@ -53,9 +53,9 @@ test("payroll: bank and cash groups, advances, absence, carried amount, statemen
   await page.waitForFunction(() => { const i = document.getElementById("pay-fee"); return i && i.value === "52.5"; }, null, { timeout: 10000 });
   assert.match(await page.textContent('[data-fee="total"]'), /6,052\.5/);
   await page.click('[data-act="paygo"]'); await page.click('[data-act="paygo"]'); await page.waitForTimeout(800);
-  // two movements: all bank salaries in one (with the receipt), all cash salaries in one
-  const mv = await app.eval(() => Object.values(__T.S.cu).filter((x) => x.cat === "salary" && !x.salAdv).map((x) => [x.salBatch, x.amount, x.pay, !!x.fileId, x.salRows.length]).sort());
-  assert.deepEqual(mv, [["bank", 6000, "bank", true, 1], ["cash", 2250, "cash", false, 2]]);
+  // one entry for the month's salaries (bank + cash) with the receipt; the bank's charges apart
+  const mv = await app.eval(() => Object.values(__T.S.cu).filter((x) => x.cat === "salary" && !x.salAdv).map((x) => [x.salBatch, x.amount, !!x.fileId, x.salRows.map((r) => r.salMode).sort().join()]));
+  assert.deepEqual(mv, [["all", 8250, true, "bank,cash,cash"]]);
   const rowsOf = await app.eval(() => Object.values(__T.S.cu).filter((x) => x.salRows).flatMap((x) => x.salRows.map((r) => [r.supplier, r.amount, r.salAdvDed, r.salAbsDed, r.salOther])).sort());
   assert.deepEqual(rowsOf, [["HESHAM", 6000, 0, 0, 0], ["abd alla jad", 900, 0, 800, 0], ["mohamed suliman", 1350, 300, 0, -50]]);
   // the bank's charges: their own movement, same receipt, outside the payroll and outside the VAT report
@@ -113,5 +113,22 @@ test("payroll: the company's October sheet is adopted in one tap, figures match 
   // the month's figures survive closing the app (kept in settings)
   assert.equal(await app.eval(() => __T.S.settings.payDraft["2026-10"] && Object.keys(__T.S.settings.payDraft["2026-10"]).length), 4);
   await app.eval(() => __T.makePayPdf("2026-10"));
+  assert.deepEqual(app.errors, []);
+});
+
+test("payroll: a month paid earlier as bank and cash entries is merged into one, charges kept apart", async (t) => {
+  const app = await openApp({ routes: libRoutes, init: () => { setTimeout(() => { window.__mockDB().custody = {}; }, 0); } });
+  t.after(() => app.close());
+  await app.login("هشام", "1234");
+  await app.eval(() => { const S = __T.S; S.settings.staff = [{ id: "e1", name: "A", salary: 1000, mode: "bank" }, { id: "e2", name: "B", salary: 500, mode: "cash" }];
+    const base = { kind: "exp", by: "هشام", holder: "main", hv: 2, target: "gen", cat: "salary", salMonth: "2026-10", ok: true, date: "2026-12-06", createdAt: Date.now() };
+    const b = { ...base, id: "b1", pay: "bank", salBatch: "bank", amount: 1000, fileId: "r1", fileType: "image", salRows: [{ salEmp: "e1", supplier: "A", amount: 1000, salGross: 1000 }] };
+    const c = { ...base, id: "c1", pay: "cash", salBatch: "cash", amount: 500, salRows: [{ salEmp: "e2", supplier: "B", amount: 500, salGross: 500 }] };
+    const f = { ...base, id: "f1", cat: "bank", pay: "cash", amount: 27, bankFeeOf: "b1", fileId: "r1" };
+    for (const x of [b, c, f]) { S.cu[x.id] = x; __T.cuPut(x, true); }
+    __T.payMergeBatches(); });
+  const r = await app.eval(() => ({ sal: Object.values(__T.S.cu).filter((x) => x.cat === "salary").map((x) => [x.id, x.amount, x.salBatch, x.salRows.length, x.fileId]), fee: __T.S.cu.f1.bankFeeOf, bal: __T.holderBal("main") }));
+  assert.deepEqual(r.sal, [["b1", 1500, "all", 2, "r1"]]);
+  assert.equal(r.fee, "b1"); assert.equal(r.bal, -1527);
   assert.deepEqual(app.errors, []);
 });

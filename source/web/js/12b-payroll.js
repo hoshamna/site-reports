@@ -1,7 +1,7 @@
 /* ---------- المرتبات (26 Nov 2026, laid out like the company's own payroll sheet) ----------
    The bank receipt is read on upload: whatever it shows above the bank salaries (charges and their VAT) is recorded
    as its own movement «رسوم تحويل رواتب البنك», with the same receipt, so the custody matches the bank account.
-   Paid as two movements: all bank salaries in one (with Hosham's bank receipt), all cash salaries in one.
+   Paid as ONE entry «مرتبات <month>» (bank + cash, with the bank receipt) and, apart, the bank's charges (6 Dec 2026).
    Bank salaries are transferred by Hosham from the main custody, so bank and cash both come out of it (26 Nov 2026).
    Its own section (bottom bar), for Hosham and GM only. GM approves the month's sheet before it can be paid;
    any change after approval needs a new approval. Advances can be split over several months, starting the month after.
@@ -24,7 +24,7 @@ const PAYMODES=[["bank","تحويل بنكي — BANK"],["cash","نقداً — 
 // entries of one employee: salaries paid and advances given
 // a month is paid as two custody movements, «رواتب البنك» (with the bank receipt) and «رواتب الكاش»; each keeps every
 // employee's line in salRows, read back here as that employee's own entry for his statement
-const salEntries=id=>Object.values(S.cu).flatMap(x=>!isExp(x)||x.cat!=="salary"?[]:x.salRows?x.salRows.filter(r=>r.salEmp===id).map(r=>({...r,id:x.id+":"+id,date:x.date,salMonth:x.salMonth,pay:x.pay,salMode:x.salBatch,batch:x.id})):x.salEmp===id?[x]:[]);
+const salEntries=id=>Object.values(S.cu).flatMap(x=>!isExp(x)||x.cat!=="salary"?[]:x.salRows?x.salRows.filter(r=>r.salEmp===id).map(r=>({...r,id:x.id+":"+id,date:x.date,salMonth:x.salMonth,pay:x.pay,salMode:r.salMode||x.salBatch,batch:x.id})):x.salEmp===id?[x]:[]);
 const salPaid=(id,m)=>salEntries(id).find(x=>!x.salAdv&&x.salMonth===m);
 const carryEntry=m=>Object.values(S.cu).find(x=>x.kind==="dep"&&x.salCarry&&x.salMonth===m);
 // months between two "YYYY-MM" keys
@@ -153,17 +153,27 @@ async function payReadRcpt(file,bankT){ S.payRead={busy:true}; S.payFee=""; rend
     S.payFee=fee?String(fee):""; S.payRead={ok:true}; }
   catch(e){ S.payRead={err:tr("تعذرت قراءة الإيصال")+aiWhy(e)+". "+tr("اكتب الرسوم بيدك إن وُجدت.")}; }
   if(S.payRcpt===file) render(); }
+// months paid before 6 Dec 2026 as two entries (bank, cash): merged into one, the bank receipt and the charges kept
+function payMergeBatches(){ if(!S.cuLoaded||!payCan()||S.canWrite===false) return; const by={};
+  Object.values(S.cu).forEach(x=>{ if(isExp(x)&&x.cat==="salary"&&(x.salBatch==="bank"||x.salBatch==="cash")&&x.salRows) (by[x.salMonth]=by[x.salMonth]||{})[x.salBatch]=x; });
+  Object.entries(by).forEach(([m,g])=>{ if(!g.bank||!g.cash) return; const b=g.bank, c=g.cash;
+    b.salRows=[...b.salRows.map(r=>({...r,salMode:r.salMode||"bank"})),...c.salRows.map(r=>({...r,salMode:r.salMode||"cash"}))];
+    b.amount=r2p(n(b.amount)+n(c.amount)); b.salBatch="all"; b.pay="cash"; b.supplier=`${tr("مرتبات")} ${monthName(m)}`;
+    b.desc=`${tr("مرتبات")} ${monthName(m)} — ${b.salRows.length} ${tr("موظف")} (${tr("بنك")} ${money(n(b.amount)-n(c.amount))} + ${tr("كاش")} ${money(c.amount)})`;
+    if(!b.fileId&&c.fileId){ b.fileId=c.fileId; b.fileType=c.fileType; } b.updatedAt=Date.now();
+    Object.values(S.cu).forEach(y=>{ if(y.bankFeeOf===c.id){ y.bankFeeOf=b.id; cuPut(y,true); } });
+    cuPut(b,true); cuDel(c.id); }); }
 function staffSave(){ settingsSave(); }
 async function payGo(m){ const T=payTotals(m); const rows=T.rows.filter(r=>!r.paid&&r.net>0); let k=0, rc=null;
   if(rows.some(r=>r.mode==="bank")){ if(!S.payRcpt){ toast(tr("أرفق إيصال تحويل البنك أولاً")); return false; }
     const u=await cuUpload(S.payRcpt); if(!u){ toast(tr("تعذر رفع الإيصال")); return false; } rc=u.r; }
-  for(const mode of ["bank","cash"]){ const L=rows.filter(r=>r.mode===mode); if(!L.length) continue;
-    const lbl=mode==="bank"?tr("رواتب البنك"):tr("رواتب الكاش");
-    const x={id:uid(),kind:"exp",by:cuMe,holder:"main",hv:2,target:"gen",cat:"salary",pay:mode,salBatch:mode,supplier:`${lbl} ${monthName(m)}`,amount:r2p(L.reduce((a,r)=>a+r.net,0)),date:today(),
-      desc:`${lbl} ${monthName(m)} — ${L.length} ${tr("موظف")}`,salMonth:m,ok:true,fileId:mode==="bank"&&rc?rc.id:null,fileType:mode==="bank"&&rc?rc.type:null,createdAt:Date.now()+(k++),
-      salRows:L.map(r=>({salEmp:r.e.id,supplier:r.e.name,amount:r.net,salGross:r.base,salAllow:r.allow,salAdvDed:r.adv,salAbs:n(r.days)||0,salAbsDed:r.absDed,salOther:r.other,salNote:r.note}))};
-    S.cu[x.id]=x; cuPut(x,true);
-    const fee=r2p(S.payFee); if(mode==="bank"&&fee>0){ const fx=bankFeeEntry(x,fee,`${tr("رسوم تحويل رواتب البنك")} ${monthName(m)}`,null); fx.supplier=`${tr("رسوم تحويل رواتب البنك")} ${monthName(m)}`; fx.ok=true; S.cu[fx.id]=fx; cuPut(fx,true); } }
+  // one entry for the month's salaries (bank + cash), the bank receipt attached; the bank's charges their own entry
+  const bankL=rows.filter(r=>r.mode==="bank"), lbl=tr("مرتبات");
+  const x={id:uid(),kind:"exp",by:cuMe,holder:"main",hv:2,target:"gen",cat:"salary",pay:"cash",salBatch:"all",supplier:`${lbl} ${monthName(m)}`,amount:r2p(rows.reduce((a,r)=>a+r.net,0)),date:today(),
+    desc:`${lbl} ${monthName(m)} — ${rows.length} ${tr("موظف")}${bankL.length?` (${tr("بنك")} ${money(T.sum(bankL,"net"))} + ${tr("كاش")} ${money(T.sum(rows.filter(r=>r.mode==="cash"),"net"))})`:""}`,salMonth:m,ok:true,fileId:rc?rc.id:null,fileType:rc?rc.type:null,createdAt:Date.now()+(k++),
+    salRows:rows.map(r=>({salEmp:r.e.id,salMode:r.mode,supplier:r.e.name,amount:r.net,salGross:r.base,salAllow:r.allow,salAdvDed:r.adv,salAbs:n(r.days)||0,salAbsDed:r.absDed,salOther:r.other,salNote:r.note}))};
+  S.cu[x.id]=x; cuPut(x,true);
+  const fee=r2p(S.payFee); if(bankL.length&&fee>0){ const fx=bankFeeEntry(x,fee,`${tr("رسوم تحويل رواتب البنك")} ${monthName(m)}`,null); fx.supplier=`${tr("رسوم تحويل رواتب البنك")} ${monthName(m)}`; fx.ok=true; S.cu[fx.id]=fx; cuPut(fx,true); }
   if(T.carry>0&&!T.carryDone){ const e=staffById(T.carryEmp);
     const x={id:uid(),kind:"dep",by:cuMe,amount:T.carry,date:today(),desc:`${tr("مرحّل من راتب")} ${e?e.name:""} ${tr("لمرتبات")} ${monthName(m)}`,salCarry:1,salMonth:m,salEmp:T.carryEmp||"",fileId:null,fileType:null,createdAt:Date.now()+(k++)};
     S.cu[x.id]=x; cuPut(x,true);

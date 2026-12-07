@@ -82,7 +82,7 @@ def main():
         os.makedirs(os.path.join(work, "supabase", "functions", fn))
         shutil.copy(path, os.path.join(work, "supabase", "functions", fn, "index.ts"))
         # the CLI from npm (no GitHub API call, so no rate limit), fetched only when a function has to be deployed
-        r = subprocess.run(["npx", "--yes", "supabase@latest", "functions", "deploy", fn, "--project-ref", REF, "--no-verify-jwt", "--use-api",
+        r = subprocess.run(["npx", "--yes", "supabase@latest", "functions", "deploy", fn, "--project-ref", REF, "--no-verify-jwt", "--use-api", "--yes",
                             "--workdir", work], env={**os.environ, "SUPABASE_ACCESS_TOKEN": TOKEN},
                            capture_output=True, text=True)
         print(r.stdout[-2000:], r.stderr[-2000:])

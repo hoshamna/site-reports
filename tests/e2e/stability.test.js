@@ -44,3 +44,20 @@ test("stability: errors are logged and listed for Hesham", async (t) => {
   await page.click('[data-act="erropen"]'); await page.waitForTimeout(500);
   assert.match(await app.text(), /test boom/);
 });
+
+test("ledger: the app's custody balances are compared with the server's; a steady difference is reported", async (t) => {
+  const app = await openApp(); t.after(() => app.close()); const { page } = app;
+  await app.login("هشام", "1234");
+  await page.waitForFunction(() => __T.S.cuLoaded, null, { timeout: 10000 });
+  await app.eval(() => __T.balCheck()); await page.waitForTimeout(300);
+  assert.equal(await app.eval(() => __T.S.balChk && __T.S.balChk.ok), true, "same figures as the server");
+  await app.eval(() => { window.__mockBal = { main: 1, holders: {} }; });
+  await app.eval(() => __T.balCheck()); await page.waitForTimeout(200);
+  await app.eval(() => __T.balCheck()); await page.waitForTimeout(400);  // the same difference twice: reported
+  const c = await app.eval(() => __T.S.balChk);
+  assert.equal(c.ok, false); assert.equal(c.diffs[0].h, "main"); assert.equal(c.diffs[0].srv, 1);
+  assert.equal(await app.eval(() => Object.values(window.__mockDB().app_errors || {}).filter((e) => e.place === "balance").length), 1);
+  await page.click('[data-act="navset"]'); await page.waitForTimeout(300);
+  await page.click("details.panel summary:has-text('قاعدة البيانات')"); await page.waitForTimeout(200);
+  assert.match(await app.text(), /فرق بين التطبيق والخادم/);
+});

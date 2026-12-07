@@ -654,6 +654,7 @@ async function boot() {
         cuRecover();
         cuCheckLow();
         cuCheckIdle();
+        balSoon(); // compare the custody balances with the server's once things settle
         setTimeout(cuRecover, 50000);
         if (!document.activeElement || !document.activeElement.matches("input,textarea,select")) render();
       },

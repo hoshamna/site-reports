@@ -1045,6 +1045,12 @@ window.__errors = async () => {
   if (error) throw error;
   return data || [];
 };
+// custody balances as the server computes them (ledger-setup.sql); null when not available there yet
+window.__balances = async () => {
+  const { data, error } = await sb.rpc("custody_balances");
+  if (error) return null;
+  return data || null;
+};
 // which setup files have been run on the database (null: none of the files that add this check yet)
 window.__schema = async () => {
   const { data, error } = await sb.rpc("schema_status");
@@ -3841,6 +3847,7 @@ async function boot() {
         cuRecover();
         cuCheckLow();
         cuCheckIdle();
+        balSoon(); // compare the custody balances with the server's once things settle
         setTimeout(cuRecover, 50000);
         if (!document.activeElement || !document.activeElement.matches("input,textarea,select")) render();
       },
@@ -13532,6 +13539,7 @@ const SCHEMA_FILES = [
   ["payroll-setup", "المرتبات في جداول مستقلة"],
   ["limits-setup", "حدود القراءة والإشعارات"],
   ["stability-setup", "الاستقرار: نسخة التطبيق وسجل الأخطاء"],
+  ["ledger-setup", "أرصدة العُهد في الخادم"],
 ];
 S.schema = undefined; // undefined: not asked yet; null: the check itself is not on the server yet
 function schemaPanel() {
@@ -13549,7 +13557,8 @@ function schemaPanel() {
   return `<details class="panel"><summary style="cursor:pointer;font-weight:600">🗄️ ${tr("قاعدة البيانات")}${missing ? ` <span class="chip bad">${missing}</span>` : ""}</summary>
    ${S.schema === "loading" ? `<p class="small muted" style="margin:0">⏳</p>` : st ? rows : `<p class="small muted" style="margin:0">${tr("الفحص غير متاح بعد: شغّل أحد الملفات audit-setup.sql أو payroll-setup.sql أو limits-setup.sql، فيظهر هنا ما شُغِّل وما لم يُشغَّل.")}</p>`}
    ${window.__accountsOld ? `<p class="small neg" style="margin:0">⚠️ ${tr("دالة accounts على الخادم قديمة: انشر accounts.ts ليعمل إقفال الدخول بعد المحاولات الخاطئة.")}</p>` : ""}
-   ${missing ? `<p class="small muted" style="margin:0">${tr("شغّل الملف الناقص في Supabase: SQL Editor ← New query ← الصق ← Run.")}</p>` : ""}</details>`;
+   ${balLine()}
+   ${missing ? `<p class="small muted" style="margin:0">${tr("الملف الناقص يُنشر تلقائياً مع التحديث القادم.")}</p>` : ""}</details>`;
 }
 
 Object.entries({
@@ -13577,6 +13586,10 @@ Object.entries({
   "لا توجد تعديلات مسجّلة بعد. السجل يبدأ من يوم تفعيله.": "No changes recorded yet. The history starts the day it is switched on.",
   "سجل التعديلات غير مفعّل بعد: شغّل ملف audit-setup.sql مرة واحدة في Supabase.": "The change history is not switched on yet: run audit-setup.sql once in Supabase.",
   "تعذر تحميل السجل": "Could not load the history",
+  "أرصدة العُهد في الخادم": "Custody balances on the server",
+  "أرصدة العُهد مطابقة لحساب الخادم": "Custody balances match the server's",
+  "فرق بين التطبيق والخادم في أرصدة العُهد": "The app and the server differ on custody balances",
+  "الملف الناقص يُنشر تلقائياً مع التحديث القادم.": "The missing file is deployed automatically with the next update.",
   "الاستقرار: نسخة التطبيق وسجل الأخطاء": "Stability: app version and error log",
   "نسخة جديدة من التطبيق متاحة. حدّثه الآن، فالنسخة الحالية لا تستطيع الحفظ.": "A new version of the app is available. Update now: this copy cannot save.",
   "تحديث الآن": "Update now",
@@ -13619,12 +13632,12 @@ setInterval(appStaleCheck, 10 * 60 * 1000);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") appStaleCheck(); });
 
 const errSeen = new Set();
-function reportError(msg, stack) {
+function reportError(msg, stack, place) {
   msg = String(msg || "").slice(0, 500);
   if (!msg || errSeen.has(msg) || errSeen.size >= 10) return;
   if (/ResizeObserver|Script error\.?$|chrome-extension|moz-extension/i.test(msg + " " + (stack || ""))) return;
   errSeen.add(msg);
-  if (window.__logError) window.__logError({ msg, stack: String(stack || ""), place: S.view + (S.cur ? ":" + S.cur : "") });
+  if (window.__logError) window.__logError({ msg, stack: String(stack || ""), place: place || S.view + (S.cur ? ":" + S.cur : "") });
 }
 window.addEventListener("error", (e) => reportError(e.message, e.error && e.error.stack));
 window.addEventListener("unhandledrejection", (e) => { const r = e.reason; reportError((r && (r.message || r.code)) || String(r), r && r.stack); });
@@ -13649,6 +13662,48 @@ app.addEventListener("click", (e) => {
   }
   render();
 });
+
+/* ---------- مطابقة أرصدة العُهد مع الخادم (المرحلة ١، Dec 2026) ----------
+   The server computes the custody balances too (ledger-setup.sql). Until its figure becomes the one used, the app
+   compares: a few seconds after the custody changes, and every 5 minutes, when nothing is waiting to be saved.
+   A difference counts only if the next check shows the same one; it is then listed in Settings → قاعدة البيانات
+   and logged once in the error log, so it can be traced before the server's figure is relied on. */
+S.balChk = null; // {at, ok, diffs:[{h,app,srv}]}
+let balPrev = "", balTimer = null;
+const balRound = (v) => Math.round(n(v) * 100) / 100;
+function balPending() {
+  // cuT also holds the low-balance and idle reminders (keys starting with «_»): those are not saves
+  return Object.values(cuPend).some((v) => v > 0) || Object.entries(cuT).some(([k, v]) => v && !k.startsWith("_")) || Object.keys(cuRetry).length > 0;
+}
+async function balCheck() {
+  if (!isAdmin() || S.mode !== "db" || !S.cuLoaded || !window.__balances) return;
+  if (balPending()) { balSoon(); return; }
+  const srv = await window.__balances().catch(() => null);
+  if (!srv || srv.main == null) return;
+  if (balPending()) { balSoon(); return; }
+  const names = new Set([...holders(), ...Object.keys(srv.holders || {})]);
+  const diffs = [];
+  const cmp = (h, a, b) => { if (Math.abs(balRound(a) - balRound(b)) > 0.009) diffs.push({ h, app: balRound(a), srv: balRound(b) }); };
+  cmp("main", holderBal("main"), srv.main);
+  names.forEach((h) => cmp(h, holderBal(h), (srv.holders || {})[h] || 0));
+  const key = JSON.stringify(diffs);
+  const steady = key === balPrev;
+  balPrev = key;
+  if (diffs.length && !steady) { balSoon(); return; } // seen once: look again before calling it a difference
+  S.balChk = { at: Date.now(), ok: !diffs.length, diffs };
+  if (diffs.length) reportError("custody balance differs from the server: " + diffs.map((d) => `${d.h} app ${d.app} server ${d.srv}`).join("; "), "", "balance");
+  if (S.view === "settings") render();
+}
+function balSoon() { clearTimeout(balTimer); balTimer = setTimeout(balCheck, 8000); }
+setInterval(balCheck, 5 * 60 * 1000);
+function balLine() {
+  const c = S.balChk;
+  if (!c) return "";
+  const t = new Date(c.at).toTimeString().slice(0, 5);
+  return c.ok
+    ? `<p class="small pos" style="margin:0">⚖️ ${tr("أرصدة العُهد مطابقة لحساب الخادم")} · <span class="num">${t}</span></p>`
+    : `<p class="small neg" style="margin:0">⚖️ ${tr("فرق بين التطبيق والخادم في أرصدة العُهد")}: ${c.diffs.map((d) => `<bdi>${esc(d.h === "main" ? tr("العهدة الرئيسية") : d.h)}</bdi> ${money(d.app)} / ${money(d.srv)}`).join(" · ")}</p>`;
+}
 window.addEventListener("pagehide", () => flushAll());
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden")

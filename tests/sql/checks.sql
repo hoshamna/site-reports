@@ -218,7 +218,7 @@ reset role;
 select pg_temp.expect((select v from r where k = 'l_stranger') = 'false', 'limits: a sign-in without an app account gets nothing');
 
 -- which setup files have run
-select pg_temp.expect((select count(*) from jsonb_each(schema_status()) where value = 'true'::jsonb) = 9, 'status: all nine setup files are seen as run');
+select pg_temp.expect((select count(*) from jsonb_each(schema_status()) where value = 'true'::jsonb) = 10, 'status: all ten setup files are seen as run');
 
 select pg_temp.expect((select length(value) from app_secrets where id = 'pin_pepper') = 64, 'sign-in key made once by limits-setup.sql');
 set role authenticated; set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
@@ -247,3 +247,32 @@ insert into r select 'st_berr', count(*)::text from app_errors;
 reset role;
 select pg_temp.expect((select v from r where k = 'st_berr') = '0', 'stability: a buyer reads no errors');
 update app_meta set value = 0 where id = 'min_app_version';
+
+-- ledger: balances computed by the server, the same way as the app (delta / holderOf)
+set request.jwt.claim.sub = '';   -- set up the rows as the server itself, not as the last signed-in test user
+delete from custody;
+insert into custody (id, data) values
+  ('l1', '{"kind":"dep","amount":1000}'),
+  ('l2', '{"kind":"exp","amount":"100.5 AED","pay":"cash"}'),          -- a text amount is read like parseFloat
+  ('l3', '{"amount":50}'),                                              -- no kind: an invoice
+  ('l4', '{"kind":"exp","amount":70,"pay":"credit"}'),                  -- on credit: not from the custody
+  ('l5', '{"kind":"exp","amount":30,"pay":"gm"}'),                      -- paid by the GM directly
+  ('l6', '{"kind":"exp","amount":40,"holder":"Ali","hv":2}'),           -- off Ali's custody
+  ('l7', '{"kind":"exp","amount":20,"holder":"Ali"}'),                  -- older entry (no hv): stays on main
+  ('l8', '{"kind":"xfer","amount":300,"to":"Ali","hv":2}'),             -- main → Ali
+  ('l9', '{"kind":"xfer","amount":60,"to":"Ali","hv":2,"dir":"back"}'), -- Ali → main
+  ('l10','{"kind":"xfer","amount":999,"to":"Ali"}'),                    -- old transfer: moves nothing
+  ('l11','{"kind":"spay","amount":80,"method":"cash"}'),
+  ('l12','{"kind":"spay","amount":500,"method":"cheque"}'),             -- cheque: not from the custody
+  ('l13','{"kind":"close","amount":12345}'),
+  ('l14','{"kind":"exp","amount":"abc"}');                              -- unreadable amount: 0
+set role authenticated; set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+insert into r values ('lg_h', custody_balances()::text);
+reset role;
+select pg_temp.expect((select (v::jsonb->>'main')::numeric from r where k = 'lg_h') = 1000 - 100.5 - 50 - 20 - 300 + 60 - 80, 'ledger: main custody balance as the app computes it');
+select pg_temp.expect((select (v::jsonb->'holders'->>'Ali')::numeric from r where k = 'lg_h') = 300 - 60 - 40, 'ledger: an employee''s custody balance');
+insert into profiles (id, auth_id, name, role) values ('u7', '77777777-7777-7777-7777-777777777777', 'Ali', 'buyer') on conflict do nothing;
+set role authenticated; set request.jwt.claim.sub = '77777777-7777-7777-7777-777777777777';
+insert into r values ('lg_ali', custody_balances()::text);
+reset role;
+select pg_temp.expect((select v::jsonb->'main' from r where k = 'lg_ali') = 'null'::jsonb and (select (v::jsonb->'holders'->>'Ali')::numeric from r where k = 'lg_ali') = 200, 'ledger: an employee sees only his own balance');

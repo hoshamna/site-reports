@@ -289,6 +289,12 @@ window.__errors = async () => {
   if (error) throw error;
   return data || [];
 };
+// custody balances as the server computes them (ledger-setup.sql); null when not available there yet
+window.__balances = async () => {
+  const { data, error } = await sb.rpc("custody_balances");
+  if (error) return null;
+  return data || null;
+};
 // which setup files have been run on the database (null: none of the files that add this check yet)
 window.__schema = async () => {
   const { data, error } = await sb.rpc("schema_status");

@@ -90,6 +90,16 @@
         const d={...args.p_data,by:"GM",at:Date.now(),date:new Date().toISOString().slice(0,10)}; const row={id:args.p_month,data:d}; T[args.p_month]=row; save(); notify("pay_approvals","INSERT",row); return {data:d,error:null}; }
       if(n==="schema_status"){ if(window.__noSchema) return {data:null,error:{code:"PGRST202",message:"Could not find the function public.schema_status"}};
         return {data:{"security-setup":true,"backup-setup":true,"reminders-setup":true,"docs-setup":true,"custody-guard":true,"audit-setup":true,"payroll-setup":!window.__noPayroll,"limits-setup":true},error:null}; }
+      if(n==="custody_balances"){ if(window.__mockBal) return {data:window.__mockBal,error:null};
+        // the same rules as ledger-setup.sql
+        const num=v=>{ const x=parseFloat(v); return isFinite(x)?x:0; }, bal={main:0}, add=(h,a)=>{ bal[h]=(bal[h]||0)+a; };
+        Object.values(DB.custody||{}).forEach(({data:d})=>{ const k=d.kind||"", a=num(d.amount), on=d.hv===2; if(k==="close") return;
+          if(k==="dep") add("main",a);
+          else if((k===""||k==="exp")&&d.pay!=="credit"&&d.pay!=="gm") add(on&&d.holder&&d.holder!=="main"?d.holder:"main",-a);
+          else if(k==="spay"&&d.method==="cash") add("main",-a);
+          else if(k==="xfer"&&on&&d.to){ const out=d.dir!=="back"; add("main",out?-a:a); if(d.to!=="main") add(d.to,out?a:-a); } });
+        const r2=v=>Math.round(v*100)/100, holders={}; Object.keys(bal).forEach(h=>{ if(h!=="main") holders[h]=r2(bal[h]); });
+        return {data:{main:r2(bal.main),holders},error:null}; }
       if(n==="audit_of"){ return {data:(window.__auditRows||[]).filter(r=>r.tbl===args.p_tbl&&r.row_id===args.p_id),error:null}; }
       if(n==="is_cu_editor"){ if(window.__noGuardSql) return {data:null,error:{message:"Could not find the function public.is_cu_editor",code:"PGRST202"}}; const p=me(); return {data:!!p&&(window.__cuEditors||["هشام","GM"]).includes(p.name),error:null}; }
       if(n!=="login_list") return {error:{message:"no rpc"}}; return {data:[...Object.values(DB.profiles).map(p=>({id:p.id,name:p.name,role:p.role,legacy:false})),...Object.values(DB.legacy_pins).map(p=>({id:p.id,name:p.name,role:p.role,legacy:true}))],error:null}; },

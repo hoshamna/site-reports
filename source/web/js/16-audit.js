@@ -186,6 +186,10 @@ Object.entries({
   "لا توجد تعديلات مسجّلة بعد. السجل يبدأ من يوم تفعيله.": "No changes recorded yet. The history starts the day it is switched on.",
   "سجل التعديلات غير مفعّل بعد: شغّل ملف audit-setup.sql مرة واحدة في Supabase.": "The change history is not switched on yet: run audit-setup.sql once in Supabase.",
   "تعذر تحميل السجل": "Could not load the history",
+  "نسخة خارجية مشفّرة": "Encrypted offsite backup",
+  "اكتب كلمة مرور النسخ الخارجية (BACKUP_PASSWORD) لفتحها.": "Type the offsite backup password (BACKUP_PASSWORD) to open it.",
+  "فتح النسخة": "Open the backup",
+  "كلمة مرور النسخة غير صحيحة، أو الملف تالف": "Wrong backup password, or the file is damaged",
 }).forEach(([k, v]) => {
   if (EN[k] === undefined) EN[k] = v;
 });

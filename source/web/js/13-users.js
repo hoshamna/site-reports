@@ -307,6 +307,36 @@ function autoBkHtml() {
      .join("")}</div>
    ${S.autoBk.length > 5 && !S.autoBkAll ? `<button class="ghost small" data-act="bkautoall">${tr("عرض كل النسخ")} (<span class="num">${S.autoBk.length}</span>)</button>` : ""}`;
 }
+/* ---- the nightly backup kept outside Supabase (.aseelbk, from GitHub; Dec 2026) ----
+   b"ASEELBK1" | salt 16 | iv 12 | AES-256-GCM of the gzipped JSON; key = PBKDF2-SHA256(password, salt, 310,000). */
+const isEncBackup = (u) => u.length > 36 && new TextDecoder().decode(u.slice(0, 8)) === "ASEELBK1";
+const isZip = (u) => u.length > 30 && u[0] === 0x50 && u[1] === 0x4b && u[2] === 3 && u[3] === 4;
+async function inflate(bytes, fmt) {
+  const ds = new DecompressionStream(fmt);
+  return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(ds)).arrayBuffer());
+}
+// the first file inside a ZIP, read through its central directory (GitHub's zips put sizes only there)
+async function unzipFirst(u) {
+  const v = new DataView(u.buffer, u.byteOffset, u.byteLength);
+  let e = u.length - 22;
+  while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--;
+  if (e < 0) throw new Error("zip");
+  const cd = v.getUint32(e + 16, true);
+  if (v.getUint32(cd, true) !== 0x02014b50) throw new Error("zip");
+  const method = v.getUint16(cd + 10, true), size = v.getUint32(cd + 20, true), loc = v.getUint32(cd + 42, true);
+  const start = loc + 30 + v.getUint16(loc + 26, true) + v.getUint16(loc + 28, true);
+  const data = u.slice(start, start + size);
+  if (method === 0) return data;
+  if (method === 8) return inflate(data, "deflate-raw");
+  throw new Error("zip method");
+}
+async function decryptBackup(u, password) {
+  const salt = u.slice(8, 24), iv = u.slice(24, 36), ct = u.slice(36);
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveKey"]);
+  const key = await crypto.subtle.deriveKey({ name: "PBKDF2", salt, iterations: 310000, hash: "SHA-256" }, base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+  const gz = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ct));
+  return JSON.parse(new TextDecoder().decode(await inflate(gz, "gzip")));
+}
 function backupPanel() {
   if (!canBackup()) return "";
   const lastAuto = S.autoBk && S.autoBk[0] ? new Date(S.autoBk[0].at).getTime() : 0;
@@ -319,6 +349,8 @@ function backupPanel() {
    ${last ? `<p class="small" style="margin:0">آخر نسخة: <span class="num">${esc(ldate(new Date(last)))}</span>${S.settings.lastBackupBy ? " — " + esc(S.settings.lastBackupBy) : ""}</p>` : ""}
    <div class="row"><button class="primary" data-act="bkmake">💾 تنزيل نسخة احتياطية الآن</button><button data-act="bkpick">📂 استعادة من ملف</button></div>
    ${pdfNotice("backup")}
+   ${S.bkEnc ? `<div class="notice small"><b>🔒 ${tr("نسخة خارجية مشفّرة")}</b><span>${tr("اكتب كلمة مرور النسخ الخارجية (BACKUP_PASSWORD) لفتحها.")}</span>
+     <input id="bk-pw" type="password" autocomplete="off" dir="ltr"><div class="row"><button class="primary" data-act="bkdecrypt">🔓 ${tr("فتح النسخة")}</button><button class="ghost" data-act="bkenccancel">${tr("إلغاء")}</button></div></div>` : ""}
    ${autoBkHtml()}
    ${
      r
@@ -514,10 +546,17 @@ app.addEventListener("click", async (e) => {
     S.bkOpen = true;
     render();
   } else if (a === "bkpick") {
-    const files = await pickFiles("application/json,.json", false);
+    const files = await pickFiles("application/json,.json,.aseelbk,.zip,application/zip,application/octet-stream", false);
     if (!files.length) return;
     try {
-      const d = JSON.parse(await files[0].text());
+      let bytes = new Uint8Array(await files[0].arrayBuffer());
+      if (isZip(bytes)) bytes = await unzipFirst(bytes); // the file as GitHub gives it for download
+      if (isEncBackup(bytes)) {
+        S.bkEnc = bytes; S.bkOpen = true; render();
+        setTimeout(() => { const el = document.getElementById("bk-pw"); el && el.focus(); }, 50);
+        return;
+      }
+      const d = JSON.parse(new TextDecoder().decode(bytes));
       if (d.app !== "aseel" || !d.sites) throw 0;
       S.restore = d;
       S.bkOpen = true;
@@ -525,6 +564,21 @@ app.addEventListener("click", async (e) => {
     } catch (err) {
       toast("هذا الملف ليس نسخة احتياطية من التطبيق");
     }
+  } else if (a === "bkdecrypt") {
+    const pw = String((document.getElementById("bk-pw") || {}).value || "");
+    if (!pw || !S.bkEnc) return;
+    b.disabled = true;
+    try {
+      const d = await decryptBackup(S.bkEnc, pw);
+      if (d.app !== "aseel" || !d.sites) throw new Error("bad");
+      S.bkEnc = null; S.restore = d; S.bkOpen = true; render();
+    } catch (err) {
+      b.disabled = false;
+      toast(tr("كلمة مرور النسخة غير صحيحة، أو الملف تالف"));
+    }
+  } else if (a === "bkenccancel") {
+    S.bkEnc = null;
+    render();
   } else if (a === "bkcancel") {
     S.restore = null;
     render();

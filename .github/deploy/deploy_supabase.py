@@ -81,7 +81,8 @@ def main():
         work = tempfile.mkdtemp()
         os.makedirs(os.path.join(work, "supabase", "functions", fn))
         shutil.copy(path, os.path.join(work, "supabase", "functions", fn, "index.ts"))
-        r = subprocess.run(["supabase", "functions", "deploy", fn, "--project-ref", REF, "--no-verify-jwt", "--use-api",
+        # the CLI from npm (no GitHub API call, so no rate limit), fetched only when a function has to be deployed
+        r = subprocess.run(["npx", "--yes", "supabase@latest", "functions", "deploy", fn, "--project-ref", REF, "--no-verify-jwt", "--use-api",
                             "--workdir", work], env={**os.environ, "SUPABASE_ACCESS_TOKEN": TOKEN},
                            capture_output=True, text=True)
         print(r.stdout[-2000:], r.stderr[-2000:])

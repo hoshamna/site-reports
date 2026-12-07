@@ -56,3 +56,13 @@ jobs:
         with: { path: app }
       - id: deploy
         uses: actions/deploy-pages@v4
+  activate:
+    name: Raise the minimum app version (after publishing)
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [publish]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 .github/deploy/activate_version.py
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}

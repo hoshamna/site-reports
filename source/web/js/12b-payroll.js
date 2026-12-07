@@ -75,7 +75,9 @@ function payMergeDb(docs) {
   S._payQ = null;
   const srv = {};
   docs.forEach((d) => {
-    srv[d.id] = JSON.stringify(d.data() || {});
+    const v = { ...(d.data() || {}) };
+    delete v.appv; // the app-version stamp the database keeps on every row is not payroll data
+    srv[d.id] = JSON.stringify(v);
   });
   Object.entries(S.payPend).forEach(([id, p]) => {
     const back = p.j === null ? !(id in srv) : srv[id] === p.j;

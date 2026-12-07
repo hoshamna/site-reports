@@ -141,6 +141,7 @@ const SCHEMA_FILES = [
   ["audit-setup", "سجل التعديلات"],
   ["payroll-setup", "المرتبات في جداول مستقلة"],
   ["limits-setup", "حدود القراءة والإشعارات"],
+  ["stability-setup", "الاستقرار: نسخة التطبيق وسجل الأخطاء"],
 ];
 S.schema = undefined; // undefined: not asked yet; null: the check itself is not on the server yet
 function schemaPanel() {
@@ -186,10 +187,75 @@ Object.entries({
   "لا توجد تعديلات مسجّلة بعد. السجل يبدأ من يوم تفعيله.": "No changes recorded yet. The history starts the day it is switched on.",
   "سجل التعديلات غير مفعّل بعد: شغّل ملف audit-setup.sql مرة واحدة في Supabase.": "The change history is not switched on yet: run audit-setup.sql once in Supabase.",
   "تعذر تحميل السجل": "Could not load the history",
+  "الاستقرار: نسخة التطبيق وسجل الأخطاء": "Stability: app version and error log",
+  "نسخة جديدة من التطبيق متاحة. حدّثه الآن، فالنسخة الحالية لا تستطيع الحفظ.": "A new version of the app is available. Update now: this copy cannot save.",
+  "تحديث الآن": "Update now",
+  "أخطاء التطبيق": "App errors",
+  "سجل الأخطاء غير مفعّل بعد على قاعدة البيانات.": "The error log is not switched on in the database yet.",
+  "لا توجد أخطاء مسجّلة.": "No errors recorded.",
+  "عدّل شخص آخر هذه الحركة قبلك، فعُرضت آخر نسخة منها. أعد تعديلك إن لزم.": "Someone else changed this entry first, so its latest version is shown. Make your change again if needed.",
+  "نسخة التطبيق قديمة: حدّثه ثم أعد المحاولة": "This copy of the app is out of date: update it, then try again",
+  "عدّل شخص آخر هذا المستند قبلك. أغلقه وافتحه لترى آخر نسخة، ثم أعد تعديلك.": "Someone else changed this document first. Close and reopen it to see the latest version, then make your change again.",
   "نسخة خارجية مشفّرة": "Encrypted offsite backup",
   "اكتب كلمة مرور النسخ الخارجية (BACKUP_PASSWORD) لفتحها.": "Type the offsite backup password (BACKUP_PASSWORD) to open it.",
   "فتح النسخة": "Open the backup",
   "كلمة مرور النسخة غير صحيحة، أو الملف تالف": "Wrong backup password, or the file is damaged",
 }).forEach(([k, v]) => {
   if (EN[k] === undefined) EN[k] = v;
+});
+
+/* ---------- الاستقرار (Dec 2026): نسخة التطبيق، وسجل الأخطاء ----------
+   • A copy older than the database's minimum may not save (stability-setup.sql): a bar asks to reload, checked at
+     sign-in, every 10 minutes, when the app comes back to the screen, and whenever a save is refused for it.
+   • Errors on any phone go to app_errors (at most 10 a session, each message once); Hosham and GM see them in
+     Settings → «🐞 أخطاء التطبيق». */
+function appStale(on) {
+  S.appStale = !!on;
+  let bar = document.getElementById("stalebar");
+  if (!on) { if (bar) bar.remove(); return; }
+  if (bar) return;
+  bar = document.createElement("div");
+  bar.id = "stalebar";
+  bar.setAttribute("role", "alert");
+  bar.innerHTML = `<span>🔄 ${tr("نسخة جديدة من التطبيق متاحة. حدّثه الآن، فالنسخة الحالية لا تستطيع الحفظ.")}</span><button class="primary" id="stalego">${tr("تحديث الآن")}</button>`;
+  document.body.appendChild(bar);
+  document.getElementById("stalego").addEventListener("click", () => location.reload());
+}
+function appStaleCheck() {
+  if (!window.__appStale || !S.user) return;
+  window.__appStale().then((v) => { if (v === true) appStale(true); }).catch(() => {});
+}
+setInterval(appStaleCheck, 10 * 60 * 1000);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") appStaleCheck(); });
+
+const errSeen = new Set();
+function reportError(msg, stack) {
+  msg = String(msg || "").slice(0, 500);
+  if (!msg || errSeen.has(msg) || errSeen.size >= 10) return;
+  if (/ResizeObserver|Script error\.?$|chrome-extension|moz-extension/i.test(msg + " " + (stack || ""))) return;
+  errSeen.add(msg);
+  if (window.__logError) window.__logError({ msg, stack: String(stack || ""), place: S.view + (S.cur ? ":" + S.cur : "") });
+}
+window.addEventListener("error", (e) => reportError(e.message, e.error && e.error.stack));
+window.addEventListener("unhandledrejection", (e) => { const r = e.reason; reportError((r && (r.message || r.code)) || String(r), r && r.stack); });
+
+S.errList = undefined;
+function errorsPanel() {
+  if (!(typeof cuEditor === "function" ? cuEditor() : isAdmin()) || S.mode !== "db" || !window.__errors) return "";
+  const L = Array.isArray(S.errList) ? S.errList : [];
+  return `<details class="panel" ${S.errOpen ? "open" : ""}><summary style="cursor:pointer;font-weight:600" data-act="erropen">🐞 ${tr("أخطاء التطبيق")}${L.length ? ` <span class="chip bad">${L.length}</span>` : ""}</summary>
+   ${S.errList === "loading" ? `<p class="small muted" style="margin:0">⏳</p>` : S.errList === null ? `<p class="small muted" style="margin:0">${tr("سجل الأخطاء غير مفعّل بعد على قاعدة البيانات.")}</p>`
+     : L.length ? L.map((e) => `<div class="audline"><div class="small"><b><bdi class="u">${esc(e.name || "—")}</bdi></b> · <span class="num">${esc(String(e.at).slice(0, 16).replace("T", " "))}</span> · <span class="muted">${esc(e.place || "")}</span></div><div class="small neg" dir="ltr">${esc(e.msg)}</div></div>`).join("")
+     : `<p class="small muted" style="margin:0">✓ ${tr("لا توجد أخطاء مسجّلة.")}</p>`}</details>`;
+}
+app.addEventListener("click", (e) => {
+  const b = e.target.closest('[data-act="erropen"]');
+  if (!b) return;
+  e.preventDefault();
+  S.errOpen = !S.errOpen;
+  if (S.errOpen && !Array.isArray(S.errList)) {
+    S.errList = "loading";
+    window.__errors().then((L) => { S.errList = L; render(); }).catch(() => { S.errList = null; render(); });
+  }
+  render();
 });

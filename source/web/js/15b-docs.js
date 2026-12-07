@@ -298,6 +298,7 @@ async function docPut(d) {
   S.docs[d.id] = docClean(d);
   if (!db) throw new Error(tr("قاعدة البيانات غير متصلة"));
   await db.doc("docs/" + d.id).set(docClean(d));
+  if (S.docs[d.id]) delete S.docs[d.id].vForce; // only the restore itself replaces regardless of version
 }
 function docMerge(docs) {
   const next = {},
@@ -326,6 +327,11 @@ function docLinkPay(d, on) {
 }
 const docErr = (e) => {
   const m = String((e && (e.message || e.code)) || e || "");
+  if (/stale app/.test(m)) {
+    appStale(true);
+    return tr("نسخة التطبيق قديمة: حدّثه ثم أعد المحاولة");
+  }
+  if (/conflict/.test(m)) return tr("عدّل شخص آخر هذا المستند قبلك. أغلقه وافتحه لترى آخر نسخة، ثم أعد تعديلك.");
   return /PGRST20[0-9]|42P01|42883|Could not find|does not exist|schema cache/i.test(m)
     ? tr("المستندات غير مفعّلة بعد في قاعدة البيانات: شغّل ملف docs-setup.sql في Supabase")
     : m;

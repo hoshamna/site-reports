@@ -158,6 +158,15 @@ function invAlert(x) {
 // who may change invoices: Hesham and GM (asked from the database once signed in; before the setup is run, full-access users)
 const cuEditor = () => S.cuEditor === true || (S.cuEditor == null && isAdmin());
 const cuMineOpen = (x) => !!cuMe && x.by === cuMe && !x.ok && !x.rev && Date.now() - (x.createdAt || 0) < 864e5;
+// the latest copy of one entry from the server (after a refused save); the list refreshes with it
+async function cuReloadOne(id) {
+  try {
+    if (!window.__sb) return;
+    const { data } = await window.__sb.from("custody").select("data").eq("id", id).maybeSingle();
+    if (data && data.data) S.cu[id] = { ...data.data, id };
+    render();
+  } catch (e) {}
+}
 function cuPut(x, now) {
   if (S.canWrite === false) {
     toast("صلاحيتك مشاهدة فقط، فلا يُحفظ التعديل");
@@ -178,11 +187,23 @@ function cuPut(x, now) {
       track(db.doc("custody/" + x.id).set(body))
         .then(() => {
           delete cuRetry[x.id];
+          if (S.cu[x.id]) delete S.cu[x.id].vForce; // only the restore itself replaces regardless of version
         })
         .catch((e) => {
           const m = String((e && e.message) || (e && e.code) || "");
           if (/locked:/.test(m)) {
             toast(tr("هذه الفاتورة محفوظة. تعديلها لهشام وGM فقط"));
+            return;
+          }
+          if (/stale app/.test(m)) {
+            appStale(true);
+            return;
+          }
+          if (/conflict/.test(m)) {
+            // someone else saved this entry after this phone loaded it: show theirs instead of writing over it
+            toast(tr("عدّل شخص آخر هذه الحركة قبلك، فعُرضت آخر نسخة منها. أعد تعديلك إن لزم."));
+            delete cuOrig[x.id];
+            cuReloadOne(x.id);
             return;
           }
           cuRetry[x.id] = 1;

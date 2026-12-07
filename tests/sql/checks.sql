@@ -218,10 +218,32 @@ reset role;
 select pg_temp.expect((select v from r where k = 'l_stranger') = 'false', 'limits: a sign-in without an app account gets nothing');
 
 -- which setup files have run
-select pg_temp.expect((select count(*) from jsonb_each(schema_status()) where value = 'true'::jsonb) = 8, 'status: all eight setup files are seen as run');
+select pg_temp.expect((select count(*) from jsonb_each(schema_status()) where value = 'true'::jsonb) = 9, 'status: all nine setup files are seen as run');
 
 select pg_temp.expect((select length(value) from app_secrets where id = 'pin_pepper') = 64, 'sign-in key made once by limits-setup.sql');
 set role authenticated; set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
 do $$ begin perform 1 from app_secrets; insert into r values ('s_read', 'allowed'); exception when others then insert into r values ('s_read', 'denied'); end $$;
 reset role;
 select pg_temp.expect((select v from r where k = 's_read') = 'denied', 'sign-in key unreadable from the app, even for Hesham');
+
+-- stability: outdated app copies cannot save; rows carry a version; errors are logged
+update app_meta set value = 2026120701 where id = 'min_app_version';
+set role authenticated; set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+do $$ begin insert into custody (id, data) values ('st1', '{"kind":"dep","amount":5}'); insert into r values ('st_old', 'allowed'); exception when others then insert into r values ('st_old', 'denied'); end $$;
+insert into custody (id, data) values ('st2', '{"kind":"dep","amount":5,"appv":2026120701}');
+update custody set data = data || '{"amount":6,"v0":1}' where id = 'st2';
+do $$ begin update custody set data = data || '{"amount":7,"v0":1}' where id = 'st2'; insert into r values ('st_conf', 'allowed'); exception when others then insert into r values ('st_conf', 'denied'); end $$;
+update custody set data = data || '{"amount":8,"v0":"force"}' where id = 'st2';
+insert into app_errors (msg, stack, place) values ('boom', 'at x', 'cust');
+insert into r select 'st_err', count(*)::text from app_errors;
+reset role;
+select pg_temp.expect((select v from r where k = 'st_old') = 'denied', 'stability: a save from an outdated app is refused');
+select pg_temp.expect((select (data->>'v')::int from custody where id = 'st2') = 3 and not ((select data from custody where id = 'st2') ? 'v0'), 'stability: each save raises the row version');
+select pg_temp.expect((select v from r where k = 'st_conf') = 'denied', 'stability: a save based on an older version is refused, not written over');
+select pg_temp.expect((select (data->>'amount')::int from custody where id = 'st2') = 8, 'stability: a restore (force) still goes through');
+select pg_temp.expect((select v from r where k = 'st_err') = '1' and (select name from app_errors limit 1) = 'هشام', 'stability: errors logged with the user''s name, read by Hesham');
+set role authenticated; set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
+insert into r select 'st_berr', count(*)::text from app_errors;
+reset role;
+select pg_temp.expect((select v from r where k = 'st_berr') = '0', 'stability: a buyer reads no errors');
+update app_meta set value = 0 where id = 'min_app_version';

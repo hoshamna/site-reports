@@ -68,6 +68,7 @@ function onAuth(st) {
     // is the payroll in its own tables yet (payroll-setup.sql run)? until then it stays in the settings
     S.payDb = null;
     payProbeRun(S.user.id);
+    setTimeout(appStaleCheck, 1500); // is this copy still allowed to save?
   }
   if (!S.user) S.cuEditor = undefined;
   if (S.user) {
@@ -639,11 +640,12 @@ app.addEventListener("click", async (e) => {
     });
     Object.values(d.custody || {}).forEach((x) => {
       delete cuTomb[x.id];
+      x.vForce = true; // a restore replaces what is there, whatever its version
       S.cu[x.id] = x;
       cuPut(x, true);
     });
     Object.values(d.docs || {}).forEach((x) => {
-      if (x && x.id) docPut({ ...x }).catch(() => {});
+      if (x && x.id) docPut({ ...x, vForce: true }).catch(() => {});
     });
     // payroll rows (approvals are GM's to give again: the server takes them only from his account)
     if (d.payroll && S.payDb === true && db)

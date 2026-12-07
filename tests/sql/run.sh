@@ -26,5 +26,7 @@ run -f "$SB/payroll-setup.sql"
 run -f "$SB/payroll-setup.sql"   # must be safe to run twice
 run -f "$SB/limits-setup.sql"
 run -f "$SB/limits-setup.sql"   # must be safe to run twice
+run -f "$SB/stability-setup.sql"
+run -f "$SB/stability-setup.sql"   # must be safe to run twice
 psql -q -v ON_ERROR_STOP=1 -d "$DB" -f checks.sql 2>&1 | sed -n -e 's/^.*NOTICE:  //p' -e 's/^.*ERROR:  /❌ /p'; [ "${PIPESTATUS[0]}" -eq 0 ] || exit 1
 echo "SQL checks passed"

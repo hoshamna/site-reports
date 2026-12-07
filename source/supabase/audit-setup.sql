@@ -48,11 +48,12 @@ declare
 begin
   if tg_op = 'UPDATE' and o is not distinct from n then return null; end if;
   -- an app save stamps updatedAt every time: a change of that alone is not worth a line
-  if tg_op = 'UPDATE' and (o - 'updatedAt') is not distinct from (n - 'updatedAt') then return null; end if;
+  -- the app stamps updatedAt, its version (appv) and the row's version (v) on every save: those alone are not worth a line
+  if tg_op = 'UPDATE' and (o - 'updatedAt' - 'appv' - 'v') is not distinct from (n - 'updatedAt' - 'appv' - 'v') then return null; end if;
   if tg_table_name = 'settings' and tg_op = 'UPDATE' then
     -- (assignments, not «select … into»: the Supabase SQL editor misreads that form)
-    o := (select x.o from public.audit_diff(old.data - 'updatedAt', new.data - 'updatedAt') x);
-    n := (select x.n from public.audit_diff(old.data - 'updatedAt', new.data - 'updatedAt') x);
+    o := (select x.o from public.audit_diff(old.data - 'updatedAt' - 'appv', new.data - 'updatedAt' - 'appv') x);
+    n := (select x.n from public.audit_diff(old.data - 'updatedAt' - 'appv', new.data - 'updatedAt' - 'appv') x);
   end if;
   begin who := public.my_name(); exception when others then who := null; end;
   insert into public.audit_log (tbl, row_id, op, actor, actor_name, old, new)
@@ -92,7 +93,8 @@ language sql stable security definer set search_path = public as $fn$
     'custody-guard',   to_regprocedure('public.is_cu_editor()') is not null,
     'audit-setup',     to_regclass('public.audit_log') is not null,
     'payroll-setup',   to_regclass('public.payroll') is not null,
-    'limits-setup',    to_regprocedure('public.api_take(text)') is not null)
+    'limits-setup',    to_regprocedure('public.api_take(text)') is not null,
+    'stability-setup', to_regclass('public.app_errors') is not null)
 $fn$;
 revoke all on function public.schema_status() from public, anon;
 grant execute on function public.schema_status() to authenticated;

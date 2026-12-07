@@ -18,7 +18,7 @@ TOKEN = os.environ.get("SUPABASE_ACCESS_TOKEN", "").strip()
 ROOT = os.path.join(os.path.dirname(__file__), "..", "..")
 SB = os.path.join(ROOT, "source", "supabase")
 SQL_ORDER = ["security-setup", "backup-setup", "reminders-setup", "docs-setup", "custody-guard",
-             "audit-setup", "payroll-setup", "limits-setup"]
+             "audit-setup", "payroll-setup", "limits-setup", "stability-setup"]
 FUNCTIONS = ["accounts", "read-doc", "push"]
 DRY = "--dry-run" in sys.argv
 

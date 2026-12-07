@@ -26,6 +26,7 @@
     if(t==="site_fin"||t==="backups"||t==="docs") return R==="admin"; if(t==="marks") return R!=="buyer";
     if(t==="doc_counters") return R==="admin";
     if(t==="payroll"||t==="pay_approvals") return (window.__cuEditors||["هشام","GM"]).includes(name());
+    if(t==="app_meta") return true; if(t==="app_errors") return (window.__cuEditors||["هشام","GM"]).includes(name());
     if(t==="custody") return R==="admin"||r.created_by===session.user.id||[r.data.by,r.data.to,r.data.holder].includes(name());
     return false; };
   const canWrite=(t,r,op)=>{ const R=role(); if(!R) return false;
@@ -47,15 +48,25 @@
         if(window.__noPayroll&&(table==="payroll"||table==="pay_approvals")) return {data:null,error:{code:"PGRST205",message:"Could not find the table 'public."+table+"' in the schema cache"}};
         let rows=Object.values(T).filter(r=>canRead(table,r)).filter(r=>st.filters.every(([k,v])=>String(r[k])===String(v)));
         if(table==="doc_counters") seedCounters();
-        if(table==="profiles"||table==="backups"||table==="doc_counters") rows=rows.map(r=>({...r}));
-        return st.single?{data:rows[0]||null,error:null}:{data:rows.map(r=>(table==="profiles"||table==="backups"||table==="doc_counters")?r:{id:r.id,data:JSON.parse(JSON.stringify(r.data))}),error:null}; }
-      if(st.op==="upsert"){ const v=st.val; const ex=T[v.id]; const row=ex?{...ex,data:v.data}:{id:v.id,data:v.data,created_by:session&&session.user.id};
+        const raw=["profiles","backups","doc_counters","app_meta","app_errors"].includes(table);
+        if(raw) rows=rows.map(r=>({...r}));
+        if(table==="app_errors") rows.sort((x,y)=>String(y.at).localeCompare(String(x.at)));
+        return st.single?{data:rows[0]||null,error:null}:{data:rows.map(r=>raw?r:{id:r.id,data:JSON.parse(JSON.stringify(r.data))}),error:null}; }
+      if(st.op==="insert"){ if(table!=="app_errors") return {data:null,error:{message:"mock insert"}}; const id=Date.now()+Math.random(); T[id]={id,at:new Date().toISOString(),name:name(),...st.val}; save(); return {data:null,error:null}; }
+      if(st.op==="upsert"){ const v=st.val;
+        // stability-setup.sql: outdated copies may not save; custody and documents carry a version
+        const minV=(DB.app_meta&&DB.app_meta.min_app_version&&DB.app_meta.min_app_version.value)||0;
+        if(minV&&["sites","site_fin","marks","custody","docs","settings","payroll"].includes(table)&&!((v.data&&+v.data.appv)>=minV)) return {data:null,error:{code:"42501",message:"stale app: version "+((v.data&&v.data.appv)||0)+" is older than "+minV}};
+        if(table==="custody"||table==="docs"){ const old=T[v.id], cur=old?(+((old.data||{}).v)||0):0; const d={...v.data};
+          if(old&&"v0" in d&&d.v0!=="force"&&+d.v0!==cur) return {data:null,error:{code:"40001",message:"conflict: changed by someone else (version "+cur+" now, "+d.v0+" sent)"}};
+          delete d.v0; d.v=old?cur+1:1; v.data=d; }
+        const ex=T[v.id]; const row=ex?{...ex,data:v.data}:{id:v.id,data:v.data,created_by:session&&session.user.id};
         if(!canWrite(table,row,"upsert")||(ex&&!canWrite(table,ex,"upsert"))){ window.__log.push("DENIED upsert "+table+" "+v.id); return {data:null,error:{code:"42501",message:"new row violates row-level security policy for table \""+table+"\""}}; }
         T[v.id]=row; save(); notify(table,ex?"UPDATE":"INSERT",row); window.__log.push("upsert "+table+" "+v.id); return {data:null,error:null}; }
       if(st.op==="delete"){ const id=st.filters.find(f=>f[0]==="id")[1]; const ex=T[id]; if(ex&&canWrite(table,ex,"delete")){ delete T[id]; save(); notify(table,"DELETE",ex); window.__log.push("delete "+table+" "+id); } else window.__log.push("DENIED delete "+table+" "+id); return {data:null,error:null}; }
     };
     const api={ select(){ st.op="select"; return api; }, order(){ return api; }, limit(){ return api; }, eq(k,v){ st.filters.push([k,v]); return api; }, maybeSingle(){ st.single=true; return api; },
-      upsert(v){ st.op="upsert"; st.val=v; return api; }, delete(){ st.op="delete"; return api; }, then(a,b){ return run().then(a,b); } };
+      upsert(v){ st.op="upsert"; st.val=v; return api; }, insert(v){ st.op="insert"; st.val=v; return api; }, delete(){ st.op="delete"; return api; }, then(a,b){ return run().then(a,b); } };
     return api; }
   const client={
     auth:{

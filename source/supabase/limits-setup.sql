@@ -45,7 +45,8 @@ language sql stable security definer set search_path = public as $fn$
     'custody-guard',   to_regprocedure('public.is_cu_editor()') is not null,
     'audit-setup',     to_regclass('public.audit_log') is not null,
     'payroll-setup',   to_regclass('public.payroll') is not null,
-    'limits-setup',    to_regprocedure('public.api_take(text)') is not null)
+    'limits-setup',    to_regprocedure('public.api_take(text)') is not null,
+    'stability-setup', to_regclass('public.app_errors') is not null)
 $fn$;
 revoke all on function public.schema_status() from public, anon;
 grant execute on function public.schema_status() to authenticated;

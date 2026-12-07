@@ -141,6 +141,17 @@ setInterval(() => {
   });
 }, 60000);
 const now = () => new Date().toISOString();
+/* The app's version, stamped on every save: the database refuses saves from a copy older than its minimum
+   (stability-setup.sql), so a phone that has not reloaded cannot write with old rules. Raise it with
+   source/supabase/min-app-version.txt when a change must not meet older copies. */
+window.__APPV = 2026120701;
+// custody entries and documents carry a version (v): a save says which version it started from (v0), and the
+// database refuses it if someone else saved in between. Saves of one row go one after another, so this phone's own
+// quick saves never trip over each other.
+const VERSIONED = new Set(["custody", "docs"]);
+const ownV = new Map(),
+  chainV = new Map();
+const verNum = (x) => (typeof x === "number" ? x : /^\d+$/.test(String(x || "")) ? +x : 0);
 const db = {
   collection: (name) => ({
     get: async () => {
@@ -164,6 +175,22 @@ const db = {
       set: async (body) => {
         const t = table(name);
         t.rows.set(id, body);
+        body = { ...body, appv: window.__APPV };
+        if (VERSIONED.has(name)) {
+          const key = name + "/" + id,
+            prev = chainV.get(key) || Promise.resolve();
+          const run = prev.catch(() => {}).then(async () => {
+            const force = !!body.vForce;
+            const v0 = Math.max(verNum(body.v), ownV.get(key) || 0);
+            const data = { ...body, v0: force ? "force" : v0 };
+            delete data.vForce;
+            const { error } = await sb.from(name).upsert({ id, data, updated_at: now() });
+            if (error) throw err(error);
+            ownV.set(key, (force ? verNum(body.v) : v0) + 1);
+          });
+          chainV.set(key, run);
+          return run;
+        }
         if (name === "sites") {
           const pub = {},
             fin = {};
@@ -177,7 +204,7 @@ const db = {
           const { error } = await sb.from("sites").upsert({ id, data: pub, updated_at: now() });
           if (error) throw err(error);
           if (finWrite) {
-            const r = await sb.from("site_fin").upsert({ id, data: fin, updated_at: now() });
+            const r = await sb.from("site_fin").upsert({ id, data: { ...fin, appv: window.__APPV }, updated_at: now() });
             if (r.error) throw err(r.error);
           }
           return;
@@ -240,6 +267,28 @@ window.__audit = async (tbl, id) => {
   return data || [];
 };
 // GM's approval of a month's payroll goes through the server, which accepts it only from GM's account
+// is this copy of the app older than the database accepts? (true: reload; null: not known)
+window.__appStale = async () => {
+  try {
+    const { data, error } = await sb.from("app_meta").select("value").eq("id", "min_app_version").maybeSingle();
+    if (error || !data) return null;
+    return Number(data.value) > window.__APPV;
+  } catch (e) {
+    return null;
+  }
+};
+// an error on this phone, into the server's log (Hosham and GM read it); quiet if anything fails
+window.__logError = async (e) => {
+  try {
+    if (!A.session) return;
+    await sb.from("app_errors").insert({ msg: String(e.msg || "").slice(0, 500), stack: String(e.stack || "").slice(0, 2000), place: String(e.place || "").slice(0, 200), ua: navigator.userAgent.slice(0, 200), appv: window.__APPV });
+  } catch (x) {}
+};
+window.__errors = async () => {
+  const { data, error } = await sb.from("app_errors").select("at,name,appv,msg,stack,place").order("at", { ascending: false }).limit(30);
+  if (error) throw error;
+  return data || [];
+};
 // which setup files have been run on the database (null: none of the files that add this check yet)
 window.__schema = async () => {
   const { data, error } = await sb.rpc("schema_status");

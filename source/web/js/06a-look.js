@@ -211,7 +211,7 @@ function settingsView() {
      .join("")}</div></div>
    <p class="small muted" style="margin:0">«تلقائي» يتبع إعداد الهاتف: داكن في الليل إذا كان الهاتف داكناً.</p></div>
   ${hint ? `<div class="notice small"><span>${hint.replace(/^<br>/, "")}</span></div>` : ""}
-  ${pushPanel()}${backupPanel()}${usersPanel()}${companyPanel()}${schemaPanel()}
+  ${pushPanel()}${backupPanel()}${usersPanel()}${companyPanel()}${schemaPanel()}${errorsPanel()}
   <p class="small muted center">${esc(coName())}</p>`
   );
 }

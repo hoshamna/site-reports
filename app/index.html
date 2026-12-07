@@ -696,6 +696,8 @@ body.with-nav .toast{bottom:calc(88px + env(safe-area-inset-bottom,0px))!importa
 .payfee{margin:6px 0}
 .auditbox{flex-basis:100%;border:1px solid var(--line);border-radius:var(--r-s);padding:8px 10px;display:flex;flex-direction:column;gap:6px;margin-top:6px}
 .audline{border-top:1px dashed var(--line);padding-top:6px;display:flex;flex-direction:column;gap:2px}
+#stalebar{position:fixed;inset-inline:12px;top:12px;z-index:9999;display:flex;gap:10px;align-items:center;justify-content:space-between;background:#7a4b00;color:#fff;border-radius:12px;padding:10px 12px;box-shadow:0 6px 20px rgba(0,0,0,.25);font-size:.95rem}
+#stalebar button{flex:none}
 </style>
 </head>
 <body>
@@ -895,6 +897,17 @@ setInterval(() => {
   });
 }, 60000);
 const now = () => new Date().toISOString();
+/* The app's version, stamped on every save: the database refuses saves from a copy older than its minimum
+   (stability-setup.sql), so a phone that has not reloaded cannot write with old rules. Raise it with
+   source/supabase/min-app-version.txt when a change must not meet older copies. */
+window.__APPV = 2026120701;
+// custody entries and documents carry a version (v): a save says which version it started from (v0), and the
+// database refuses it if someone else saved in between. Saves of one row go one after another, so this phone's own
+// quick saves never trip over each other.
+const VERSIONED = new Set(["custody", "docs"]);
+const ownV = new Map(),
+  chainV = new Map();
+const verNum = (x) => (typeof x === "number" ? x : /^\d+$/.test(String(x || "")) ? +x : 0);
 const db = {
   collection: (name) => ({
     get: async () => {
@@ -918,6 +931,22 @@ const db = {
       set: async (body) => {
         const t = table(name);
         t.rows.set(id, body);
+        body = { ...body, appv: window.__APPV };
+        if (VERSIONED.has(name)) {
+          const key = name + "/" + id,
+            prev = chainV.get(key) || Promise.resolve();
+          const run = prev.catch(() => {}).then(async () => {
+            const force = !!body.vForce;
+            const v0 = Math.max(verNum(body.v), ownV.get(key) || 0);
+            const data = { ...body, v0: force ? "force" : v0 };
+            delete data.vForce;
+            const { error } = await sb.from(name).upsert({ id, data, updated_at: now() });
+            if (error) throw err(error);
+            ownV.set(key, (force ? verNum(body.v) : v0) + 1);
+          });
+          chainV.set(key, run);
+          return run;
+        }
         if (name === "sites") {
           const pub = {},
             fin = {};
@@ -931,7 +960,7 @@ const db = {
           const { error } = await sb.from("sites").upsert({ id, data: pub, updated_at: now() });
           if (error) throw err(error);
           if (finWrite) {
-            const r = await sb.from("site_fin").upsert({ id, data: fin, updated_at: now() });
+            const r = await sb.from("site_fin").upsert({ id, data: { ...fin, appv: window.__APPV }, updated_at: now() });
             if (r.error) throw err(r.error);
           }
           return;
@@ -994,6 +1023,28 @@ window.__audit = async (tbl, id) => {
   return data || [];
 };
 // GM's approval of a month's payroll goes through the server, which accepts it only from GM's account
+// is this copy of the app older than the database accepts? (true: reload; null: not known)
+window.__appStale = async () => {
+  try {
+    const { data, error } = await sb.from("app_meta").select("value").eq("id", "min_app_version").maybeSingle();
+    if (error || !data) return null;
+    return Number(data.value) > window.__APPV;
+  } catch (e) {
+    return null;
+  }
+};
+// an error on this phone, into the server's log (Hosham and GM read it); quiet if anything fails
+window.__logError = async (e) => {
+  try {
+    if (!A.session) return;
+    await sb.from("app_errors").insert({ msg: String(e.msg || "").slice(0, 500), stack: String(e.stack || "").slice(0, 2000), place: String(e.place || "").slice(0, 200), ua: navigator.userAgent.slice(0, 200), appv: window.__APPV });
+  } catch (x) {}
+};
+window.__errors = async () => {
+  const { data, error } = await sb.from("app_errors").select("at,name,appv,msg,stack,place").order("at", { ascending: false }).limit(30);
+  if (error) throw error;
+  return data || [];
+};
 // which setup files have been run on the database (null: none of the files that add this check yet)
 window.__schema = async () => {
   const { data, error } = await sb.rpc("schema_status");
@@ -5210,7 +5261,7 @@ function settingsView() {
      .join("")}</div></div>
    <p class="small muted" style="margin:0">«تلقائي» يتبع إعداد الهاتف: داكن في الليل إذا كان الهاتف داكناً.</p></div>
   ${hint ? `<div class="notice small"><span>${hint.replace(/^<br>/, "")}</span></div>` : ""}
-  ${pushPanel()}${backupPanel()}${usersPanel()}${companyPanel()}${schemaPanel()}
+  ${pushPanel()}${backupPanel()}${usersPanel()}${companyPanel()}${schemaPanel()}${errorsPanel()}
   <p class="small muted center">${esc(coName())}</p>`
   );
 }
@@ -6705,6 +6756,15 @@ function invAlert(x) {
 // who may change invoices: Hesham and GM (asked from the database once signed in; before the setup is run, full-access users)
 const cuEditor = () => S.cuEditor === true || (S.cuEditor == null && isAdmin());
 const cuMineOpen = (x) => !!cuMe && x.by === cuMe && !x.ok && !x.rev && Date.now() - (x.createdAt || 0) < 864e5;
+// the latest copy of one entry from the server (after a refused save); the list refreshes with it
+async function cuReloadOne(id) {
+  try {
+    if (!window.__sb) return;
+    const { data } = await window.__sb.from("custody").select("data").eq("id", id).maybeSingle();
+    if (data && data.data) S.cu[id] = { ...data.data, id };
+    render();
+  } catch (e) {}
+}
 function cuPut(x, now) {
   if (S.canWrite === false) {
     toast("صلاحيتك مشاهدة فقط، فلا يُحفظ التعديل");
@@ -6725,11 +6785,23 @@ function cuPut(x, now) {
       track(db.doc("custody/" + x.id).set(body))
         .then(() => {
           delete cuRetry[x.id];
+          if (S.cu[x.id]) delete S.cu[x.id].vForce; // only the restore itself replaces regardless of version
         })
         .catch((e) => {
           const m = String((e && e.message) || (e && e.code) || "");
           if (/locked:/.test(m)) {
             toast(tr("هذه الفاتورة محفوظة. تعديلها لهشام وGM فقط"));
+            return;
+          }
+          if (/stale app/.test(m)) {
+            appStale(true);
+            return;
+          }
+          if (/conflict/.test(m)) {
+            // someone else saved this entry after this phone loaded it: show theirs instead of writing over it
+            toast(tr("عدّل شخص آخر هذه الحركة قبلك، فعُرضت آخر نسخة منها. أعد تعديلك إن لزم."));
+            delete cuOrig[x.id];
+            cuReloadOne(x.id);
             return;
           }
           cuRetry[x.id] = 1;
@@ -9531,7 +9603,9 @@ function payMergeDb(docs) {
   S._payQ = null;
   const srv = {};
   docs.forEach((d) => {
-    srv[d.id] = JSON.stringify(d.data() || {});
+    const v = { ...(d.data() || {}) };
+    delete v.appv; // the app-version stamp the database keeps on every row is not payroll data
+    srv[d.id] = JSON.stringify(v);
   });
   Object.entries(S.payPend).forEach(([id, p]) => {
     const back = p.j === null ? !(id in srv) : srv[id] === p.j;
@@ -10894,6 +10968,7 @@ function onAuth(st) {
     // is the payroll in its own tables yet (payroll-setup.sql run)? until then it stays in the settings
     S.payDb = null;
     payProbeRun(S.user.id);
+    setTimeout(appStaleCheck, 1500); // is this copy still allowed to save?
   }
   if (!S.user) S.cuEditor = undefined;
   if (S.user) {
@@ -11465,11 +11540,12 @@ app.addEventListener("click", async (e) => {
     });
     Object.values(d.custody || {}).forEach((x) => {
       delete cuTomb[x.id];
+      x.vForce = true; // a restore replaces what is there, whatever its version
       S.cu[x.id] = x;
       cuPut(x, true);
     });
     Object.values(d.docs || {}).forEach((x) => {
-      if (x && x.id) docPut({ ...x }).catch(() => {});
+      if (x && x.id) docPut({ ...x, vForce: true }).catch(() => {});
     });
     // payroll rows (approvals are GM's to give again: the server takes them only from his account)
     if (d.payroll && S.payDb === true && db)
@@ -12924,6 +13000,7 @@ async function docPut(d) {
   S.docs[d.id] = docClean(d);
   if (!db) throw new Error(tr("قاعدة البيانات غير متصلة"));
   await db.doc("docs/" + d.id).set(docClean(d));
+  if (S.docs[d.id]) delete S.docs[d.id].vForce; // only the restore itself replaces regardless of version
 }
 function docMerge(docs) {
   const next = {},
@@ -12952,6 +13029,11 @@ function docLinkPay(d, on) {
 }
 const docErr = (e) => {
   const m = String((e && (e.message || e.code)) || e || "");
+  if (/stale app/.test(m)) {
+    appStale(true);
+    return tr("نسخة التطبيق قديمة: حدّثه ثم أعد المحاولة");
+  }
+  if (/conflict/.test(m)) return tr("عدّل شخص آخر هذا المستند قبلك. أغلقه وافتحه لترى آخر نسخة، ثم أعد تعديلك.");
   return /PGRST20[0-9]|42P01|42883|Could not find|does not exist|schema cache/i.test(m)
     ? tr("المستندات غير مفعّلة بعد في قاعدة البيانات: شغّل ملف docs-setup.sql في Supabase")
     : m;
@@ -13449,6 +13531,7 @@ const SCHEMA_FILES = [
   ["audit-setup", "سجل التعديلات"],
   ["payroll-setup", "المرتبات في جداول مستقلة"],
   ["limits-setup", "حدود القراءة والإشعارات"],
+  ["stability-setup", "الاستقرار: نسخة التطبيق وسجل الأخطاء"],
 ];
 S.schema = undefined; // undefined: not asked yet; null: the check itself is not on the server yet
 function schemaPanel() {
@@ -13494,12 +13577,77 @@ Object.entries({
   "لا توجد تعديلات مسجّلة بعد. السجل يبدأ من يوم تفعيله.": "No changes recorded yet. The history starts the day it is switched on.",
   "سجل التعديلات غير مفعّل بعد: شغّل ملف audit-setup.sql مرة واحدة في Supabase.": "The change history is not switched on yet: run audit-setup.sql once in Supabase.",
   "تعذر تحميل السجل": "Could not load the history",
+  "الاستقرار: نسخة التطبيق وسجل الأخطاء": "Stability: app version and error log",
+  "نسخة جديدة من التطبيق متاحة. حدّثه الآن، فالنسخة الحالية لا تستطيع الحفظ.": "A new version of the app is available. Update now: this copy cannot save.",
+  "تحديث الآن": "Update now",
+  "أخطاء التطبيق": "App errors",
+  "سجل الأخطاء غير مفعّل بعد على قاعدة البيانات.": "The error log is not switched on in the database yet.",
+  "لا توجد أخطاء مسجّلة.": "No errors recorded.",
+  "عدّل شخص آخر هذه الحركة قبلك، فعُرضت آخر نسخة منها. أعد تعديلك إن لزم.": "Someone else changed this entry first, so its latest version is shown. Make your change again if needed.",
+  "نسخة التطبيق قديمة: حدّثه ثم أعد المحاولة": "This copy of the app is out of date: update it, then try again",
+  "عدّل شخص آخر هذا المستند قبلك. أغلقه وافتحه لترى آخر نسخة، ثم أعد تعديلك.": "Someone else changed this document first. Close and reopen it to see the latest version, then make your change again.",
   "نسخة خارجية مشفّرة": "Encrypted offsite backup",
   "اكتب كلمة مرور النسخ الخارجية (BACKUP_PASSWORD) لفتحها.": "Type the offsite backup password (BACKUP_PASSWORD) to open it.",
   "فتح النسخة": "Open the backup",
   "كلمة مرور النسخة غير صحيحة، أو الملف تالف": "Wrong backup password, or the file is damaged",
 }).forEach(([k, v]) => {
   if (EN[k] === undefined) EN[k] = v;
+});
+
+/* ---------- الاستقرار (Dec 2026): نسخة التطبيق، وسجل الأخطاء ----------
+   • A copy older than the database's minimum may not save (stability-setup.sql): a bar asks to reload, checked at
+     sign-in, every 10 minutes, when the app comes back to the screen, and whenever a save is refused for it.
+   • Errors on any phone go to app_errors (at most 10 a session, each message once); Hosham and GM see them in
+     Settings → «🐞 أخطاء التطبيق». */
+function appStale(on) {
+  S.appStale = !!on;
+  let bar = document.getElementById("stalebar");
+  if (!on) { if (bar) bar.remove(); return; }
+  if (bar) return;
+  bar = document.createElement("div");
+  bar.id = "stalebar";
+  bar.setAttribute("role", "alert");
+  bar.innerHTML = `<span>🔄 ${tr("نسخة جديدة من التطبيق متاحة. حدّثه الآن، فالنسخة الحالية لا تستطيع الحفظ.")}</span><button class="primary" id="stalego">${tr("تحديث الآن")}</button>`;
+  document.body.appendChild(bar);
+  document.getElementById("stalego").addEventListener("click", () => location.reload());
+}
+function appStaleCheck() {
+  if (!window.__appStale || !S.user) return;
+  window.__appStale().then((v) => { if (v === true) appStale(true); }).catch(() => {});
+}
+setInterval(appStaleCheck, 10 * 60 * 1000);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") appStaleCheck(); });
+
+const errSeen = new Set();
+function reportError(msg, stack) {
+  msg = String(msg || "").slice(0, 500);
+  if (!msg || errSeen.has(msg) || errSeen.size >= 10) return;
+  if (/ResizeObserver|Script error\.?$|chrome-extension|moz-extension/i.test(msg + " " + (stack || ""))) return;
+  errSeen.add(msg);
+  if (window.__logError) window.__logError({ msg, stack: String(stack || ""), place: S.view + (S.cur ? ":" + S.cur : "") });
+}
+window.addEventListener("error", (e) => reportError(e.message, e.error && e.error.stack));
+window.addEventListener("unhandledrejection", (e) => { const r = e.reason; reportError((r && (r.message || r.code)) || String(r), r && r.stack); });
+
+S.errList = undefined;
+function errorsPanel() {
+  if (!(typeof cuEditor === "function" ? cuEditor() : isAdmin()) || S.mode !== "db" || !window.__errors) return "";
+  const L = Array.isArray(S.errList) ? S.errList : [];
+  return `<details class="panel" ${S.errOpen ? "open" : ""}><summary style="cursor:pointer;font-weight:600" data-act="erropen">🐞 ${tr("أخطاء التطبيق")}${L.length ? ` <span class="chip bad">${L.length}</span>` : ""}</summary>
+   ${S.errList === "loading" ? `<p class="small muted" style="margin:0">⏳</p>` : S.errList === null ? `<p class="small muted" style="margin:0">${tr("سجل الأخطاء غير مفعّل بعد على قاعدة البيانات.")}</p>`
+     : L.length ? L.map((e) => `<div class="audline"><div class="small"><b><bdi class="u">${esc(e.name || "—")}</bdi></b> · <span class="num">${esc(String(e.at).slice(0, 16).replace("T", " "))}</span> · <span class="muted">${esc(e.place || "")}</span></div><div class="small neg" dir="ltr">${esc(e.msg)}</div></div>`).join("")
+     : `<p class="small muted" style="margin:0">✓ ${tr("لا توجد أخطاء مسجّلة.")}</p>`}</details>`;
+}
+app.addEventListener("click", (e) => {
+  const b = e.target.closest('[data-act="erropen"]');
+  if (!b) return;
+  e.preventDefault();
+  S.errOpen = !S.errOpen;
+  if (S.errOpen && !Array.isArray(S.errList)) {
+    S.errList = "loading";
+    window.__errors().then((L) => { S.errList = L; render(); }).catch(() => { S.errList = null; render(); });
+  }
+  render();
 });
 window.addEventListener("pagehide", () => flushAll());
 document.addEventListener("visibilitychange", () => {

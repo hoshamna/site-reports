@@ -28,11 +28,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: bash tests/sql/run.sh
-  publish:
-    name: Publish app (GitHub Pages)
-    # only from main, and only after every test passed
+  backend:
+    name: Deploy database and functions (Supabase)
+    # only from main, after every test passed, and before the app that relies on them is published
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: [app, database]
+    runs-on: ubuntu-latest
+    concurrency: { group: supabase-deploy, cancel-in-progress: false }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with: { version: latest }
+      - run: python3 .github/deploy/deploy_supabase.py
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+  publish:
+    name: Publish app (GitHub Pages)
+    # only from main, and only after every test passed and the database and functions are deployed
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [app, database, backend]
     runs-on: ubuntu-latest
     permissions: { pages: write, id-token: write, contents: read }
     environment: { name: github-pages, url: "${{ steps.deploy.outputs.page_url }}" }

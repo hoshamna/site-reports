@@ -38,3 +38,24 @@ test("offsite backup: the encrypted file from GitHub opens with its password and
   assert.match(await app.text(), /استعادة نسخة/);
   assert.deepEqual(app.errors, []);
 });
+
+test("pictures backup: the encrypted archive opens with restore_media.py and gives back every file; a wrong password fails", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "media-"));
+  const B = path.resolve(__dirname, "../../.github/backup");
+  // an archive made the way offsite_media.py makes it (tar of the files, then the same encryption, «ASEELMD1» header)
+  execFileSync("python3", ["-c", `
+import io, sys, tarfile
+sys.path.insert(0, ${JSON.stringify(B)})
+import offsite_backup as b
+buf = io.BytesIO()
+with tarfile.open(fileobj=buf, mode="w") as tar:
+    for name, data in [("mkab12xyz", b"invoice-photo"), ("mkab13abc", b"receipt-pdf-page")]:
+        i = tarfile.TarInfo(name); i.size = len(data); tar.addfile(i, io.BytesIO(data))
+open(${JSON.stringify(path.join(dir, "m.aseelmd"))}, "wb").write(b"ASEELMD1" + b.encrypt(buf.getvalue(), "correct horse battery")[8:])
+`]);
+  const out = path.join(dir, "out");
+  execFileSync("python3", [path.join(B, "restore_media.py"), path.join(dir, "m.aseelmd"), "correct horse battery", out]);
+  assert.equal(fs.readFileSync(path.join(out, "mkab12xyz"), "utf8"), "invoice-photo");
+  assert.equal(fs.readFileSync(path.join(out, "mkab13abc"), "utf8"), "receipt-pdf-page");
+  assert.throws(() => execFileSync("python3", [path.join(B, "restore_media.py"), path.join(dir, "m.aseelmd"), "wrong", path.join(dir, "x")], { stdio: "pipe" }));
+});

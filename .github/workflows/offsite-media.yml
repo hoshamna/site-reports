@@ -1,0 +1,25 @@
+name: Offsite backup of pictures
+# every Friday at 06:00 Dubai (02:00 UTC), and on demand: every file of the «media» bucket (invoices, receipts, site
+# photos) in one encrypted archive, kept 90 days outside Supabase. Opened with .github/backup/restore_media.py.
+on:
+  schedule:
+    - cron: "0 2 * * 5"
+  workflow_dispatch:
+jobs:
+  media:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install --quiet cryptography
+      - run: python3 .github/backup/offsite_media.py media-out
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          BACKUP_PASSWORD: ${{ secrets.BACKUP_PASSWORD }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aseel-media-${{ github.run_number }}
+          path: media-out/*.aseelmd
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error

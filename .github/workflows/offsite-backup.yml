@@ -1,5 +1,6 @@
 name: Offsite backup
-# every night at 05:00 Dubai (01:00 UTC), and on demand: an encrypted copy of all the data, kept 90 days outside Supabase
+# every night at 05:00 Dubai (01:00 UTC), and on demand: an encrypted copy of all the data, kept 90 days outside Supabase.
+# Each copy is then restored into an empty database and the server's calculations run on it (restore test, Dec 2026).
 on:
   schedule:
     - cron: "0 1 * * *"
@@ -7,6 +8,12 @@ on:
 jobs:
   backup:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_PASSWORD: postgres }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - run: pip install --quiet cryptography
@@ -21,3 +28,10 @@ jobs:
           retention-days: 90
           compression-level: 0
           if-no-files-found: error
+      - name: Restore test (the copy opens and loads into an empty database)
+        run: bash .github/backup/restore_check.sh backup-out/*.aseelbk
+        env:
+          BACKUP_PASSWORD: ${{ secrets.BACKUP_PASSWORD }}
+          PGHOST: localhost
+          PGUSER: postgres
+          PGPASSWORD: postgres

@@ -79,8 +79,18 @@ const coName = () => (lang === "en" && S.settings.companyEn ? S.settings.company
 
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+/* A number from a stored or typed value. Thousands separators («1,200», «1 200», Arabic «١٬٢٠٠») and Arabic-Indic
+   digits are read as they are meant: parseFloat alone read «1,200» as 1 (Dec 2026 review). Text after the number
+   («100.5 AED») is ignored, and what is not a number at all counts 0, as before. The server reads amounts the same way
+   (js_num in ledger-setup.sql). */
 const n = (v) => {
-  const x = parseFloat(v);
+  if (typeof v === "number") return isFinite(v) ? v : 0;
+  const t = String(v ?? "")
+    .replace(/[\u0660-\u0669]/g, (d) => d.charCodeAt(0) - 0x660)
+    .replace(/[\u06f0-\u06f9]/g, (d) => d.charCodeAt(0) - 0x6f0)
+    .replace(/\u066b/g, ".")
+    .replace(/(\d)[,\u066c\s](?=\d)/g, "$1");
+  const x = parseFloat(t);
   return isFinite(x) ? x : 0;
 };
 const money = (v) => n(v).toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 2 });

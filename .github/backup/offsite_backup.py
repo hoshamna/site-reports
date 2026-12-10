@@ -56,7 +56,9 @@ def main():
     if isinstance(snap, str):
         snap = json.loads(snap)
     counts = {k: len(snap.get(k) or {}) for k in ("sites", "custody", "docs", "payroll")}
-    if not counts["custody"] and not counts["sites"]:
+    # refused only when the snapshot holds nothing at all (Dec 2026 review: empty sites and custody alone, with documents
+    # or payroll present, is still a backup worth keeping)
+    if not any(counts.values()) and not (snap.get("settings") or {}):
         print("::error::The snapshot is empty; nothing saved.")
         return 1
     raw = gzip.compress(json.dumps(snap, ensure_ascii=False).encode("utf-8"), 9)

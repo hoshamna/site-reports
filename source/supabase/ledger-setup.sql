@@ -5,12 +5,15 @@
 -- آمن للتكرار. يحتاج security-setup.sql قبله.
 -- =====================================================================
 
--- a number the way the app reads one (parseFloat): a JSON number, or the number a text starts with, else 0
+-- a number the way the app reads one (n() in 03-calc.js): a JSON number, or the number a text starts with, else 0.
+-- Thousands separators between digits («1,200», «1 200», «١٬٢٠٠») are dropped and Arabic-Indic digits read (Dec 2026).
 create or replace function public.js_num(j jsonb) returns numeric
 language sql immutable as $fn$
   select case jsonb_typeof(j)
     when 'number' then (j #>> '{}')::numeric
-    when 'string' then coalesce(substring(j #>> '{}' from '^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)')::numeric, 0)
+    when 'string' then coalesce(substring(
+        regexp_replace(translate(j #>> '{}', '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹٫', '01234567890123456789.'), '([0-9])[,٬[:space:]](?=[0-9])', '\1', 'g')
+        from '^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)')::numeric, 0)
     else 0 end
 $fn$;
 

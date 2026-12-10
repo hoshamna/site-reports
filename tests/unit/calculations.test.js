@@ -12,6 +12,11 @@ test("calculations", async (t) => {
     assert.equal(c.total, 100000); assert.equal(c.received, 35000); assert.equal(c.remaining, 65000); assert.equal(c.spent, 1200);
   });
 
+  await t.test("amounts: thousands separators and Arabic digits are read as meant, text after the number ignored", async () => {
+    const r = await app.eval(() => ["1,200", "1,200.50", "12,345,678", "1 200", "١٬٢٠٠", "٣٥٠٫٥", "100.5 AED", "abc", "", null, 42, "-7"].map(__T.n));
+    assert.deepEqual(r, [1200, 1200.5, 12345678, 1200, 1200, 350.5, 100.5, 0, 0, 0, 42, -7]);
+  });
+
   await t.test("progress counts frame, glass and silicone per window", async () => {
     const c = await app.eval(() => __T.calc({ items: [{ qty: 4, fix: 4, glass: 2, sil: 0 }] }));
     assert.equal(c.windows, 4); assert.equal(c.pct, 50);

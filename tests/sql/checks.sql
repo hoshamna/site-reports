@@ -287,11 +287,13 @@ insert into custody (id, data) values
   ('l11','{"kind":"spay","amount":80,"method":"cash"}'),
   ('l12','{"kind":"spay","amount":500,"method":"cheque"}'),             -- cheque: not from the custody
   ('l13','{"kind":"close","amount":12345}'),
-  ('l14','{"kind":"exp","amount":"abc"}');                              -- unreadable amount: 0
+  ('l14','{"kind":"exp","amount":"abc"}'),                              -- unreadable amount: 0
+  ('l15','{"kind":"dep","amount":"1,200.5"}'),                          -- thousands separator: 1200.5 (not 1)
+  ('l16','{"kind":"dep","amount":"١٬٠٠٠"}');                            -- Arabic digits and separator: 1000
 set role authenticated; set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
 insert into r values ('lg_h', custody_balances()::text);
 reset role;
-select pg_temp.expect((select (v::jsonb->>'main')::numeric from r where k = 'lg_h') = 1000 - 100.5 - 50 - 20 - 300 + 60 - 80, 'ledger: main custody balance as the app computes it');
+select pg_temp.expect((select (v::jsonb->>'main')::numeric from r where k = 'lg_h') = 1000 - 100.5 - 50 - 20 - 300 + 60 - 80 + 1200.5 + 1000, 'ledger: main custody balance as the app computes it');
 select pg_temp.expect((select (v::jsonb->'holders'->>'Ali')::numeric from r where k = 'lg_h') = 300 - 60 - 40, 'ledger: an employee''s custody balance');
 insert into profiles (id, auth_id, name, role) values ('u7', '77777777-7777-7777-7777-777777777777', 'Ali', 'buyer') on conflict do nothing;
 set role authenticated; set request.jwt.claim.sub = '77777777-7777-7777-7777-777777777777';

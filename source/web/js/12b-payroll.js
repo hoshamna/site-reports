@@ -1,22 +1,22 @@
-/* ---------- المرتبات (26 Nov 2026, laid out like the company's own payroll sheet) ----------
-   The bank receipt is read on upload: whatever it shows above the bank salaries (charges and their VAT) is recorded
-   as its own movement «رسوم تحويل رواتب البنك», with the same receipt, so the custody matches the bank account.
-   Paid as ONE entry «مرتبات <month>» whose amount is the sheet's «المرتبات» (bank + cash − carried, the bank receipt
-   attached, the breakdown inside), and apart the bank's charges, typed by hand (the receipt only suggests them) (6 Dec 2026).
-   Bank salaries are transferred by Hosham from the main custody, so bank and cash both come out of it (26 Nov 2026).
-   Its own section (bottom bar), for Hosham and GM only. GM approves the month's sheet before it can be paid;
-   any change after approval needs a new approval. Advances can be split over several months, starting the month after.
+/* ---------- المرتبات (26 Nov 2026, laid out like the company's own payroll sheet; rules as of Dec 2026) ----------
+   Its own section (bottom bar), for Hesham and GM only. Data in its own tables (payroll-setup.sql, see PS() below).
    Each employee: number, name, basic salary, allowances, and how he is paid (bank transfer or cash).
-   Each month: advances given that month − absence (days → (basic + allowances) ÷ 30 × days, or an amount typed by hand)
+   Each month: advances due that month − absence (days → (basic + allowances) ÷ 30 × days, or an amount typed by hand)
    ± other = net. The sheet has two groups, BANK and CASH, like the paper one.
+   Advances are recorded here only (not from the custody), and can be split over several months, starting the month after.
    «مرحّل»: part of one bank-paid salary (Hesham gets 6,000, 4,000 of it is for the cash salaries) is passed on to the
-   cash group. So: total salaries = bank + cash − carried, and the custody pays only cash − carried.
-   «صرف» records one custody entry per employee (bank ones as paid by the company, so they do not touch the custody)
-   and, when there is a carried amount, one deposit into the main custody «مرحّل من راتب …». */
+   cash group. So: total = bank + cash; «المرتبات» = total − carried.
+   Approval: GM approves the month's sheet (on the server, approve_payroll) before it can be paid; any change after
+   approval needs a new approval.
+   Paying («صرف»): ONE custody entry «مرتبات <month>» off the main custody, amount = «المرتبات» (bank + cash − carried),
+   the bank receipt attached and the breakdown inside. Bank salaries are transferred by Hesham from the main custody,
+   so bank and cash both come out of it. The bank's charges are their own entry «رسوم تحويل رواتب البنك», typed by
+   hand: reading the receipt only suggests the figure (6 Dec 2026). Older months paid as one entry per employee and a
+   carried-amount deposit are merged into this form (payMergeBatches). */
 S.payM = null;
 S.payOpen = false;
 S.staffOpen = false;
-// the month's typed values (absence, other, notes) are kept in settings so they survive closing the app
+// the month's typed values (absence, other, notes) are kept as the month's draft (payroll table, or settings before it)
 /* Where payroll lives (Dec 2026): its own tables (payroll-setup.sql) — one row per employee (staff:<id>), per month's
    draft (draft:<month>), the standing carried amount (carry), the approval request (ask:<month>); approvals in
    pay_approvals, written only by the server for GM. Until that file is run, the old place (the shared settings). */

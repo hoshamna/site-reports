@@ -51,9 +51,11 @@ test("push starts and refuses a salary reminder without the right key", () => {
   const r = run("push.ts", `
     const pre = await call("OPTIONS", {});
     const bad = await call("POST", {}, { action: "salary-reminder", key: "wrong" });
-    console.log(JSON.stringify({ pre, bad }));`);
+    const badRep = await call("POST", {}, { action: "sites-report", key: "wrong" });
+    console.log(JSON.stringify({ pre, bad, badRep }));`);
   assert.equal(r.pre.cors, "*");
   assert.equal(r.bad.status, 403);
+  assert.equal(r.badRep.status, 403, "the sites report is sent only by the database's scheduler, with its key");
 });
 
 test("push: a phone is subscribed under the caller's own account, and an employee can notify only the management", () => {

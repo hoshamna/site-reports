@@ -14,7 +14,7 @@ async function appFigures(app) {
     S.settings = { ...S.settings, ...fx.settings };
     S.cu = JSON.parse(JSON.stringify(fx.custody));
     S.docs = JSON.parse(JSON.stringify(fx.docs));
-    S.sites = Object.fromEntries(Object.entries(fx.site_fin).map(([id, f]) => [id, { id, name: "Site " + id, ...f }]));
+    S.sites = Object.fromEntries(Object.entries(fx.sites).map(([id, p]) => [id, { id, ...p, ...(fx.site_fin[id] || {}) }]));
     const P = { staff: [], payDraft: {}, payCarry: null, payAsk: {}, payAppr: {} };
     Object.entries(fx.payroll).forEach(([id, v]) => {
       v = JSON.parse(JSON.stringify(v));
@@ -32,7 +32,9 @@ async function appFigures(app) {
     fx.months.forEach((m) => { const T = __T.payTotals(m); pay[m] = { bank: T.bankT, cash: T.cashT, all: T.allT, carry: r2(T.carry), total: T.total }; });
     const d = __T.vatData(fx.quarter);
     const vat = { sNet: d.sNet, sVat: d.sVat, sGross: d.sGross, pNet: d.pNet, pVat: d.pVat, pGross: d.pGross };
-    return { suppliers: sup, payroll: pay, vat };
+    const R = __T.siteReport(fx.srep.from, fx.srep.to);
+    const srep = { recvP: R.recvP, spentP: R.spentP, sites: Object.fromEntries(R.sites.map(({ id, ...x }) => [id, x])) };
+    return { suppliers: sup, payroll: pay, vat, srep };
   }, FX);
 }
 

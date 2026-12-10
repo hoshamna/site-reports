@@ -672,3 +672,9 @@ body.with-nav .toast{bottom:calc(88px + env(safe-area-inset-bottom,0px))!importa
 .audline{border-top:1px dashed var(--line);padding-top:6px;display:flex;flex-direction:column;gap:2px}
 #stalebar{position:fixed;inset-inline:12px;top:12px;z-index:9999;display:flex;gap:10px;align-items:center;justify-content:space-between;background:#7a4b00;color:#fff;border-radius:12px;padding:10px 12px;box-shadow:0 6px 20px rgba(0,0,0,.25);font-size:.95rem}
 #stalebar button{flex:none}
+.srepsum{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0}
+.srepsum>div{background:var(--surface-2);border-radius:var(--r);padding:10px;display:flex;flex-direction:column}
+.srepsum b{font-size:1.3rem}
+.srepsite{border-top:1px solid var(--line);padding-top:10px;margin-top:10px}
+.srepsite td{padding:2px 0;font-size:.92rem}
+#dochost .srepsum>div{background:#f3f5f4}

@@ -216,6 +216,7 @@ Object.entries({
   "أرصدة العُهد والموردين والمرتبات والضريبة مطابقة لحساب الخادم": "Custody, supplier, payroll and VAT figures match the server's",
   "فرق بين التطبيق والخادم": "The app and the server differ",
   "المورد": "Supplier",
+  "الموقع": "Site",
   "الملف الناقص يُنشر تلقائياً مع التحديث القادم.": "The missing file is deployed automatically with the next update.",
   "الاستقرار: نسخة التطبيق وسجل الأخطاء": "Stability: app version and error log",
   "نسخة جديدة من التطبيق متاحة. حدّثه الآن، فالنسخة الحالية لا تستطيع الحفظ.": "A new version of the app is available. Update now: this copy cannot save.",
@@ -316,7 +317,8 @@ async function ledgerDiffs(cmp) {
   const months = [prevMonthOf(today()), curMonth()],
     quarters = vatQuarters(2),
     withPay = S.payDb === true && payCan();
-  const srv = await window.__ledger(months, quarters, withPay).catch(() => null);
+  const srep = srepDefault();
+  const srv = await window.__ledger(months, quarters, withPay, srep).catch(() => null);
   if (!srv) return;
   if (srv.sup) {
     const app = {};
@@ -335,6 +337,17 @@ async function ledgerDiffs(cmp) {
       a = { bank: T.bankT, cash: T.cashT, carry: T.carry, total: T.total };
     LEDGER_PAY.forEach((f) => cmp(`${tr("مرتبات")} ${m} ${f}`, a[f], s[f]));
   });
+  // the last half-month's sites report, site by site
+  if (srv.sites && Array.isArray(srv.sites.sites)) {
+    const app = Object.fromEntries(siteReport(srep.from, srep.to).sites.map((x) => [x.id, x])),
+      ss = Object.fromEntries(srv.sites.sites.map((x) => [x.id, x]));
+    new Set([...Object.keys(app), ...Object.keys(ss)]).forEach((id) => {
+      const a = app[id] || {},
+        s = ss[id] || {},
+        nm = (S.sites[id] || {}).name || id;
+      ["recvP", "spentP", "recvAll", "spentAll"].forEach((f) => cmp(`${tr("الموقع")} ${nm} ${f}`, a[f] || 0, s[f] || 0));
+    });
+  }
   quarters.forEach((q) => {
     const s = srv.vat[q.key];
     if (!s) return;

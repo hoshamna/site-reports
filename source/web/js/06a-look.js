@@ -238,7 +238,7 @@ app.addEventListener("click", (e) => {
       toast("أضف موقعاً أولاً");
       return;
     }
-    if (act.length === 1) {
+    if (act.length === 1 && !isAdmin()) {
       goSite(act[0].id);
       S.repSheet = true;
       render();

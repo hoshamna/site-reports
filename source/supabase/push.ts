@@ -123,6 +123,31 @@ Deno.serve(async (req) => {
       await Promise.all(subs.map(async (t) => { try { const res = await sendPush(t.data.sub, payload, v, SUBJECT); if (res.ok) sent++; else if (res.status === 404 || res.status === 410) await rest(`push_subs?id=eq.${t.id}`, { method: "DELETE" }); } catch (_) {} }));
       return json({ ok: true, sent, users: ids.length });
     }
+    // the sites report of the half-month just ended (1st and 16th of the month), for Hesham and GM; sent by the database
+    // scheduler with the key in app_secrets, like the salary reminder
+    if (action === "sites-report") {
+      const r = await rest("app_secrets?id=eq.cron&select=value"); const rows = r.ok ? await r.json() : [];
+      if (!key || !rows[0] || rows[0].value !== key) return json({ error: "forbidden" }, 403);
+      const dubai = new Date(Date.now() + 4 * 3600e3);
+      const y = dubai.getUTCFullYear(), m = dubai.getUTCMonth() + 1, d = dubai.getUTCDate();
+      const p2 = (v) => String(v).padStart(2, "0");
+      let from, to;
+      if (d >= 16) { from = `${y}-${p2(m)}-01`; to = `${y}-${p2(m)}-15`; }
+      else { const py = m === 1 ? y - 1 : y, pm = m === 1 ? 12 : m - 1, last = new Date(Date.UTC(py, pm, 0)).getUTCDate(); from = `${py}-${p2(pm)}-16`; to = `${py}-${p2(pm)}-${p2(last)}`; }
+      const rr = await rest("rpc/sites_report_calc", { method: "POST", body: JSON.stringify({ p_from: from, p_to: to }) });
+      if (!rr.ok) return json({ error: "report: " + (await rr.text()) }, 500);
+      const R = await rr.json();
+      const e = await rest("cu_editors?select=profile_id"); const ids = (e.ok ? await e.json() : []).map((x) => x.profile_id);
+      const v = await getVapid();
+      const s2 = await rest("push_subs?select=id,data"); const subs = (s2.ok ? await s2.json() : []).filter((x) => ids.includes(x.data?.userId));
+      const AR = ["يناير","فبراير","مارس","أبريل","مايو","يونيو","يوليو","أغسطس","سبتمبر","أكتوبر","نوفمبر","ديسمبر"];
+      const fm = (x) => Math.round(Number(x) || 0).toLocaleString("en-US");
+      const payload = { title: `📊 تقرير المواقع ${+from.slice(8)}–${+to.slice(8)} ${AR[+from.slice(5, 7) - 1]}`,
+        body: `استلمنا ${fm(R.recvP)} · صرفنا ${fm(R.spentP)} درهم. اضغط لعرض التفاصيل.`, tag: "srep", url: `./?open=srep&from=${from}&to=${to}` };
+      let sent = 0;
+      await Promise.all(subs.map(async (t) => { try { const res = await sendPush(t.data.sub, payload, v, SUBJECT); if (res.ok) sent++; else if (res.status === 404 || res.status === 410) await rest(`push_subs?id=eq.${t.id}`, { method: "DELETE" }); } catch (_) {} }));
+      return json({ ok: true, sent, from, to });
+    }
     if (!(await signedIn(req))) return json({ error: "sign in" }, 401);
     // who is calling (Dec 2026 review): a phone is subscribed under its own account, never one named in the request,
     // and an account without full access may only notify the full-access accounts (the new-invoice alert)

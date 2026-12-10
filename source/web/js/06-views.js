@@ -64,6 +64,7 @@ function render() {
   const pw = document.getElementById("planWrap");
   const sc = pw ? [pw.scrollLeft, pw.scrollTop] : null;
   const wy = window.scrollY;
+  srepMaybeOpen();
   if (isBuyer()) {
     S.view = "buyer";
     app.innerHTML = buyerView();
@@ -76,6 +77,8 @@ function render() {
     app.innerHTML = docsView();
   } else if (S.view === "pay" && isAdmin()) {
     app.innerHTML = payView();
+  } else if (S.view === "srep" && isAdmin()) {
+    app.innerHTML = srepView();
   } else if (S.view === "settings") {
     app.innerHTML = settingsView();
   } else {
@@ -271,7 +274,11 @@ function qgridHtml() {
 function pickSheetHtml() {
   const q = QACTS.find((x) => x[0] === S.pick) || QACTS[0];
   return `<div class="sheet" role="dialog" aria-label="اختر الموقع"><div class="row" style="justify-content:space-between"><h3>${q[1]} ${q[2]} — اختر الموقع</h3><button class="ghost" data-act="pickclose" aria-label="إغلاق">✕</button></div>
-   <div class="replist">${activeSites()
+   <div class="replist">${
+     S.pick === "repopen" && isAdmin()
+       ? `<button class="repbtn" data-act="srepopen"><span class="qic">📊</span><span><b>${tr("تقرير المواقع — كل المواقع")}</b><br><span class="small muted">${tr("المستلم والمصروف كل ١٥ يوماً")}</span></span></button>`
+       : ""
+   }${activeSites()
      .map((x) => {
        const c = calc(x);
        return `<button class="repbtn" data-act="pickgo" data-q="${S.pick}" data-id="${x.id}"><span class="qic">${x.id === S.lastSite ? "⭐" : "🏗️"}</span><span><b>${U(x.name)}</b><br><span class="small muted">${U(x.location || "")} · الإنجاز <span class="num">${c.pct}%</span></span></span></button>`;

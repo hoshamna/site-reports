@@ -14,7 +14,7 @@ const MOCK = fs.readFileSync(path.join(__dirname, "mock-supabase.js"), "utf8")
   .replace("__H2__", sha("aseel|u2|5678"));
 
 // internals the tests may call; the list is checked so a rename fails loudly
-const HOOK = `window.__T={get S(){return S},n,cuSuppliers,payTotals,get cuMe(){return cuMe},render,save,cuPut,users,calc,schedule,costs,laborAmt,supKey,supMatch,supCanon,cuCats,cuGuessCat,cuMissing,cuName,prevMonthOf,salaryDesc,salaryDue,aiWhy,needsXfer,holderShort,carSpend,cuCalc,holderBal,delta,isExp,money,vatData,vatQuarters,vatOut,makeCustPdf,vatBuyerFrom,makePayPdf,makeEmpPdf,makePayXlsx,payXlsxParts,paySheetHtml,cuReadDep,cuDupOf,payMergeBatches,PS,decryptBackup,unzipFirst,balCheck,balPending};\n`;
+const HOOK = `window.__T={get S(){return S},n,cuSuppliers,payTotals,siteReport,get cuMe(){return cuMe},render,save,cuPut,users,calc,schedule,costs,laborAmt,supKey,supMatch,supCanon,cuCats,cuGuessCat,cuMissing,cuName,prevMonthOf,salaryDesc,salaryDue,aiWhy,needsXfer,holderShort,carSpend,cuCalc,holderBal,delta,isExp,money,vatData,vatQuarters,vatOut,makeCustPdf,vatBuyerFrom,makePayPdf,makeEmpPdf,makePayXlsx,payXlsxParts,paySheetHtml,cuReadDep,cuDupOf,payMergeBatches,PS,decryptBackup,unzipFirst,balCheck,balPending};\n`;
 
 function serve() {
   return new Promise((resolve) => {
@@ -54,7 +54,7 @@ async function openApp(options = {}) {
   const page = await ctx.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.goto(url);
+  await page.goto(url + (options.query || ""));
   await page.waitForFunction(() => window.__T && document.querySelector("#app") && !/جارٍ التحميل/.test(document.querySelector("#app").textContent), null, { timeout: 15000 });
   const app = {
     page, errors, url,

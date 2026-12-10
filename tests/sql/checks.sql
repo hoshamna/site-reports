@@ -379,8 +379,9 @@ select pg_temp.expect((select data ? 'pwReset' from profiles where id = 'u2') = 
 -- (fixtures/ledger.json; tests/e2e/ledger-crosscheck.test.js checks the app gives the same «expect»)
 \set fx `cat ../fixtures/ledger.json`
 set request.jwt.claim.sub = '';
-create temp table fx as select :'fx'::jsonb as j;
-delete from custody; delete from payroll; delete from docs; delete from site_fin;
+create temp table fx as select :'fx'::jsonb as j; grant select on fx to authenticated;
+delete from custody; delete from payroll; delete from docs; delete from site_fin; delete from sites;
+insert into sites (id, data) select k, v from fx, jsonb_each(j -> 'sites') as e(k, v);
 update settings set data = data || (select j -> 'settings' from fx) where id = 'company';
 insert into custody (id, data) select k, v from fx, jsonb_each(j -> 'custody') as e(k, v);
 insert into payroll (id, data) select k, v from fx, jsonb_each(j -> 'payroll') as e(k, v);
@@ -388,7 +389,8 @@ insert into docs (id, data) select k, v from fx, jsonb_each(j -> 'docs') as e(k,
 insert into site_fin (id, data) select k, v from fx, jsonb_each(j -> 'site_fin') as e(k, v);
 set role authenticated; set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
 insert into r values ('x_sup', supplier_balances()::text), ('x_p10', payroll_month('2026-10')::text), ('x_p11', payroll_month('2026-11')::text),
-  ('x_vat', vat_quarter('2026-10-01', '2026-12-31')::text);
+  ('x_vat', vat_quarter('2026-10-01', '2026-12-31')::text),
+  ('x_srep', (select sites_report(j -> 'srep' ->> 'from', j -> 'srep' ->> 'to')::text from fx));
 set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
 do $$ begin perform supplier_balances(); insert into r values ('x_sup_b', 'allowed'); exception when others then insert into r values ('x_sup_b', 'denied'); end $$;
 do $$ begin perform payroll_month('2026-11'); insert into r values ('x_pay_b', 'allowed'); exception when others then insert into r values ('x_pay_b', 'denied'); end $$;
@@ -400,6 +402,9 @@ select pg_temp.expect((select v::jsonb from r where k = 'x_sup') = (select (sele
 select pg_temp.expect((select v::jsonb from r where k = 'x_p10') = (select j -> 'expect' -> 'payroll' -> '2026-10' from fx), 'ledger: a paid month''s payroll totals as the app''s');
 select pg_temp.expect((select v::jsonb from r where k = 'x_p11') = (select j -> 'expect' -> 'payroll' -> '2026-11' from fx), 'ledger: an unpaid month''s payroll totals (advances due, absence, carried) as the app''s');
 select pg_temp.expect((select v::jsonb from r where k = 'x_vat') = (select j -> 'expect' -> 'vat' from fx), 'ledger: a quarter''s VAT, sales and purchases, as the app''s');
+select pg_temp.expect((select jsonb_build_object('recvP', v::jsonb -> 'recvP', 'spentP', v::jsonb -> 'spentP',
+    'sites', (select jsonb_object_agg(x ->> 'id', x - 'id') from jsonb_array_elements(v::jsonb -> 'sites') x)) from r where k = 'x_srep')
+  = (select j -> 'expect' -> 'srep' from fx), 'sites report: received and spent per site in the period and up to its end, as the app''s');
 select pg_temp.expect((select v from r where k = 'x_sup_b') = 'denied' and (select v from r where k = 'x_pay_b') = 'denied', 'ledger: a buyer gets none of these');
 select pg_temp.expect((select (data ->> 'srvTotal')::numeric from pay_approvals where id = '2026-11') = 4296.67, 'payroll: the approval keeps the server''s own total beside the app''s');
 

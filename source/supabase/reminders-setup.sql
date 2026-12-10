@@ -23,6 +23,15 @@ select cron.schedule('aseel-salary-reminder', '0 6 25 * *', $job$
   )
 $job$);
 
+-- تقرير المواقع كل ١٥ يوماً لهشام وGM: يوم 1 ويوم 16 الساعة 10 صباحاً بتوقيت الإمارات (06:00 UTC)
+select cron.schedule('aseel-sites-report', '0 6 1,16 * *', $job$
+  select net.http_post(
+    url     := 'https://stbwyyhttjzfhdwsnrws.supabase.co/functions/v1/push',
+    headers := '{"content-type":"application/json"}'::jsonb,
+    body    := jsonb_build_object('action', 'sites-report', 'key', (select value from public.app_secrets where id = 'cron'))
+  )
+$job$);
+
 -- للتجربة الآن (اختياري): احذف -- من السطر التالي وشغّله وحده، فيصل الإشعار خلال ثوانٍ
 -- select net.http_post(url := 'https://stbwyyhttjzfhdwsnrws.supabase.co/functions/v1/push', headers := '{"content-type":"application/json"}'::jsonb, body := jsonb_build_object('action','salary-reminder','key',(select value from public.app_secrets where id='cron')));
 

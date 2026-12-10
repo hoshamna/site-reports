@@ -275,6 +275,60 @@ end $fn$;
 revoke all on function public.vat_quarter(text, text) from public, anon;
 grant execute on function public.vat_quarter(text, text) to authenticated;
 
+-- ===================== تقرير المواقع كل ١٥ يوماً (Dec 2026) =====================
+-- For each site: what the client paid and what was spent in the period, and since the start up to its end (entries
+-- without a date count only there); spent = purchases (with custody invoices put on the site) + labour + other costs,
+-- as costs() in 03-calc.js. Sites listed: every one not finished («منتهي»), and a finished one with movement in the period.
+-- Same rules as siteReport() in 15c-sites-report.js.
+create or replace function public.js_arr(j jsonb) returns jsonb
+language sql immutable as $fn$ select case when jsonb_typeof(j) = 'array' then j else '[]'::jsonb end $fn$;
+
+create or replace function public.sites_report_calc(p_from text, p_to text) returns jsonb
+language sql stable security definer set search_path = public as $fn$
+  with s as (
+    select si.id, coalesce(si.data ->> 'name', '') as name, coalesce(si.data ->> 'status', '') as status, coalesce(f.data, '{}'::jsonb) as fin
+      from public.sites si left join public.site_fin f on f.id = si.id),
+  mv as (
+    select s.id, 'in' as k, public.js_num(p -> 'amount') as a, coalesce(p ->> 'date', '') as d
+      from s, jsonb_array_elements(public.js_arr(s.fin -> 'payments')) p
+    union all
+    select s.id, 'out', public.js_num(p -> 'amount'), coalesce(p ->> 'date', '')
+      from s, jsonb_array_elements(public.js_arr(s.fin -> 'purchases')) p
+    union all
+    select s.id, 'out', case when l ->> 'mode' = 'amount' then public.js_num(l -> 'amount')
+                             else public.js_num(l -> 'workers') * public.js_num(l -> 'days') * public.js_num(l -> 'rate') end, coalesce(l ->> 'date', '')
+      from s, jsonb_array_elements(public.js_arr(s.fin -> 'labor')) l
+    union all
+    select s.id, 'out', public.js_num(o -> 'amount'), coalesce(o ->> 'date', '')
+      from s, jsonb_array_elements(public.js_arr(s.fin -> 'otherCosts')) o),
+  t as (
+    select s.id, s.name, s.status, public.js_num(s.fin -> 'total') as total,
+           coalesce(sum(mv.a) filter (where mv.k = 'in' and mv.d between p_from and p_to), 0) as recv_p,
+           coalesce(sum(mv.a) filter (where mv.k = 'out' and mv.d between p_from and p_to), 0) as spent_p,
+           coalesce(sum(mv.a) filter (where mv.k = 'in' and not (mv.d ~ '^\d{4}-\d{2}-\d{2}$' and mv.d > p_to)), 0) as recv_all,
+           coalesce(sum(mv.a) filter (where mv.k = 'out' and not (mv.d ~ '^\d{4}-\d{2}-\d{2}$' and mv.d > p_to)), 0) as spent_all
+      from s left join mv on mv.id = s.id
+     group by s.id, s.name, s.status, s.fin),
+  r as (select * from t where status <> 'منتهي' or recv_p <> 0 or spent_p <> 0)
+  select jsonb_build_object('from', p_from, 'to', p_to,
+    'recvP', round(coalesce((select sum(recv_p) from r), 0), 2), 'spentP', round(coalesce((select sum(spent_p) from r), 0), 2),
+    'sites', coalesce((select jsonb_agg(jsonb_build_object('id', id, 'name', name, 'total', round(total, 2),
+                'recvP', round(recv_p, 2), 'spentP', round(spent_p, 2), 'recvAll', round(recv_all, 2), 'spentAll', round(spent_all, 2),
+                'remaining', round(total - recv_all, 2), 'profit', round(total - spent_all, 2))
+              order by recv_p + spent_p desc, name, id) from r), '[]'::jsonb))
+$fn$;
+revoke all on function public.sites_report_calc(text, text) from public, anon, authenticated;
+grant execute on function public.sites_report_calc(text, text) to service_role;
+
+create or replace function public.sites_report(p_from text, p_to text) returns jsonb
+language plpgsql stable security definer set search_path = public as $fn$
+begin
+  if public.my_role() is distinct from 'admin' then raise exception 'not allowed' using errcode = '42501'; end if;
+  return public.sites_report_calc(p_from, p_to);
+end $fn$;
+revoke all on function public.sites_report(text, text) from public, anon;
+grant execute on function public.sites_report(text, text) to authenticated;
+
 -- ---------- what has been run on this database (this file runs last, so its list is the one that stays) ----------
 create or replace function public.schema_status() returns jsonb
 language sql stable security definer set search_path = public as $fn$

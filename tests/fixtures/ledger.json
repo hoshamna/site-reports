@@ -389,6 +389,59 @@
       "date": "bad"
      }
     }
+   ],
+   "total": 85000,
+   "purchases": [
+    {
+     "id": "u1",
+     "amount": 1200,
+     "date": "2026-11-03"
+    },
+    {
+     "id": "u2",
+     "amount": "1,000",
+     "date": "2026-11-20"
+    },
+    {
+     "id": "u3",
+     "amount": 300
+    }
+   ],
+   "labor": [
+    {
+     "id": "l1",
+     "mode": "calc",
+     "workers": 2,
+     "days": 3,
+     "rate": 150,
+     "date": "2026-11-05"
+    },
+    {
+     "id": "l2",
+     "mode": "amount",
+     "amount": 500,
+     "date": "2026-10-30"
+    }
+   ],
+   "otherCosts": [
+    {
+     "id": "o1",
+     "amount": 250,
+     "date": "2026-11-15"
+    }
+   ]
+  },
+  "s2": {
+   "total": 1000
+  },
+  "s3": {
+   "total": 5000,
+   "payments": [
+    {
+     "id": "q1",
+     "amount": 5000,
+     "date": "2026-11-02"
+    }
    ]
   }
  },
@@ -431,6 +484,63 @@
    "pNet": 1780.95,
    "pVat": 74.05,
    "pGross": 1855
+  },
+  "srep": {
+   "recvP": 23375,
+   "spentP": 2350,
+   "sites": {
+    "s1": {
+     "name": "فيلا الرحمانية",
+     "total": 85000,
+     "recvP": 18375,
+     "spentP": 2350,
+     "recvAll": 18375,
+     "spentAll": 3150,
+     "remaining": 66625,
+     "profit": 81850
+    },
+    "s3": {
+     "name": "منتهي وفيه دفعة",
+     "total": 5000,
+     "recvP": 5000,
+     "spentP": 0,
+     "recvAll": 5000,
+     "spentAll": 0,
+     "remaining": 0,
+     "profit": 5000
+    },
+    "s4": {
+     "name": "موقع جديد",
+     "total": 0,
+     "recvP": 0,
+     "spentP": 0,
+     "recvAll": 0,
+     "spentAll": 0,
+     "remaining": 0,
+     "profit": 0
+    }
+   }
   }
+ },
+ "sites": {
+  "s1": {
+   "name": "فيلا الرحمانية",
+   "status": "جاري"
+  },
+  "s2": {
+   "name": "مشروع منتهي",
+   "status": "منتهي"
+  },
+  "s3": {
+   "name": "منتهي وفيه دفعة",
+   "status": "منتهي"
+  },
+  "s4": {
+   "name": "موقع جديد"
+  }
+ },
+ "srep": {
+  "from": "2026-11-01",
+  "to": "2026-11-15"
  }
 }

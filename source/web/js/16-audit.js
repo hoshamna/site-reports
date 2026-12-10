@@ -151,20 +151,42 @@ function schemaPanel() {
   if (S.schema === undefined) {
     S.schema = "loading";
     window.__schema().then((v) => { S.schema = v; if (S.view === "settings") render(); }).catch(() => { S.schema = null; });
+    if (window.__roles) window.__roles().then((v) => { S.roles = v; if (S.view === "settings") render(); }).catch(() => {});
   }
+  const roleWarn = rolesWarning();
   const st = S.schema && S.schema !== "loading" ? S.schema : null;
   const rows = SCHEMA_FILES.map(([f, l]) => {
     const ok = st ? st[f] === true : null;
     return `<div class="setline"><span>${tr(l)} <span class="small muted" dir="ltr">${f}.sql</span></span><b class="${ok ? "pos" : ok === false ? "neg" : "muted"}">${ok ? "✓" : ok === false ? "⚠️ " + tr("لم يُشغَّل") : "—"}</b></div>`;
   }).join("");
-  const missing = st ? SCHEMA_FILES.filter(([f]) => st[f] !== true).length : 0;
+  const missing = (st ? SCHEMA_FILES.filter(([f]) => st[f] !== true).length : 0) + (roleWarn ? 1 : 0);
   return `<details class="panel"><summary style="cursor:pointer;font-weight:600">🗄️ ${tr("قاعدة البيانات")}${missing ? ` <span class="chip bad">${missing}</span>` : ""}</summary>
    ${S.schema === "loading" ? `<p class="small muted" style="margin:0">⏳</p>` : st ? rows : `<p class="small muted" style="margin:0">${tr("الفحص غير متاح بعد: شغّل أحد الملفات audit-setup.sql أو payroll-setup.sql أو limits-setup.sql، فيظهر هنا ما شُغِّل وما لم يُشغَّل.")}</p>`}
+   ${roleWarn ? `<p class="small neg" style="margin:0">⚠️ ${roleWarn}</p>` : ""}
    ${balLine()}
    ${missing ? `<p class="small muted" style="margin:0">${tr("الملف الناقص يُنشر تلقائياً مع التحديث القادم.")}</p>` : ""}</details>`;
 }
 
+/* The two special rights (editing invoices: Hesham and GM; approving the payroll: GM) are kept by account. If an
+   account were made again, the right would stay with the old one: warned here (Dec 2026 review). */
+S.roles = null;
+function rolesWarning() {
+  const r = S.roles;
+  if (!r) return "";
+  const out = [];
+  if (!(r.editors || []).length) out.push(tr("لا يوجد حساب مسجَّل لتعديل الفواتير ومراجعتها"));
+  else if (r.editorsGone) out.push(tr("صلاحية تعديل الفواتير مسجَّلة لحساب محذوف"));
+  if (!(r.gm || []).length) out.push(tr("لا يوجد حساب مسجَّل لاعتماد المرتبات (GM)"));
+  else if (r.gmGone) out.push(tr("صلاحية اعتماد المرتبات مسجَّلة لحساب محذوف"));
+  return out.length ? out.join(" · ") + " — " + tr("أخبر المبرمج ليصحّحها في قاعدة البيانات.") : "";
+}
+
 Object.entries({
+  "لا يوجد حساب مسجَّل لتعديل الفواتير ومراجعتها": "No account is set to edit and review invoices",
+  "صلاحية تعديل الفواتير مسجَّلة لحساب محذوف": "The invoice-editing right points to a deleted account",
+  "لا يوجد حساب مسجَّل لاعتماد المرتبات (GM)": "No account is set to approve the payroll (GM)",
+  "صلاحية اعتماد المرتبات مسجَّلة لحساب محذوف": "The payroll-approval right points to a deleted account",
+  "أخبر المبرمج ليصحّحها في قاعدة البيانات.": "Ask the developer to correct it in the database.",
   "قاعدة البيانات": "Database",
   "الحسابات والصلاحيات": "Accounts and permissions",
   "النسخ الاحتياطي اليومي": "Daily backups",

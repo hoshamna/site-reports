@@ -402,3 +402,25 @@ select pg_temp.expect((select v::jsonb from r where k = 'x_p11') = (select j -> 
 select pg_temp.expect((select v::jsonb from r where k = 'x_vat') = (select j -> 'expect' -> 'vat' from fx), 'ledger: a quarter''s VAT, sales and purchases, as the app''s');
 select pg_temp.expect((select v from r where k = 'x_sup_b') = 'denied' and (select v from r where k = 'x_pay_b') = 'denied', 'ledger: a buyer gets none of these');
 select pg_temp.expect((select (data ->> 'srvTotal')::numeric from pay_approvals where id = '2026-11') = 4296.67, 'payroll: the approval keeps the server''s own total beside the app''s');
+
+-- review of 11 Dec: the first sign-in of an old-list account is counted atomically; who holds the special rights
+insert into legacy_pins (id, name, role, h, fails) values ('lp1', 'قديم', 'buyer', 'x', 0) on conflict (id) do update set fails = 0;
+do $$ declare tries int := 0; j jsonb; begin
+  for i in 1..15 loop j := legacy_claim_begin('lp1'); if j ? 'n' then tries := tries + 1; end if; end loop;
+  insert into r values ('lc_tries', tries::text), ('lc_locked', (legacy_claim_begin('lp1') ? 'locked')::text);
+end $$;
+select pg_temp.expect((select v from r where k = 'lc_tries') = '10' and (select v from r where k = 'lc_locked') = 'true', 'first sign-in: attempts sent together still get only 10 tries');
+set role authenticated; set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+insert into r values ('rs_ok', roles_status()::text);
+set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
+do $$ begin perform roles_status(); insert into r values ('rs_b', 'allowed'); exception when others then insert into r values ('rs_b', 'denied'); end $$;
+reset role;
+insert into gm_account values ('nobody') on conflict do nothing;
+set role authenticated; set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+insert into r values ('rs_gone', roles_status()::text);
+reset role;
+delete from gm_account where profile_id = 'nobody';
+select pg_temp.expect((select v::jsonb -> 'editors' from r where k = 'rs_ok') ? 'هشام' and (select v::jsonb -> 'gm' from r where k = 'rs_ok') ? 'GM'
+  and (select (v::jsonb ->> 'gmGone')::int from r where k = 'rs_ok') = 0, 'rights: who edits invoices and who approves the payroll, by account');
+select pg_temp.expect((select (v::jsonb ->> 'gmGone')::int from r where k = 'rs_gone') = 1, 'rights: a right left with a deleted account is seen');
+select pg_temp.expect((select v from r where k = 'rs_b') = 'denied', 'rights: a buyer cannot see who holds them');

@@ -42,8 +42,9 @@ def sha(path):
 
 def main():
     if not TOKEN:
-        print("::notice::SUPABASE_ACCESS_TOKEN is not set: database and functions were not deployed (paste them by hand).")
-        return 0
+        # a failure, not a notice: a green tick here would say the database was updated when it was not (Dec 2026 review)
+        print("::error::SUPABASE_ACCESS_TOKEN is not set: the database and functions were NOT deployed.")
+        return 1
     query("""create table if not exists public._deploy_applied (id text primary key, sha text not null, at timestamptz not null default now());
              alter table public._deploy_applied enable row level security;
              revoke all on public._deploy_applied from anon, authenticated;""")

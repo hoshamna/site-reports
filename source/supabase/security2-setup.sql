@@ -117,6 +117,21 @@ begin
   end if;
   return jsonb_build_object('left', p_max - f);
 end $fn$;
+-- the first sign-in of an account still in the old PIN list: the same counting before the PIN is checked
+create or replace function public.legacy_claim_begin(p_id text, p_max int default 10) returns jsonb
+language plpgsql security definer set search_path = public as $fn$
+declare f int;
+begin
+  perform 1 from public.legacy_pins where id = p_id for update;
+  if not found then return jsonb_build_object('error', 'no legacy'); end if;
+  f := coalesce((select fails from public.legacy_pins where id = p_id), 0);
+  if f >= p_max then return jsonb_build_object('locked', true); end if;
+  update public.legacy_pins set fails = f + 1 where id = p_id;
+  return jsonb_build_object('n', f + 1);
+end $fn$;
+revoke all on function public.legacy_claim_begin(text, int) from public, anon, authenticated;
+grant execute on function public.legacy_claim_begin(text, int) to service_role;
+
 revoke all on function public.login_begin(text, int, bigint), public.login_end(text, boolean, int, bigint) from public, anon, authenticated;
 grant execute on function public.login_begin(text, int, bigint), public.login_end(text, boolean, int, bigint) to service_role;
 
@@ -144,6 +159,22 @@ begin
   end;
   insert into public.app_secrets (id, value) values ('pw_retired', now()::text || ' · ' || n || ' accounts');
 end $do$;
+
+-- who holds the two special rights (Dec 2026 review): they are kept by account id, so if Hesham's or GM's account were
+-- ever made again, the right would silently stay with the old one. The app shows a warning when either list is empty
+-- or points to an account that no longer exists; the management only.
+create or replace function public.roles_status() returns jsonb
+language plpgsql stable security definer set search_path = public as $fn$
+begin
+  if public.my_role() is distinct from 'admin' then raise exception 'not allowed' using errcode = '42501'; end if;
+  return jsonb_build_object(
+    'editors', (select coalesce(jsonb_agg(p.name order by p.name), '[]'::jsonb) from public.cu_editors e join public.profiles p on p.id = e.profile_id),
+    'editorsGone', (select count(*) from public.cu_editors e where not exists (select 1 from public.profiles p where p.id = e.profile_id)),
+    'gm', (select coalesce(jsonb_agg(p.name), '[]'::jsonb) from public.gm_account g join public.profiles p on p.id = g.profile_id),
+    'gmGone', (select count(*) from public.gm_account g where not exists (select 1 from public.profiles p where p.id = g.profile_id)));
+end $fn$;
+revoke all on function public.roles_status() from public, anon;
+grant execute on function public.roles_status() to authenticated;
 
 -- what has been run on this database (الإعدادات ← قاعدة البيانات); the copy in the last file run is the one kept
 create or replace function public.schema_status() returns jsonb

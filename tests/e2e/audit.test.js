@@ -32,3 +32,16 @@ test("settings: the database panel shows which setup files have run", async (t) 
   assert.match(txt, /payroll-setup\.sql\s*⚠️ لم يُشغَّل/);
   assert.deepEqual(app.errors, []);
 });
+
+test("settings: a warning when no account holds the payroll-approval right, none when both rights are held", async (t) => {
+  const app = await openApp({ init: () => { window.__mockRoles = { editors: ["هشام"], editorsGone: 0, gm: [], gmGone: 0 }; } });
+  t.after(() => app.close()); const { page } = app;
+  await app.login("هشام", "1234");
+  await page.click('[data-act="navset"]'); await page.waitForTimeout(600);
+  await app.eval(() => __T.render()); await page.waitForTimeout(200);
+  await page.click("details.panel summary:has-text('قاعدة البيانات')"); await page.waitForTimeout(200);
+  assert.match(await app.text(), /لا يوجد حساب مسجَّل لاعتماد المرتبات/);
+  await app.eval(() => { __T.S.roles = { editors: ["هشام"], editorsGone: 0, gm: ["GM"], gmGone: 0 }; __T.render(); });
+  await page.waitForTimeout(200);
+  assert.doesNotMatch(await app.text(), /لا يوجد حساب مسجَّل/);
+});

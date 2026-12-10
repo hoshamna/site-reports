@@ -107,6 +107,7 @@
         return {data:{main:r2(bal.main),holders},error:null}; }
       if(n==="audit_of"){ return {data:(window.__auditRows||[]).filter(r=>r.tbl===args.p_tbl&&r.row_id===args.p_id),error:null}; }
       if(n==="is_cu_editor"){ if(window.__noGuardSql) return {data:null,error:{message:"Could not find the function public.is_cu_editor",code:"PGRST202"}}; const p=me(); return {data:!!p&&(window.__cuEditors||["هشام","GM"]).includes(p.name),error:null}; }
+      if(n==="roles_status"){ return window.__mockRoles?{data:window.__mockRoles,error:null}:{data:null,error:{message:"no rpc"}}; }
       if(window.__mockLedger&&["supplier_balances","payroll_month","vat_quarter"].includes(n)){ const L=window.__mockLedger; const v=n==="supplier_balances"?L.sup:n==="payroll_month"?(L.pay||{})[args.m]:(L.vat||{})[args.p_from]; return v===undefined?{data:null,error:{message:"no rpc"}}:{data:v,error:null}; }
       if(n!=="login_list") return {error:{message:"no rpc"}}; return {data:[...Object.values(DB.profiles).map(p=>({id:p.id,name:p.name,role:p.role,legacy:false})),...Object.values(DB.legacy_pins).map(p=>({id:p.id,name:p.name,role:p.role,legacy:true}))],error:null}; },
     channel:n=>{ const c={n,subs:[],on(ev,f,cb){ c.subs.push({table:f.table,cb}); return c; },subscribe(){ chans.push(c); return c; }}; return c; },

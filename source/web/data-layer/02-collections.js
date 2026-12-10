@@ -354,6 +354,11 @@ window.__ledger = async (months, quarters, withPay) => {
   return { sup, pay, vat };
 };
 // which setup files have been run on the database (null: none of the files that add this check yet)
+// who holds the invoice-editing and payroll-approval rights (security2-setup.sql); null before that file has run
+window.__roles = async () => {
+  const { data, error } = await sb.rpc("roles_status");
+  return error ? null : data || null;
+};
 window.__schema = async () => {
   const { data, error } = await sb.rpc("schema_status");
   if (error) return null;

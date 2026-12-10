@@ -146,11 +146,13 @@ Deno.serve(async (req) => {
       if (!pinOk(pin)) return fail("bad pin");
       const { data: L } = await admin.from("legacy_pins").select("*").eq("id", id).maybeSingle();
       if (!L) return fail("no legacy", 404);
-      if (L.fails >= 10) return fail("locked", 423);
-      if ((await legacyHash(id, pin)) !== L.h) {
-        await admin.from("legacy_pins").update({ fails: L.fails + 1 }).eq("id", id);
-        return fail("wrong pin", 401);
-      }
+      // the attempt is counted first, under a lock in the database (legacy_claim_begin, security2-setup.sql), so
+      // attempts sent together cannot pass the limit of 10
+      const { data: B, error: be } = await admin.rpc("legacy_claim_begin", { p_id: id, p_max: 10 });
+      if (be) throw be;
+      if (B?.locked) return fail("locked", 423);
+      if (B?.error) return fail("no legacy", 404);
+      if ((await legacyHash(id, pin)) !== L.h) return fail("wrong pin", 401);
       const authId = await upsertAuth(id, pin);
       const { error } = await admin.from("profiles").upsert({ id, auth_id: authId, name: L.name, role: ROLES.includes(L.role) ? L.role : "admin", data: L.data || {}, updated_at: new Date().toISOString() });
       if (error) return fail(error.message, 500);
@@ -158,8 +160,10 @@ Deno.serve(async (req) => {
       return json({ ok: true });
     }
 
-    // أول مستخدم على الإطلاق (قاعدة فارغة)
+    // أول مستخدم على الإطلاق (قاعدة فارغة). مغلق إلا إذا فُتح صراحةً على الخادم (ALLOW_BOOTSTRAP=1 في أسرار
+    // الدوال)، فلا يستطيع أحد إنشاء مدير لو فرغت القاعدة يوماً (Dec 2026 review)
     if (action === "bootstrap") {
+      if (Deno.env.get("ALLOW_BOOTSTRAP") !== "1") return fail("bootstrap closed", 403);
       const name = String(b.name || "").trim(), pin = b.pin;
       if (!name || !pinOk(pin)) return fail("bad input");
       const { count: c1 } = await admin.from("profiles").select("id", { count: "exact", head: true });

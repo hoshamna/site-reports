@@ -21,6 +21,7 @@ function authMsg(e) {
     return e && e.until
       ? `الحساب مقفل حتى ${new Date(e.until).toTimeString().slice(0, 5)} بسبب محاولات خاطئة كثيرة. أو اطلب من صاحب الصلاحيات الكاملة رمزاً جديداً`
       : "توقف الدخول بعد محاولات خاطئة كثيرة. اطلب من صاحب الصلاحيات الكاملة رمزاً جديداً";
+  if (st === 403 && /reset/i.test(m)) return "يحتاج حسابك رمزاً جديداً بعد تحديث الأمان. اطلب من الإدارة أن تعطيك رمزاً جديداً";
   if (/admin pin 6/i.test(m)) return "حسابات الصلاحيات الكاملة تحتاج رمزاً من 6 أرقام";
   if (st === 429 || /rate|too many/i.test(m)) return "محاولات كثيرة، انتظر دقيقة ثم حاول مرة أخرى";
   if (/name exists/i.test(m)) return "هذا الاسم موجود";
@@ -397,7 +398,7 @@ function usersPanel() {
      .map(
        (
          u,
-       ) => `<div class="entry"><div class="full row" style="justify-content:space-between"><b><bdi class="u">${esc(u.name)}</bdi>${S.user && u.id === S.user.id ? ` <span class="chip done">أنت</span>` : ""}${u.mustChange ? ` <span class="chip ex">لم يغيّر رمزه بعد</span>` : ""}</b>
+       ) => `<div class="entry"><div class="full row" style="justify-content:space-between"><b><bdi class="u">${esc(u.name)}</bdi>${S.user && u.id === S.user.id ? ` <span class="chip done">أنت</span>` : ""}${u.pwReset ? ` <span class="chip bad">🔒 يحتاج رمزاً جديداً</span>` : u.mustChange ? ` <span class="chip ex">لم يغيّر رمزه بعد</span>` : ""}</b>
      <select data-aurole="${esc(u.id)}" ${S.user && u.id === S.user.id ? "disabled" : ""}>${Object.entries(ROLES)
        .map(([k, [l]]) => `<option value="${k}" ${u.role === k ? "selected" : ""}>${l}</option>`)
        .join("")}</select></div>

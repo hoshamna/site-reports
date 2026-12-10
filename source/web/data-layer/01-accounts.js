@@ -28,13 +28,9 @@
  const tokenHdr=()=>A.session?{Authorization:"Bearer "+A.session.access_token}:{};
  async function fn(name,body){ let r; try{ r=await fetch(SB_URL+"/functions/v1/"+name,{method:"POST",headers:{"content-type":"application/json",apikey:SB_KEY,...tokenHdr()},body:JSON.stringify(body)}); }catch(e){ throw new Error("network"); }
    const j=await r.json().catch(()=>({})); if(!r.ok){ const e=new Error(j.error||("HTTP "+r.status)); e.status=r.status; e.left=j.left; e.until=j.until; throw e; } return j; }
- const emailOf=id=>`${id}@users.aseelalum.com`, pwOf=(id,pin)=>`Aseel!${pin}#${id}`;
- async function signInDirect(id,pin){ const {error}=await sb.auth.signInWithPassword({email:emailOf(id),password:pwOf(id,pin)}); if(error){ const e=new Error(error.message); e.status=error.status===400?401:error.status; throw e; } return {}; }
- // sign-in goes through the accounts function (lockout after 5 wrong PINs; the Auth password is not guessable).
- // While the function on the server is still the older one (no «login»), the direct way is used.
- async function signIn(id,pin){ let j;
-   try{ j=await fn("accounts",{action:"login",id,pin}); }
-   catch(e){ if(/unknown action/i.test(String(e.message))){ window.__accountsOld=true; return signInDirect(id,pin); } throw e; }
+ // sign-in goes through the accounts function only (lockout after 5 wrong PINs; the Auth password is not guessable).
+ // The direct way with the old, guessable password is gone (Dec 2026 review).
+ async function signIn(id,pin){ const j=await fn("accounts",{action:"login",id,pin});
    const {error}=await sb.auth.setSession({access_token:j.access_token,refresh_token:j.refresh_token}); if(error) throw new Error(error.message);
    return {weak:!!j.weak}; }
  const refresh=async()=>{ await loadProfiles(); emitAuth(); };

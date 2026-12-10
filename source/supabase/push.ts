@@ -62,6 +62,21 @@ async function signedIn(req) {
   try { const r = await fetch(`${Deno.env.get("SUPABASE_URL")}/auth/v1/user`, { headers: { apikey: key, Authorization: auth } }); return r.ok; } catch (_) { return false; }
 }
 
+// the caller's app account (id, name, role), from the sign-in token
+async function callerProfile(req, rest) {
+  const auth = req.headers.get("authorization") || "";
+  const key = req.headers.get("apikey") || Deno.env.get("SUPABASE_ANON_KEY") || "";
+  try {
+    const r = await fetch(`${Deno.env.get("SUPABASE_URL")}/auth/v1/user`, { headers: { apikey: key, Authorization: auth } });
+    if (!r.ok) return null;
+    const u = await r.json();
+    if (!u?.id) return null;
+    const p = await rest(`profiles?select=id,name,role&auth_id=eq.${encodeURIComponent(u.id)}`);
+    const rows = p.ok ? await p.json() : [];
+    return rows[0] || null;
+  } catch (_) { return null; }
+}
+
 // one use counted against the user's limit (limits-setup.sql); also refuses a sign-in that has no app account.
 // Before that file is run (no api_take on the server), it lets the request through as before.
 async function allowed(req, kind) {
@@ -109,11 +124,15 @@ Deno.serve(async (req) => {
       return json({ ok: true, sent, users: ids.length });
     }
     if (!(await signedIn(req))) return json({ error: "sign in" }, 401);
+    // who is calling (Dec 2026 review): a phone is subscribed under its own account, never one named in the request,
+    // and an account without full access may only notify the full-access accounts (the new-invoice alert)
+    const me = await callerProfile(req, rest);
+    if (!me) return json({ error: "sign in" }, 401);
     const idOf = async (ep) => b64u(await crypto.subtle.digest("SHA-256", enc.encode(ep))).slice(0, 40);
     if (action === "subscribe") {
       if (!sub?.endpoint || !sub?.keys?.p256dh || !sub?.keys?.auth) return json({ error: "bad subscription" }, 400);
       const id = await idOf(sub.endpoint);
-      const w = await rest("push_subs", { method: "POST", headers: { Prefer: "resolution=merge-duplicates" }, body: JSON.stringify({ id, data: { sub, userId: userId || "", name: name || "", at: new Date().toISOString() } }) });
+      const w = await rest("push_subs", { method: "POST", headers: { Prefer: "resolution=merge-duplicates" }, body: JSON.stringify({ id, data: { sub, userId: me.id, name: me.name || name || "", at: new Date().toISOString() } }) });
       if (!w.ok) return json({ error: await w.text() }, 500);
       return json({ ok: true, id });
     }
@@ -124,7 +143,14 @@ Deno.serve(async (req) => {
       const r = await rest("push_subs?select=id,data"); const rows = r.ok ? await r.json() : [];
       let targets = rows;
       if (action === "test") { const id = await idOf(endpoint || ""); targets = rows.filter((x) => x.id === id); }
-      else if (Array.isArray(userIds)) targets = rows.filter((x) => userIds.includes(x.data?.userId));
+      else if (Array.isArray(userIds)) {
+        let ids = userIds.map(String);
+        if (me.role !== "admin") {
+          const pr = await rest("profiles?select=id,role&role=eq.admin"); const admins = (pr.ok ? await pr.json() : []).map((x) => x.id);
+          ids = ids.filter((x) => admins.includes(x));
+        }
+        targets = rows.filter((x) => ids.includes(x.data?.userId));
+      } else if (me.role !== "admin") targets = [];
       const payload = { title: String(title || "أصيل").slice(0, 120), body: String(body || "").slice(0, 400), tag: tag || "aseel", url: url || "./" };
       let sent = 0, gone = 0, failed = 0;
       await Promise.all(targets.map(async (t) => {

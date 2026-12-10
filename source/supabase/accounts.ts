@@ -1,8 +1,9 @@
 // Supabase Edge Function: accounts
 // حسابات الدخول لتطبيق أصيل: إنشاء المستخدمين وتغيير الرموز والصلاحيات — على الخادم فقط
 // الأوامر: login | claim | bootstrap | create | setPin | update | delete
-// الدخول (Dec 2026): يمر عبر هذه الدالة. 5 محاولات خاطئة تقفل الحساب 15 دقيقة. وكلمة مرور الحساب في Auth
-// لم تعد تُبنى من الرمز بطريقة معروفة، بل بمفتاح سري على الخادم، فلا يمكن تخمينها بالدخول المباشر إلى Auth.
+// الدخول (Dec 2026): يمر عبر هذه الدالة. 5 محاولات خاطئة تقفل الحساب 15 دقيقة، وتُعدّ في قاعدة البيانات قبل فحص الرمز
+// (login_begin / login_end في security2-setup.sql) فلا تتجاوزها المحاولات المتزامنة. وكلمة مرور الحساب في Auth
+// تُبنى بمفتاح سري على الخادم، فلا يمكن تخمينها بالدخول المباشر إلى Auth. الصيغة القديمة المعروفة لم تعد مقبولة.
 // حسابات الإدارة تحتاج رمزاً من 6 أرقام.
 // عند النشر: أوقف «Verify JWT» لهذه الدالة (الدالة تتحقق من المستخدم بنفسها)
 import { createClient } from "jsr:@supabase/supabase-js@2";
@@ -21,10 +22,9 @@ const pinOk = (p: unknown) => typeof p === "string" && /^\d{4,6}$/.test(p);
 const pinOkFor = (role: string, p: unknown) => pinOk(p) && (role !== "admin" || String(p).length >= 6);
 const MAX_FAILS = 5, LOCK_MS = 15 * 60 * 1000;
 const emailOf = (id: string) => `${id}@users.aseelalum.com`;
-const pwOld = (id: string, pin: string) => `Aseel!${pin}#${id}`; // الطريقة القديمة (معروفة)، تُستبدل عند أول دخول
 // the Auth password: an HMAC of id and PIN with a random key kept in app_secrets (limits-setup.sql makes it; only the
 // server reads it). It does not depend on the service key, so rotating that key never locks anyone out.
-// Without that key (file not run yet) the old password form stays, so nothing breaks.
+// Without that key nothing is set or accepted (the old, guessable form is gone since the Dec 2026 review).
 let pepper: string | null | undefined;
 async function getPepper() {
   if (pepper !== undefined) return pepper;
@@ -34,7 +34,7 @@ async function getPepper() {
 }
 async function pwOf(id: string, pin: string) {
   const key = await getPepper();
-  if (!key) return pwOld(id, pin);
+  if (!key) throw new Error("pin key missing: run limits-setup.sql");
   const enc = new TextEncoder();
   const k = await crypto.subtle.importKey("raw", enc.encode("aseel-pin-v2|" + key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const sig = new Uint8Array(await crypto.subtle.sign("HMAC", k, enc.encode(id + "|" + pin)));
@@ -106,27 +106,37 @@ Deno.serve(async (req) => {
     if (action === "login") {
       const id = String(b.id || ""), pin = b.pin;
       if (!pinOk(pin)) return fail("bad pin");
-      const { data: P } = await admin.from("profiles").select("*").eq("id", id).maybeSingle();
+      const { data: P } = await admin.from("profiles").select("id,auth_id,role").eq("id", id).maybeSingle();
       if (!P || !P.auth_id) return fail("no user", 404);
-      const d = { ...(P.data || {}) } as Record<string, unknown>;
-      const until = Number(d.lockUntil || 0);
-      if (until > Date.now()) return json({ error: "locked", until }, 423);
-      const pw = await pwOf(id, pin);
-      let s = await grant(emailOf(id), pw);
-      // an account still on an earlier password form (the old guessable one, or the first version of 7 Dec): check each once,
-      // then move it to the current one
-      for (const older of [pwOld(id, pin), await pwV1(id, pin)]) {
-        if (s || older === pw) continue;
-        const o = await grant(emailOf(id), older);
-        if (o) { await admin.auth.admin.updateUserById(P.auth_id, { password: pw }); s = o; }
+      // the attempt is counted first, under a lock in the database
+      const { data: B, error: be } = await admin.rpc("login_begin", { p_id: id, p_max: MAX_FAILS, p_lock_ms: LOCK_MS });
+      if (be) throw be;
+      if (B?.error === "no user") return fail("no user", 404);
+      if (B?.error === "reset") return fail("reset", 403); // its old password was retired: the management gives it a new PIN
+      if (B?.locked) return json({ error: "locked", until: B.until }, 423);
+      const end = async (ok: boolean | null) => {
+        const { data: E, error: ee } = await admin.rpc("login_end", { p_id: id, p_ok: ok, p_max: MAX_FAILS, p_lock_ms: LOCK_MS });
+        if (ee) throw ee;
+        return E || {};
+      };
+      let s;
+      try {
+        const pw = await pwOf(id, pin);
+        s = await grant(emailOf(id), pw);
+        // an account still on the first form of 7 Dec (made with the service key, not guessable): moved to the current one
+        if (!s) {
+          const o = await grant(emailOf(id), await pwV1(id, pin));
+          if (o) { await admin.auth.admin.updateUserById(P.auth_id, { password: pw }); s = o; }
+        }
+      } catch (e) {
+        await end(null).catch(() => {}); // Auth busy or down: not a wrong PIN, the attempt is given back
+        throw e;
       }
       if (!s) {
-        const fails = Number(d.fails || 0) + 1;
-        if (fails >= MAX_FAILS) { d.fails = 0; d.lockUntil = Date.now() + LOCK_MS; } else { d.fails = fails; delete d.lockUntil; }
-        await admin.from("profiles").update({ data: d }).eq("id", id);
-        return d.lockUntil ? json({ error: "locked", until: d.lockUntil }, 423) : json({ error: "wrong pin", left: MAX_FAILS - fails }, 401);
+        const E = await end(false);
+        return E.locked ? json({ error: "locked", until: E.until }, 423) : json({ error: "wrong pin", left: E.left ?? 0 }, 401);
       }
-      if (d.fails || d.lockUntil) { delete d.fails; delete d.lockUntil; await admin.from("profiles").update({ data: d }).eq("id", id); }
+      await end(true);
       return json({ access_token: s.access_token, refresh_token: s.refresh_token, weak: P.role === "admin" && String(pin).length < 6 });
     }
 
@@ -172,7 +182,7 @@ Deno.serve(async (req) => {
       if (P && !pinOkFor(P.role, pin)) return fail("admin pin 6", 400);
       if (P) {
         await upsertAuth(id, pin, P.auth_id);
-        const nd = { ...(P.data || {}), mustChange: !self }; delete nd.fails; delete nd.lockUntil;
+        const nd = { ...(P.data || {}), mustChange: !self }; delete nd.fails; delete nd.lockUntil; delete nd.pwReset;
         await admin.from("profiles").update({ data: nd, updated_at: new Date().toISOString() }).eq("id", id);
         return json({ ok: true });
       }

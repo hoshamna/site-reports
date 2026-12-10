@@ -3,7 +3,8 @@
 -- يُنفَّذ مرة واحدة: SQL Editor ← New query ← الصق ← Run   (آمن للتكرار)
 -- الفواتير يعدّلها ويحذفها ويراجعها هشام وGM فقط (بحسابيهما، لا بالاسم).
 -- غيرهما (أصحاب صلاحيات كاملة آخرون، والمهندس، ومسؤول المشتريات):
---   • يرفع فاتورته ويكملها حتى يضغط «✓ حفظ»، أو حتى تمر ٢٤ ساعة على رفعها. بعدها تُقفل.
+--   • يرفع فاتورته ويكملها حتى يضغط «✓ حفظ»، أو حتى تمر ٢٤ ساعة على رفعها (بساعة الخادم لا الجوال). بعدها تُقفل.
+--   • المبلغ والضريبة أرقام، ولا تقبل قيمة سالبة.
 --   • لا يحذف أي فاتورة، ولا يضع علامة المراجعة.
 --   • «دُفعت من» تحددها قاعدة البيانات: عهدته إن كان ممن لهم عهدة، وإلا العهدة الرئيسية.
 --   • الفاتورة تُسجَّل باسمه هو.
@@ -41,6 +42,16 @@ begin
     raise exception 'locked: only Hesham or GM can delete an invoice' using errcode = '42501';
   end if;
 
+  -- the amount and VAT must be numbers, never negative (an empty amount is allowed while the invoice is still being read).
+  -- Checked here because the app's own check can be bypassed (Dec 2026 review)
+  if jsonb_typeof(new.data->'amount') is not null and jsonb_typeof(new.data->'amount') <> 'null'
+     and (jsonb_typeof(new.data->'amount') <> 'number' or (new.data->>'amount')::numeric < 0) then
+    raise exception 'bad amount: an invoice amount must be a number, not negative' using errcode = '22023';
+  end if;
+  if jsonb_typeof(new.data->'vat') = 'number' and (new.data->>'vat')::numeric < 0 then
+    raise exception 'bad amount: VAT cannot be negative' using errcode = '22023';
+  end if;
+
   if tg_op = 'UPDATE' then
     fresh := (old.data->>'createdAt') ~ '^[0-9]+$'
       and (old.data->>'createdAt')::bigint > (extract(epoch from now()) * 1000)::bigint - 86400000;
@@ -48,14 +59,18 @@ begin
        or old.data ? 'rev' or not coalesce(fresh, false) then
       raise exception 'locked: only Hesham or GM can change a saved invoice' using errcode = '42501';
     end if;
-    new.data := (new.data - 'rev' - 'holder' - 'hv' - 'hvm' - 'by')
-      || jsonb_strip_nulls(jsonb_build_object('holder', old.data->'holder', 'hv', old.data->'hv', 'hvm', old.data->'hvm', 'by', old.data->'by'));
+    new.data := (new.data - 'rev' - 'holder' - 'hv' - 'hvm' - 'by' - 'createdAt')
+      || jsonb_strip_nulls(jsonb_build_object('holder', old.data->'holder', 'hv', old.data->'hv', 'hvm', old.data->'hvm', 'by', old.data->'by',
+                                              'createdAt', old.data->'createdAt'));
     return new;
   end if;
 
   holds := coalesce((select (s.data->'cuHolders') ? me from public.settings s where s.id = 'company'), false);
-  new.data := (new.data - 'rev' - 'hvm')
-    || jsonb_build_object('by', me, 'holder', case when coalesce(holds, false) then me else 'main' end, 'hv', 2);
+  -- the time the invoice was made comes from the server's clock, not the phone's: the 24-hour edit window is counted
+  -- from it, so a phone set to a later date cannot keep an invoice open (Dec 2026 review)
+  new.data := (new.data - 'rev' - 'hvm' - 'createdAt')
+    || jsonb_build_object('by', me, 'holder', case when coalesce(holds, false) then me else 'main' end, 'hv', 2,
+                          'createdAt', (extract(epoch from clock_timestamp()) * 1000)::bigint);
   return new;
 end $fn$;
 

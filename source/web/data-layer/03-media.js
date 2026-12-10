@@ -59,7 +59,7 @@ window.__mediaBlob = async (id) => {
 const assets = {
   upload: async (blob) => {
     const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
-    const { error } = await sb.storage.from("media").upload(id, blob, { contentType: blob.type || "image/jpeg", upsert: true });
+    const { error } = await sb.storage.from("media").upload(id, blob, { contentType: blob.type || "image/jpeg", upsert: false });
     if (error) throw { code: "unavailable", message: error.message };
     try {
       signed.set(id, { url: URL.createObjectURL(blob), exp: Date.now() + 3600e3 });

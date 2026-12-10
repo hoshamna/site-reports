@@ -32,10 +32,19 @@ grant select, insert, update, delete on public.payroll to authenticated;
 grant select on public.pay_approvals to authenticated;
 revoke insert, update, delete, truncate on public.pay_approvals from authenticated;
 
--- the general manager's account: named GM (any case) or «المدير العام»
+-- the general manager's account, kept by its account id (Dec 2026 review: no longer by its name, so renaming another
+-- account to «GM» gives it nothing). Filled once from the account named GM or «المدير العام»; a new GM account later
+-- is added here by hand: insert into public.gm_account values ('<profile id>');
+create table if not exists public.gm_account (profile_id text primary key);
+alter table public.gm_account enable row level security;
+revoke all on public.gm_account from anon, authenticated;
+insert into public.gm_account (profile_id)
+  select id from public.profiles where lower(trim(name)) in ('gm', 'المدير العام')
+  and not exists (select 1 from public.gm_account)
+on conflict do nothing;
 create or replace function public.is_gm() returns boolean
 language sql stable security definer set search_path = public as $fn$
-  select coalesce(lower(trim(public.my_name())) in ('gm', 'المدير العام'), false)
+  select exists (select 1 from public.gm_account g join public.profiles p on p.id = g.profile_id where p.auth_id = auth.uid())
 $fn$;
 revoke all on function public.is_gm() from public, anon;
 grant execute on function public.is_gm() to authenticated;

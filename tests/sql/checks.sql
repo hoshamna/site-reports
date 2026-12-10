@@ -125,9 +125,25 @@ insert into custody (id, data) values ('g1', jsonb_build_object('kind','exp','by
 update custody set data = data || '{"holder":"main","rev":{"by":"me"},"amount":60}' where id = 'g1';
 insert into custody (id, data) values ('g4', jsonb_build_object('kind','exp','amount',9,'createdAt',pg_temp.now_ms()));
 do $$ begin delete from custody where id = 'g4'; insert into r values ('g_del_own', case when found then 'allowed' else 'none' end); exception when others then insert into r values ('g_del_own', 'denied'); end $$;
-insert into custody (id, data) values ('g5', jsonb_build_object('kind','exp','amount',9,'createdAt',pg_temp.now_ms() - 2*86400000));
-do $$ begin update custody set data = data || '{"amount":1}' where id = 'g5'; insert into r values ('g_old', 'allowed'); exception when others then insert into r values ('g_old', 'denied'); end $$;
+insert into custody (id, data) values ('g5', jsonb_build_object('kind','exp','amount',9,'createdAt',pg_temp.now_ms() + 30::bigint*86400000));
+insert into r select 'g_future', (data->>'createdAt')::bigint <= pg_temp.now_ms() + 1000 from custody where id = 'g5';
+do $$ begin update custody set data = data || jsonb_build_object('amount',1,'createdAt',pg_temp.now_ms() + 30::bigint*86400000) where id = 'g5'; end $$;
+insert into r select 'g_future2', (data->>'createdAt')::bigint <= pg_temp.now_ms() + 1000 from custody where id = 'g5';
 reset role;
+set request.jwt.claim.sub = '';
+update custody set data = data || jsonb_build_object('createdAt', pg_temp.now_ms() - 2*86400000) where id = 'g5';   -- two days pass
+set role authenticated; set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
+do $$ begin update custody set data = data || '{"amount":1}' where id = 'g5'; insert into r values ('g_old', 'allowed'); exception when others then insert into r values ('g_old', 'denied'); end $$;
+do $$ begin insert into custody (id, data) values ('g6', '{"kind":"exp","amount":-300}'); insert into r values ('g_neg', 'allowed'); exception when others then insert into r values ('g_neg', 'denied'); end $$;
+do $$ begin insert into custody (id, data) values ('g7', '{"kind":"exp","amount":"300"}'); insert into r values ('g_txt', 'allowed'); exception when others then insert into r values ('g_txt', 'denied'); end $$;
+do $$ begin insert into custody (id, data) values ('g8', '{"kind":"exp","amount":30,"vat":-2}'); insert into r values ('g_vat', 'allowed'); exception when others then insert into r values ('g_vat', 'denied'); end $$;
+insert into custody (id, data) values ('g9', '{"kind":"exp","amount":0}');
+do $$ begin update custody set data = data || '{"amount":-60}' where id = 'g9'; insert into r values ('g_negu', 'allowed'); exception when others then insert into r values ('g_negu', 'denied'); end $$;
+reset role;
+select pg_temp.expect((select v from r where k = 'g_future') = 'true' and (select v from r where k = 'g_future2') = 'true', 'an invoice''s time is the server''s, not a later date sent by the phone');
+select pg_temp.expect((select v from r where k = 'g_neg') = 'denied' and (select v from r where k = 'g_negu') = 'denied', 'an employee cannot record a negative invoice amount');
+select pg_temp.expect((select v from r where k = 'g_txt') = 'denied' and (select v from r where k = 'g_vat') = 'denied', 'an invoice amount must be a number, its VAT not negative');
+select pg_temp.expect(exists (select 1 from custody where id = 'g9'), 'an invoice with no amount yet (still being read) is accepted');
 select pg_temp.expect((select data->>'holder' from custody where id = 'g1') = 'أحمد', 'an employee who holds custody: his invoice goes to his own custody, whatever the app sent');
 select pg_temp.expect((select data->>'by' from custody where id = 'g1') = 'أحمد', 'an invoice is recorded in the name of who uploaded it');
 select pg_temp.expect(not (select data ? 'rev' from custody where id = 'g1') and not (select data ? 'hvm' from custody where id = 'g1'), 'an employee cannot mark his invoice reviewed');
@@ -189,6 +205,12 @@ select pg_temp.expect((select data->>'by' from pay_approvals where id = '2026-10
 select pg_temp.expect(not ((select data from settings where id = 'company') ?| array['staff','payDraft','payAppr']), 'payroll: removed from the settings');
 insert into profiles (id, auth_id, name, role) values ('u9', '99999999-9999-9999-9999-999999999999', 'GM', 'admin') on conflict do nothing;
 insert into cu_editors (profile_id) values ('u9') on conflict do nothing;
+insert into gm_account (profile_id) values ('u9') on conflict do nothing;   -- as payroll-setup.sql does once from the account named GM
+insert into profiles (id, auth_id, name, role) values ('u10', 'aaaaaaaa-0000-0000-0000-000000000010', 'gm', 'admin') on conflict do nothing;
+set role authenticated; set request.jwt.claim.sub = 'aaaaaaaa-0000-0000-0000-000000000010';
+do $$ begin perform approve_payroll('2026-09', '{"total":1}'); insert into r values ('p_fake', 'allowed'); exception when others then insert into r values ('p_fake', 'denied'); end $$;
+reset role;
+select pg_temp.expect((select v from r where k = 'p_fake') = 'denied', 'payroll: another account named «gm» cannot approve; GM is known by its account');
 set role authenticated; set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
 insert into payroll (id, data) values ('staff:e2', '{"id":"e2","name":"B"}');
 do $$ begin perform approve_payroll('2026-11', '{"total":13350}'); insert into r values ('p_h', 'allowed'); exception when others then insert into r values ('p_h', 'denied'); end $$;
@@ -218,7 +240,7 @@ reset role;
 select pg_temp.expect((select v from r where k = 'l_stranger') = 'false', 'limits: a sign-in without an app account gets nothing');
 
 -- which setup files have run
-select pg_temp.expect((select count(*) from jsonb_each(schema_status()) where value = 'true'::jsonb) = 10, 'status: all ten setup files are seen as run');
+select pg_temp.expect((select count(*) from jsonb_each(schema_status()) where value = 'true'::jsonb) = 11, 'status: all eleven setup files are seen as run');
 
 select pg_temp.expect((select length(value) from app_secrets where id = 'pin_pepper') = 64, 'sign-in key made once by limits-setup.sql');
 set role authenticated; set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
@@ -276,3 +298,75 @@ set role authenticated; set request.jwt.claim.sub = '77777777-7777-7777-7777-777
 insert into r values ('lg_ali', custody_balances()::text);
 reset role;
 select pg_temp.expect((select v::jsonb->'main' from r where k = 'lg_ali') = 'null'::jsonb and (select (v::jsonb->'holders'->>'Ali')::numeric from r where k = 'lg_ali') = 200, 'ledger: an employee sees only his own balance');
+
+-- security, second batch (Dec 2026 review)
+-- backups: only Hesham and GM (they hold the payroll)
+set role authenticated; set request.jwt.claim.sub = '44444444-4444-4444-4444-444444444444';
+insert into r select 'bk_s', count(*)::text from backups;
+set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+insert into r select 'bk_h', count(*)::text from backups;
+reset role;
+select pg_temp.expect((select v from r where k = 'bk_s') = '0' and (select v::int from r where k = 'bk_h') > 0, 'backups: readable by Hesham and GM only, not by another full-access account');
+
+-- files: those of custody, finance, documents and payroll are private
+set request.jwt.claim.sub = '';
+insert into storage.objects (bucket_id, name, owner_id) values
+  ('media', 'photo1', '11111111-1111-1111-1111-111111111111'),   -- a site photo
+  ('media', 'inv1',   '11111111-1111-1111-1111-111111111111'),   -- an invoice in Ahmed's custody, uploaded by Hesham
+  ('media', 'rcpt1',  '11111111-1111-1111-1111-111111111111'),   -- the bank receipt of the salaries
+  ('media', 'own1',   '33333333-3333-3333-3333-333333333333');   -- a purchase invoice the engineer uploaded
+insert into custody (id, data) values ('f1', '{"kind":"exp","by":"أحمد","amount":5,"fileId":"inv1"}');
+insert into payroll (id, data) values ('ask:2026-12', '{"fileId":"rcpt1"}');
+insert into site_fin (id, data) values ('s9', '{"purchases":[{"fileId":"own1"}]}') on conflict (id) do update set data = excluded.data;
+update sites set data = data || '{"photos":[{"fileId":"photo1"}]}' where id = 's1';
+set role authenticated; set request.jwt.claim.sub = '33333333-3333-3333-3333-333333333333';
+insert into r select 'f_eng', string_agg(name, ',' order by name) from storage.objects;
+set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
+insert into r select 'f_buy', string_agg(name, ',' order by name) from storage.objects;
+with u as (update storage.objects set owner_id = owner_id where name = 'inv1' returning 1) insert into r select 'f_swap', count(*)::text from u;
+set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+insert into r select 'f_h', count(*)::text from storage.objects;
+reset role;
+select pg_temp.expect((select v from r where k = 'f_eng') = 'own1,photo1', 'files: an engineer sees site photos and his own uploads, not invoices or salary receipts');
+select pg_temp.expect((select v from r where k = 'f_buy') = 'inv1,photo1', 'files: an employee sees the invoice of a custody entry that is his');
+select pg_temp.expect((select v from r where k = 'f_swap') = '0', 'files: an employee cannot replace a file');
+select pg_temp.expect((select v from r where k = 'f_h') = '4', 'files: Hesham sees them all');
+
+-- sign-in attempts: counted before the PIN is checked, under a lock
+set role authenticated; set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
+do $$ begin perform login_begin('u2'); insert into r values ('lg_app', 'allowed'); exception when others then insert into r values ('lg_app', 'denied'); end $$;
+reset role;
+select pg_temp.expect((select v from r where k = 'lg_app') = 'denied', 'sign-in counter: not callable from the app');
+do $$ declare j jsonb; tries int := 0; begin
+  update profiles set data = coalesce(data, '{}'::jsonb) - 'fails' - 'lockUntil' where id = 'u3';
+  for i in 1..8 loop j := login_begin('u3'); if j ? 'n' then tries := tries + 1; end if; end loop;   -- eight at once, none finished
+  insert into r values ('lg_tries', tries::text), ('lg_locked', (login_begin('u3') ? 'until')::text);
+end $$;
+select pg_temp.expect((select v from r where k = 'lg_tries') = '5' and (select v from r where k = 'lg_locked') = 'true', 'sign-in counter: attempts sent together still get only 5 tries, then the account is locked');
+do $$ declare j jsonb; begin
+  update profiles set data = coalesce(data, '{}'::jsonb) - 'fails' - 'lockUntil' where id = 'u3';
+  perform login_begin('u3'); perform login_end('u3', false);
+  perform login_begin('u3'); perform login_end('u3', null);           -- Auth was down: not counted
+  insert into r values ('lg_refund', (select data->>'fails' from profiles where id = 'u3'));
+  perform login_begin('u3'); perform login_end('u3', true);
+  insert into r values ('lg_ok', coalesce((select data->>'fails' from profiles where id = 'u3'), 'none') || ',' || (select data->>'pw3' from profiles where id = 'u3'));
+end $$;
+select pg_temp.expect((select v from r where k = 'lg_refund') = '1', 'sign-in counter: a check that could not be made is given back');
+select pg_temp.expect((select v from r where k = 'lg_ok') = 'none,true', 'sign-in counter: cleared by the right PIN');
+
+-- the old password form retired once: accounts not signed in since are locked until given a new PIN
+insert into auth.users (id, encrypted_password, last_sign_in_at, updated_at) values
+  ('22222222-2222-2222-2222-222222222222', 'old-hash', '2026-12-01', '2026-12-01'),   -- Ahmed: not since
+  ('33333333-3333-3333-3333-333333333333', 'new-hash', '2026-12-09', '2026-12-09'),   -- Mohammed: signed in since
+  ('11111111-1111-1111-1111-111111111111', 'old-hash', '2026-12-01', '2026-12-01')    -- Hesham: never touched
+on conflict (id) do update set encrypted_password = excluded.encrypted_password, last_sign_in_at = excluded.last_sign_in_at, updated_at = excluded.updated_at;
+delete from app_secrets where id = 'pw_retired';
+\ir ../../source/supabase/security2-setup.sql
+select pg_temp.expect((select data->>'pwReset' from profiles where id = 'u2') = 'true' and (select encrypted_password from auth.users where id = '22222222-2222-2222-2222-222222222222') like '$2%', 'old passwords: an account not signed in since is marked and its old password replaced');
+select pg_temp.expect((select data ? 'pwReset' from profiles where id = 'u3') = false and (select encrypted_password from auth.users where id = '33333333-3333-3333-3333-333333333333') = 'new-hash', 'old passwords: an account signed in since is left alone');
+select pg_temp.expect((select data ? 'pwReset' from profiles where id = 'u1') = false and (select encrypted_password from auth.users where id = '11111111-1111-1111-1111-111111111111') = 'old-hash', 'old passwords: Hesham''s and GM''s accounts are never locked out');
+select pg_temp.expect((login_begin('u2'))->>'error' = 'reset', 'old passwords: the marked account is refused until it has a new PIN');
+update profiles set data = data - 'pwReset' where id = 'u2';    -- the management gives a new PIN
+update auth.users set encrypted_password = 'x', last_sign_in_at = '2026-11-01' where id = '22222222-2222-2222-2222-222222222222';
+\ir ../../source/supabase/security2-setup.sql
+select pg_temp.expect((select data ? 'pwReset' from profiles where id = 'u2') = false, 'old passwords: retired once only, a later run touches nobody');

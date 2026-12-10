@@ -733,13 +733,9 @@ body.with-nav .toast{bottom:calc(88px + env(safe-area-inset-bottom,0px))!importa
  const tokenHdr=()=>A.session?{Authorization:"Bearer "+A.session.access_token}:{};
  async function fn(name,body){ let r; try{ r=await fetch(SB_URL+"/functions/v1/"+name,{method:"POST",headers:{"content-type":"application/json",apikey:SB_KEY,...tokenHdr()},body:JSON.stringify(body)}); }catch(e){ throw new Error("network"); }
    const j=await r.json().catch(()=>({})); if(!r.ok){ const e=new Error(j.error||("HTTP "+r.status)); e.status=r.status; e.left=j.left; e.until=j.until; throw e; } return j; }
- const emailOf=id=>`${id}@users.aseelalum.com`, pwOf=(id,pin)=>`Aseel!${pin}#${id}`;
- async function signInDirect(id,pin){ const {error}=await sb.auth.signInWithPassword({email:emailOf(id),password:pwOf(id,pin)}); if(error){ const e=new Error(error.message); e.status=error.status===400?401:error.status; throw e; } return {}; }
- // sign-in goes through the accounts function (lockout after 5 wrong PINs; the Auth password is not guessable).
- // While the function on the server is still the older one (no «login»), the direct way is used.
- async function signIn(id,pin){ let j;
-   try{ j=await fn("accounts",{action:"login",id,pin}); }
-   catch(e){ if(/unknown action/i.test(String(e.message))){ window.__accountsOld=true; return signInDirect(id,pin); } throw e; }
+ // sign-in goes through the accounts function only (lockout after 5 wrong PINs; the Auth password is not guessable).
+ // The direct way with the old, guessable password is gone (Dec 2026 review).
+ async function signIn(id,pin){ const j=await fn("accounts",{action:"login",id,pin});
    const {error}=await sb.auth.setSession({access_token:j.access_token,refresh_token:j.refresh_token}); if(error) throw new Error(error.message);
    return {weak:!!j.weak}; }
  const refresh=async()=>{ await loadProfiles(); emitAuth(); };
@@ -900,7 +896,7 @@ const now = () => new Date().toISOString();
 /* The app's version, stamped on every save: the database refuses saves from a copy older than its minimum
    (stability-setup.sql), so a phone that has not reloaded cannot write with old rules. Raise it with
    source/supabase/min-app-version.txt when a change must not meet older copies. */
-window.__APPV = 2026120701;
+window.__APPV = 2026121001;
 // custody entries and documents carry a version (v): a save says which version it started from (v0), and the
 // database refuses it if someone else saved in between. Saves of one row go one after another, so this phone's own
 // quick saves never trip over each other.
@@ -1144,7 +1140,7 @@ window.__mediaBlob = async (id) => {
 const assets = {
   upload: async (blob) => {
     const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
-    const { error } = await sb.storage.from("media").upload(id, blob, { contentType: blob.type || "image/jpeg", upsert: true });
+    const { error } = await sb.storage.from("media").upload(id, blob, { contentType: blob.type || "image/jpeg", upsert: false });
     if (error) throw { code: "unavailable", message: error.message };
     try {
       signed.set(id, { url: URL.createObjectURL(blob), exp: Date.now() + 3600e3 });
@@ -2488,6 +2484,9 @@ Object.entries({
   "اختر رمزاً مختلفاً عن الرمز الحالي": "Choose a PIN different from the current one",
   "✓ تم حفظ رمزك الجديد": "✓ Your new PIN is saved",
   "لم يغيّر رمزه بعد": "Hasn’t changed PIN yet",
+  "🔒 يحتاج رمزاً جديداً": "🔒 Needs a new PIN",
+  "يحتاج حسابك رمزاً جديداً بعد تحديث الأمان. اطلب من الإدارة أن تعطيك رمزاً جديداً": "After the security update your account needs a new PIN. Ask the management for one",
+  "الدفعة الثانية من الأمان": "Security, second batch",
 }).forEach(([k, v]) => {
   if (EN[k] === undefined) EN[k] = v;
 });
@@ -10928,6 +10927,7 @@ function authMsg(e) {
     return e && e.until
       ? `الحساب مقفل حتى ${new Date(e.until).toTimeString().slice(0, 5)} بسبب محاولات خاطئة كثيرة. أو اطلب من صاحب الصلاحيات الكاملة رمزاً جديداً`
       : "توقف الدخول بعد محاولات خاطئة كثيرة. اطلب من صاحب الصلاحيات الكاملة رمزاً جديداً";
+  if (st === 403 && /reset/i.test(m)) return "يحتاج حسابك رمزاً جديداً بعد تحديث الأمان. اطلب من الإدارة أن تعطيك رمزاً جديداً";
   if (/admin pin 6/i.test(m)) return "حسابات الصلاحيات الكاملة تحتاج رمزاً من 6 أرقام";
   if (st === 429 || /rate|too many/i.test(m)) return "محاولات كثيرة، انتظر دقيقة ثم حاول مرة أخرى";
   if (/name exists/i.test(m)) return "هذا الاسم موجود";
@@ -11304,7 +11304,7 @@ function usersPanel() {
      .map(
        (
          u,
-       ) => `<div class="entry"><div class="full row" style="justify-content:space-between"><b><bdi class="u">${esc(u.name)}</bdi>${S.user && u.id === S.user.id ? ` <span class="chip done">أنت</span>` : ""}${u.mustChange ? ` <span class="chip ex">لم يغيّر رمزه بعد</span>` : ""}</b>
+       ) => `<div class="entry"><div class="full row" style="justify-content:space-between"><b><bdi class="u">${esc(u.name)}</bdi>${S.user && u.id === S.user.id ? ` <span class="chip done">أنت</span>` : ""}${u.pwReset ? ` <span class="chip bad">🔒 يحتاج رمزاً جديداً</span>` : u.mustChange ? ` <span class="chip ex">لم يغيّر رمزه بعد</span>` : ""}</b>
      <select data-aurole="${esc(u.id)}" ${S.user && u.id === S.user.id ? "disabled" : ""}>${Object.entries(ROLES)
        .map(([k, [l]]) => `<option value="${k}" ${u.role === k ? "selected" : ""}>${l}</option>`)
        .join("")}</select></div>
@@ -13540,6 +13540,7 @@ const SCHEMA_FILES = [
   ["limits-setup", "حدود القراءة والإشعارات"],
   ["stability-setup", "الاستقرار: نسخة التطبيق وسجل الأخطاء"],
   ["ledger-setup", "أرصدة العُهد في الخادم"],
+  ["security2-setup", "الدفعة الثانية من الأمان"],
 ];
 S.schema = undefined; // undefined: not asked yet; null: the check itself is not on the server yet
 function schemaPanel() {
@@ -13556,7 +13557,6 @@ function schemaPanel() {
   const missing = st ? SCHEMA_FILES.filter(([f]) => st[f] !== true).length : 0;
   return `<details class="panel"><summary style="cursor:pointer;font-weight:600">🗄️ ${tr("قاعدة البيانات")}${missing ? ` <span class="chip bad">${missing}</span>` : ""}</summary>
    ${S.schema === "loading" ? `<p class="small muted" style="margin:0">⏳</p>` : st ? rows : `<p class="small muted" style="margin:0">${tr("الفحص غير متاح بعد: شغّل أحد الملفات audit-setup.sql أو payroll-setup.sql أو limits-setup.sql، فيظهر هنا ما شُغِّل وما لم يُشغَّل.")}</p>`}
-   ${window.__accountsOld ? `<p class="small neg" style="margin:0">⚠️ ${tr("دالة accounts على الخادم قديمة: انشر accounts.ts ليعمل إقفال الدخول بعد المحاولات الخاطئة.")}</p>` : ""}
    ${balLine()}
    ${missing ? `<p class="small muted" style="margin:0">${tr("الملف الناقص يُنشر تلقائياً مع التحديث القادم.")}</p>` : ""}</details>`;
 }

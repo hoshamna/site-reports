@@ -124,14 +124,16 @@
       if(b.action==="claim"){ const L=DB.legacy_pins[b.id]; if(!L) return R({error:"no legacy"},404); if(await sha("aseel|"+b.id+"|"+b.pin)!==L.h){ L.fails++; save(); return R({error:"wrong pin"},401); }
         DB.profiles[b.id]={id:b.id,auth_id:mk(b.id,b.pin),name:L.name,role:L.role,data:L.data}; delete DB.legacy_pins[b.id]; save(); return R({ok:true}); }
       // sign-in through the function, as accounts.ts: 5 wrong PINs lock the account for 15 minutes
-      if(b.action==="login"){ if(window.__oldAccountsFn) return R({error:"unknown action"},400);
+      if(b.action==="login"){
         const P=DB.profiles[b.id]; if(!P) return R({error:"no user"},404); const d=P.data||(P.data={});
+        if((window.__pwResetIds||[]).includes(b.id)){ d.pwReset=true; save(); }
+        if(d.pwReset) return R({error:"reset"},403);
         if((d.lockUntil||0)>Date.now()) return R({error:"locked",until:d.lockUntil},423);
         const U=DB.users[em(b.id)]; if(!U||U.password!==pw(b.id,b.pin)){ const f=(d.fails||0)+1; if(f>=5){ d.fails=0; d.lockUntil=Date.now()+15*60000; save(); return R({error:"locked",until:d.lockUntil},423); } d.fails=f; save(); return R({error:"wrong pin",left:5-f},401); }
         delete d.fails; delete d.lockUntil; save();
         return R({access_token:"tok-"+U.id,refresh_token:"r-"+U.id,weak:!!window.__weakPinCheck&&P.role==="admin"&&String(b.pin).length<6}); }
       if(!caller) return R({error:"not signed in"},401);
-      if(b.action==="setPin"){ const self=b.id===caller.id; if(!self&&caller.role!=="admin") return R({error:"forbidden"},403); const P=DB.profiles[b.id]; mk(b.id,b.pin); P.data={...P.data,mustChange:!self}; save(); notify("profiles","UPDATE",{id:b.id,data:{}}); return R({ok:true}); }
+      if(b.action==="setPin"){ const self=b.id===caller.id; if(!self&&caller.role!=="admin") return R({error:"forbidden"},403); const P=DB.profiles[b.id]; mk(b.id,b.pin); P.data={...P.data,mustChange:!self}; delete P.data.pwReset; save(); notify("profiles","UPDATE",{id:b.id,data:{}}); return R({ok:true}); }
       if(caller.role!=="admin") return R({error:"forbidden"},403);
       if(b.action==="create"){ if(Object.values(DB.profiles).some(p=>p.name===b.name)) return R({error:"name exists"},409); const id="n"+Date.now().toString(36); DB.profiles[id]={id,auth_id:mk(id,b.pin),name:b.name,role:b.role,data:{mustChange:true}}; save(); return R({ok:true,id}); }
       if(b.action==="update"){ const P=DB.profiles[b.id]; if(b.role!==undefined){ if(b.id===caller.id) return R({error:"own role"},400); P.role=b.role; } ["canBackup","notifyLow","notifySalary"].forEach(k=>{ if(b[k]!==undefined) P.data={...P.data,[k]:!!b[k]}; }); save(); return R({ok:true}); }

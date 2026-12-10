@@ -18,7 +18,7 @@ TOKEN = os.environ.get("SUPABASE_ACCESS_TOKEN", "").strip()
 ROOT = os.path.join(os.path.dirname(__file__), "..", "..")
 SB = os.path.join(ROOT, "source", "supabase")
 SQL_ORDER = ["security-setup", "backup-setup", "reminders-setup", "docs-setup", "custody-guard",
-             "audit-setup", "payroll-setup", "limits-setup", "stability-setup", "ledger-setup"]
+             "audit-setup", "payroll-setup", "limits-setup", "stability-setup", "ledger-setup", "security2-setup"]
 FUNCTIONS = ["accounts", "read-doc", "push"]
 DRY = "--dry-run" in sys.argv
 
@@ -61,7 +61,7 @@ def main():
         print(f"→ running {name}.sql")
         if not DRY:
             try:
-                query(open(path, encoding="utf-8").read())
+                query(open(path, encoding="utf-8").read())   # results are not printed: the run logs of a public repository are public
             except RuntimeError as e:
                 print(f"::error::{name}.sql failed: {e}")
                 return 1
@@ -82,7 +82,7 @@ def main():
         os.makedirs(os.path.join(work, "supabase", "functions", fn))
         shutil.copy(path, os.path.join(work, "supabase", "functions", fn, "index.ts"))
         # the CLI from npm (no GitHub API call, so no rate limit), fetched only when a function has to be deployed
-        r = subprocess.run(["npx", "--yes", "supabase@latest", "functions", "deploy", fn, "--project-ref", REF, "--no-verify-jwt", "--use-api", "--yes",
+        r = subprocess.run(["npx", "--yes", "supabase@2", "functions", "deploy", fn, "--project-ref", REF, "--no-verify-jwt", "--use-api", "--yes",
                             "--workdir", work], env={**os.environ, "SUPABASE_ACCESS_TOKEN": TOKEN},
                            capture_output=True, text=True)
         print(r.stdout[-2000:], r.stderr[-2000:])

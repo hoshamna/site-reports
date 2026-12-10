@@ -1,5 +1,5 @@
 // Sign-in through the accounts function: 5 wrong PINs lock the account 15 minutes; full-access accounts move to 6 digits;
-// while the server still has the older function, the app signs in the old way.
+// an account whose old password was retired (Dec 2026) must be given a new PIN.
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { openApp } = require("../support/app");
@@ -31,9 +31,15 @@ test("login: a full-access account with a 4-digit PIN is asked for 6 digits", as
   assert.deepEqual(app.errors, []);
 });
 
-test("login: with the older accounts function on the server, the app still signs in", async (t) => {
-  const app = await openApp({ init: () => { window.__oldAccountsFn = true; } }); t.after(() => app.close());
+test("login: an account whose old password was retired is told to ask for a new PIN, and shows in the users list", async (t) => {
+  const app = await openApp({ init: () => { window.__pwResetIds = ["u2"]; } }); t.after(() => app.close());
+  await app.login("أحمد", "5678");
+  assert.equal(await app.eval(() => !!(__T.S.user)), false, "not signed in");
+  assert.match(await app.toast(), /رمزاً جديداً بعد تحديث الأمان/);
+  // the management sees it in the users list
+  await app.page.reload(); await app.page.waitForSelector('button.userbtn:has-text("هشام")');
   await app.login("هشام", "1234");
-  assert.equal(await app.eval(() => __T.S.user && __T.S.user.name), "هشام");
+  await app.eval(() => { __T.S.view = "settings"; __T.S.usersOpen = true; __T.render(); });
+  assert.match(await app.text(), /أحمد.{0,40}يحتاج رمزاً جديداً/);
   assert.deepEqual(app.errors, []);
 });

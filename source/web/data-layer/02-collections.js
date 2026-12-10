@@ -144,7 +144,7 @@ const now = () => new Date().toISOString();
 /* The app's version, stamped on every save: the database refuses saves from a copy older than its minimum
    (stability-setup.sql), so a phone that has not reloaded cannot write with old rules. Raise it with
    source/supabase/min-app-version.txt when a change must not meet older copies. */
-window.__APPV = 2026120701;
+window.__APPV = 2026121001;
 // custody entries and documents carry a version (v): a save says which version it started from (v0), and the
 // database refuses it if someone else saved in between. Saves of one row go one after another, so this phone's own
 // quick saves never trip over each other.

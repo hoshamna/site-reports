@@ -13,7 +13,13 @@ function run(fnFile, script) {
 let handler; const sent = [];
 globalThis.Deno = { serve: (h) => { handler = h; }, env: { get: (k) => ({ SUPABASE_URL: "https://x.supabase.co", ANTHROPIC_API_KEY: "k", SUPABASE_ANON_KEY: "a" })[k] } };
 globalThis.fetch = async (url, init) => { sent.push({ url: String(url), body: init && init.body });
-  if (String(url).includes("/auth/v1/user")) return new Response("{}", { status: /Bearer (good|limited)/.test(init.headers.Authorization || "") ? 200 : 401 });
+  if (String(url).includes("/auth/v1/user")) { const m = /Bearer (good|limited|boss)/.exec(init.headers.Authorization || "");
+    return new Response(JSON.stringify(m ? { id: "auth-" + m[1] } : {}), { status: m ? 200 : 401 }); }
+  if (String(url).includes("/rest/v1/profiles")) { const P = [{ id: "e1", name: "Ali", role: "buyer", auth: "auth-good" }, { id: "h1", name: "Hosham", role: "admin", auth: "auth-boss" }];
+    const u = decodeURIComponent(String(url)); const a = /auth_id=eq\.([^&]+)/.exec(u);
+    return new Response(JSON.stringify(P.filter((p) => (!a || p.auth === a[1]) && (!/role=eq\.admin/.test(u) || p.role === "admin"))), { status: 200 }); }
+  if (String(url).includes("/rest/v1/push_subs") && !(init && init.method)) return new Response(JSON.stringify([
+    { id: "s1", data: { userId: "e1", sub: { endpoint: "https://push/1", keys: {} } } }, { id: "s2", data: { userId: "h1", sub: { endpoint: "https://push/2", keys: {} } } }]), { status: 200 });
   if (String(url).includes("/rpc/api_take")) return new Response(/limited/.test(init.headers.Authorization || "") ? "false" : "true", { status: 200 });
   if (String(url).includes("anthropic")) return new Response(JSON.stringify({ content: [{ type: "text", text: "{\\"ok\\":1}" }] }), { status: 200 });
   return new Response("[]", { status: 200 }); };
@@ -48,6 +54,22 @@ test("push starts and refuses a salary reminder without the right key", () => {
     console.log(JSON.stringify({ pre, bad }));`);
   assert.equal(r.pre.cors, "*");
   assert.equal(r.bad.status, 403);
+});
+
+test("push: a phone is subscribed under the caller's own account, and an employee can notify only the management", () => {
+  const r = run("push.ts", `
+    const subj = await call("POST", { authorization: "Bearer good", apikey: "pk" }, { action: "subscribe", sub: { endpoint: "https://push/9", keys: { p256dh: "x", auth: "y" } }, userId: "h1", name: "Hosham" });
+    const saved = sent.filter((x) => x.url.includes("push_subs") && x.body).map((x) => JSON.parse(x.body).data);
+    const emp = await call("POST", { authorization: "Bearer good", apikey: "pk" }, { action: "notify", userIds: ["e1", "h1"], title: "t", body: "b" });
+    const empAll = await call("POST", { authorization: "Bearer good", apikey: "pk" }, { action: "notify", title: "t", body: "b" });
+    const boss = await call("POST", { authorization: "Bearer boss", apikey: "pk" }, { action: "notify", userIds: ["e1", "h1"], title: "t", body: "b" });
+    console.log(JSON.stringify({ subj, saved, emp: JSON.parse(emp.body), empAll: JSON.parse(empAll.body), boss: JSON.parse(boss.body) }));`);
+  assert.equal(r.subj.status, 200);
+  assert.equal(r.saved[0].userId, "e1", "subscribed as the caller (Ali), not as the account named in the request");
+  assert.equal(r.saved[0].name, "Ali");
+  assert.equal(r.emp.targets, 1, "an employee's alert reaches the management only");
+  assert.equal(r.empAll.targets, 0, "an employee cannot notify everyone");
+  assert.equal(r.boss.targets, 2, "the management can notify anyone");
 });
 
 test("accounts function compiles", () => {

@@ -143,6 +143,7 @@ const SCHEMA_FILES = [
   ["limits-setup", "حدود القراءة والإشعارات"],
   ["stability-setup", "الاستقرار: نسخة التطبيق وسجل الأخطاء"],
   ["ledger-setup", "أرصدة العُهد في الخادم"],
+  ["security2-setup", "الدفعة الثانية من الأمان"],
 ];
 S.schema = undefined; // undefined: not asked yet; null: the check itself is not on the server yet
 function schemaPanel() {
@@ -159,7 +160,6 @@ function schemaPanel() {
   const missing = st ? SCHEMA_FILES.filter(([f]) => st[f] !== true).length : 0;
   return `<details class="panel"><summary style="cursor:pointer;font-weight:600">🗄️ ${tr("قاعدة البيانات")}${missing ? ` <span class="chip bad">${missing}</span>` : ""}</summary>
    ${S.schema === "loading" ? `<p class="small muted" style="margin:0">⏳</p>` : st ? rows : `<p class="small muted" style="margin:0">${tr("الفحص غير متاح بعد: شغّل أحد الملفات audit-setup.sql أو payroll-setup.sql أو limits-setup.sql، فيظهر هنا ما شُغِّل وما لم يُشغَّل.")}</p>`}
-   ${window.__accountsOld ? `<p class="small neg" style="margin:0">⚠️ ${tr("دالة accounts على الخادم قديمة: انشر accounts.ts ليعمل إقفال الدخول بعد المحاولات الخاطئة.")}</p>` : ""}
    ${balLine()}
    ${missing ? `<p class="small muted" style="margin:0">${tr("الملف الناقص يُنشر تلقائياً مع التحديث القادم.")}</p>` : ""}</details>`;
 }

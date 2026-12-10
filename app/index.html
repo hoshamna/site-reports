@@ -1091,6 +1091,20 @@ window.__balances = async () => {
   if (error) return null;
   return data || null;
 };
+// phase 1, items 2–4: the server's supplier balances, payroll totals per month and VAT per quarter (ledger-setup.sql);
+// a part the server does not have yet (or this account may not see) comes back null
+window.__ledger = async (months, quarters, withPay) => {
+  const one = async (fn, args) => {
+    const { data, error } = await sb.rpc(fn, args);
+    return error ? null : data;
+  };
+  const sup = await one("supplier_balances");
+  const pay = {},
+    vat = {};
+  if (withPay) for (const m of months) pay[m] = await one("payroll_month", { m });
+  for (const q of quarters) vat[q.key] = await one("vat_quarter", { p_from: q.from, p_to: q.to });
+  return { sup, pay, vat };
+};
 // which setup files have been run on the database (null: none of the files that add this check yet)
 window.__schema = async () => {
   const { data, error } = await sb.rpc("schema_status");
@@ -13610,7 +13624,7 @@ const SCHEMA_FILES = [
   ["payroll-setup", "المرتبات في جداول مستقلة"],
   ["limits-setup", "حدود القراءة والإشعارات"],
   ["stability-setup", "الاستقرار: نسخة التطبيق وسجل الأخطاء"],
-  ["ledger-setup", "أرصدة العُهد في الخادم"],
+  ["ledger-setup", "الحسابات في الخادم: العُهد والموردون والمرتبات والضريبة"],
   ["security2-setup", "الدفعة الثانية من الأمان"],
 ];
 S.schema = undefined; // undefined: not asked yet; null: the check itself is not on the server yet
@@ -13658,8 +13672,10 @@ Object.entries({
   "سجل التعديلات غير مفعّل بعد: شغّل ملف audit-setup.sql مرة واحدة في Supabase.": "The change history is not switched on yet: run audit-setup.sql once in Supabase.",
   "تعذر تحميل السجل": "Could not load the history",
   "أرصدة العُهد في الخادم": "Custody balances on the server",
-  "أرصدة العُهد مطابقة لحساب الخادم": "Custody balances match the server's",
-  "فرق بين التطبيق والخادم في أرصدة العُهد": "The app and the server differ on custody balances",
+  "الحسابات في الخادم: العُهد والموردون والمرتبات والضريبة": "Figures on the server: custody, suppliers, payroll, VAT",
+  "أرصدة العُهد والموردين والمرتبات والضريبة مطابقة لحساب الخادم": "Custody, supplier, payroll and VAT figures match the server's",
+  "فرق بين التطبيق والخادم": "The app and the server differ",
+  "المورد": "Supplier",
   "الملف الناقص يُنشر تلقائياً مع التحديث القادم.": "The missing file is deployed automatically with the next update.",
   "الاستقرار: نسخة التطبيق وسجل الأخطاء": "Stability: app version and error log",
   "نسخة جديدة من التطبيق متاحة. حدّثه الآن، فالنسخة الحالية لا تستطيع الحفظ.": "A new version of the app is available. Update now: this copy cannot save.",
@@ -13744,7 +13760,47 @@ let balPrev = "", balTimer = null;
 const balRound = (v) => Math.round(n(v) * 100) / 100;
 function balPending() {
   // cuT also holds the low-balance and idle reminders (keys starting with «_»): those are not saves
-  return Object.values(cuPend).some((v) => v > 0) || Object.entries(cuT).some(([k, v]) => v && !k.startsWith("_")) || Object.keys(cuRetry).length > 0;
+  return (
+    Object.values(cuPend).some((v) => v > 0) ||
+    Object.entries(cuT).some(([k, v]) => v && !k.startsWith("_")) ||
+    Object.keys(cuRetry).length > 0 ||
+    Object.keys(S.payPend || {}).length > 0
+  );
+}
+/* Phase 1, items 2–4 (Dec 2026): the same comparison for the supplier balances, the payroll totals of this month and
+   the last (Hesham and GM), and the VAT of this quarter and the last. Labels are in the diff's «h». */
+const LEDGER_PAY = ["bank", "cash", "carry", "total"],
+  LEDGER_VAT = ["sNet", "sVat", "pNet", "pVat"];
+async function ledgerDiffs(cmp) {
+  if (!window.__ledger) return;
+  const months = [prevMonthOf(today()), curMonth()],
+    quarters = vatQuarters(2),
+    withPay = S.payDb === true && payCan();
+  const srv = await window.__ledger(months, quarters, withPay).catch(() => null);
+  if (!srv) return;
+  if (srv.sup) {
+    const app = {};
+    cuSuppliers().forEach((s) => {
+      if (Math.abs(s.bal) > 0.001) app[s.key] = s.bal;
+    });
+    const names = Object.fromEntries(cuSuppliers().map((s) => [s.key, s.name]));
+    new Set([...Object.keys(app), ...Object.keys(srv.sup).filter((k) => Math.abs(n(srv.sup[k])) > 0.001)]).forEach((k) =>
+      cmp(tr("المورد") + " " + (names[k] || k), app[k] || 0, srv.sup[k] || 0),
+    );
+  }
+  months.forEach((m) => {
+    const s = srv.pay[m];
+    if (!s) return;
+    const T = payTotals(m),
+      a = { bank: T.bankT, cash: T.cashT, carry: T.carry, total: T.total };
+    LEDGER_PAY.forEach((f) => cmp(`${tr("مرتبات")} ${m} ${f}`, a[f], s[f]));
+  });
+  quarters.forEach((q) => {
+    const s = srv.vat[q.key];
+    if (!s) return;
+    const d = vatData(q);
+    LEDGER_VAT.forEach((f) => cmp(`${tr("الضريبة")} ${q.key} ${f}`, d[f], s[f]));
+  });
 }
 async function balCheck() {
   if (!isAdmin() || S.mode !== "db" || !S.cuLoaded || !window.__balances) return;
@@ -13757,12 +13813,14 @@ async function balCheck() {
   const cmp = (h, a, b) => { if (Math.abs(balRound(a) - balRound(b)) > 0.009) diffs.push({ h, app: balRound(a), srv: balRound(b) }); };
   cmp("main", holderBal("main"), srv.main);
   names.forEach((h) => cmp(h, holderBal(h), (srv.holders || {})[h] || 0));
+  await ledgerDiffs(cmp);
+  if (balPending()) { balSoon(); return; }
   const key = JSON.stringify(diffs);
   const steady = key === balPrev;
   balPrev = key;
   if (diffs.length && !steady) { balSoon(); return; } // seen once: look again before calling it a difference
   S.balChk = { at: Date.now(), ok: !diffs.length, diffs };
-  if (diffs.length) reportError("custody balance differs from the server: " + diffs.map((d) => `${d.h} app ${d.app} server ${d.srv}`).join("; "), "", "balance");
+  if (diffs.length) reportError("ledger differs from the server: " + diffs.map((d) => `${d.h} app ${d.app} server ${d.srv}`).join("; "), "", "balance");
   if (S.view === "settings") render();
 }
 function balSoon() { clearTimeout(balTimer); balTimer = setTimeout(balCheck, 8000); }
@@ -13772,8 +13830,8 @@ function balLine() {
   if (!c) return "";
   const t = new Date(c.at).toTimeString().slice(0, 5);
   return c.ok
-    ? `<p class="small pos" style="margin:0">⚖️ ${tr("أرصدة العُهد مطابقة لحساب الخادم")} · <span class="num">${t}</span></p>`
-    : `<p class="small neg" style="margin:0">⚖️ ${tr("فرق بين التطبيق والخادم في أرصدة العُهد")}: ${c.diffs.map((d) => `<bdi>${esc(d.h === "main" ? tr("العهدة الرئيسية") : d.h)}</bdi> ${money(d.app)} / ${money(d.srv)}`).join(" · ")}</p>`;
+    ? `<p class="small pos" style="margin:0">⚖️ ${tr("أرصدة العُهد والموردين والمرتبات والضريبة مطابقة لحساب الخادم")} · <span class="num">${t}</span></p>`
+    : `<p class="small neg" style="margin:0">⚖️ ${tr("فرق بين التطبيق والخادم")}: ${c.diffs.map((d) => `<bdi>${esc(d.h === "main" ? tr("العهدة الرئيسية") : d.h)}</bdi> ${money(d.app)} / ${money(d.srv)}`).join(" · ")}</p>`;
 }
 window.addEventListener("pagehide", () => flushAll());
 document.addEventListener("visibilitychange", () => {

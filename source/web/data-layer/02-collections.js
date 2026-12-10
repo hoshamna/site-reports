@@ -339,6 +339,20 @@ window.__balances = async () => {
   if (error) return null;
   return data || null;
 };
+// phase 1, items 2–4: the server's supplier balances, payroll totals per month and VAT per quarter (ledger-setup.sql);
+// a part the server does not have yet (or this account may not see) comes back null
+window.__ledger = async (months, quarters, withPay) => {
+  const one = async (fn, args) => {
+    const { data, error } = await sb.rpc(fn, args);
+    return error ? null : data;
+  };
+  const sup = await one("supplier_balances");
+  const pay = {},
+    vat = {};
+  if (withPay) for (const m of months) pay[m] = await one("payroll_month", { m });
+  for (const q of quarters) vat[q.key] = await one("vat_quarter", { p_from: q.from, p_to: q.to });
+  return { sup, pay, vat };
+};
 // which setup files have been run on the database (null: none of the files that add this check yet)
 window.__schema = async () => {
   const { data, error } = await sb.rpc("schema_status");

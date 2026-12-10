@@ -61,3 +61,19 @@ test("ledger: the app's custody balances are compared with the server's; a stead
   await page.click("details.panel summary:has-text('قاعدة البيانات')"); await page.waitForTimeout(200);
   assert.match(await app.text(), /فرق بين التطبيق والخادم/);
 });
+
+test("ledger: supplier balances are compared too; a supplier the server sees differently is reported", async (t) => {
+  const app = await openApp({ init: () => { setTimeout(() => { const D = window.__mockDB();
+    D.custody.sp1 = { id: "sp1", created_by: null, data: { id: "sp1", kind: "exp", pay: "credit", supplier: "MIH Trading LLC", amount: 1000, date: "2026-11-01", hv: 2 } }; }, 0); } });
+  t.after(() => app.close()); const { page } = app;
+  await app.login("هشام", "1234");
+  await page.waitForFunction(() => __T.S.cuLoaded && __T.S.cu.sp1, null, { timeout: 10000 });
+  await app.eval(() => { window.__mockLedger = { sup: { mih: 1000 } }; });
+  await app.eval(() => __T.balCheck()); await page.waitForTimeout(400);
+  assert.equal(await app.eval(() => __T.S.balChk && __T.S.balChk.ok), true, "same supplier balance as the server");
+  await app.eval(() => { window.__mockLedger = { sup: { mih: 700 } }; });
+  await app.eval(() => __T.balCheck()); await page.waitForTimeout(300);
+  await app.eval(() => __T.balCheck()); await page.waitForTimeout(400);
+  const c = await app.eval(() => __T.S.balChk);
+  assert.equal(c.ok, false); assert.match(c.diffs[0].h, /MIH/); assert.equal(c.diffs[0].app, 1000); assert.equal(c.diffs[0].srv, 700);
+});

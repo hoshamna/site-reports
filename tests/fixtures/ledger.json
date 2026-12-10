@@ -1,0 +1,436 @@
+{
+ "settings": {
+  "company": "أصيل للألمنيوم والزجاج",
+  "trn": "100000000000003",
+  "cuCredit": [
+   "MIH",
+   "Dreamland"
+  ]
+ },
+ "custody": {
+  "s1": {
+   "id": "s1",
+   "kind": "exp",
+   "pay": "credit",
+   "supplier": "MIH Trading LLC",
+   "amount": 1000,
+   "date": "2026-11-01"
+  },
+  "s2": {
+   "id": "s2",
+   "kind": "exp",
+   "pay": "credit",
+   "supplier": "mih",
+   "amount": "2,500",
+   "date": "2026-11-02"
+  },
+  "s3": {
+   "id": "s3",
+   "kind": "exp",
+   "pay": "credit",
+   "supplier": "Gulf Extrusions L.L.C",
+   "amount": 3000,
+   "date": "2026-11-03"
+  },
+  "s4": {
+   "id": "s4",
+   "kind": "spay",
+   "supplier": "Gulf Extrusions",
+   "amount": 1200,
+   "method": "cheque",
+   "date": "2026-11-04"
+  },
+  "s5": {
+   "id": "s5",
+   "kind": "spay",
+   "supplier": "Dreamland Est.",
+   "amount": 500,
+   "method": "cash",
+   "date": "2026-11-05"
+  },
+  "s6": {
+   "id": "s6",
+   "kind": "exp",
+   "pay": "credit",
+   "supplier": "شركة الأمل للتجارة",
+   "amount": 750,
+   "date": "2026-11-06"
+  },
+  "s7": {
+   "id": "s7",
+   "kind": "exp",
+   "pay": "cash",
+   "supplier": "Ace",
+   "amount": 40,
+   "date": "2026-11-07"
+  },
+  "s8": {
+   "id": "s8",
+   "pay": "credit",
+   "supplier": "  الأمل ",
+   "amount": 250,
+   "date": "2026-11-08"
+  },
+  "b10": {
+   "id": "b10",
+   "kind": "exp",
+   "cat": "salary",
+   "pay": "cash",
+   "salBatch": "all",
+   "salMonth": "2026-10",
+   "supplier": "مرتبات أكتوبر",
+   "amount": 5700,
+   "salCarryAmt": 4000,
+   "salCarryEmp": "e1",
+   "date": "2026-11-01",
+   "salRows": [
+    {
+     "salEmp": "e1",
+     "supplier": "Hosham",
+     "amount": 6000,
+     "salMode": "bank",
+     "salGross": 6000
+    },
+    {
+     "salEmp": "e2",
+     "supplier": "Ali Khan",
+     "amount": 1700,
+     "salMode": "cash"
+    },
+    {
+     "salEmp": "old3",
+     "supplier": "besmark ",
+     "amount": 1100,
+     "salMode": "cash"
+    },
+    {
+     "salEmp": "e4",
+     "supplier": "Old Guy",
+     "amount": 900,
+     "salMode": "cash"
+    }
+   ]
+  },
+  "a1": {
+   "id": "a1",
+   "kind": "exp",
+   "cat": "salary",
+   "salAdv": true,
+   "salEmp": "e2",
+   "supplier": "Ali Khan",
+   "amount": 1000,
+   "salInstN": 3,
+   "salMonth": "2026-11",
+   "date": "2026-10-20"
+  },
+  "a2": {
+   "id": "a2",
+   "kind": "exp",
+   "cat": "salary",
+   "salAdv": true,
+   "salEmp": "e2",
+   "supplier": "Ali Khan",
+   "amount": 200,
+   "salInstN": 1,
+   "salMonth": "2026-10",
+   "salSkip": [
+    "2026-10"
+   ],
+   "date": "2026-10-02"
+  },
+  "a3": {
+   "id": "a3",
+   "kind": "exp",
+   "cat": "salary",
+   "salAdv": true,
+   "salEmp": "e3",
+   "supplier": "Besmark",
+   "amount": 500,
+   "salInstN": 2,
+   "salMonth": "2026-10",
+   "date": "2026-10-03"
+  },
+  "v1": {
+   "id": "v1",
+   "kind": "exp",
+   "pay": "cash",
+   "supplier": "Ace Hardware",
+   "amount": 105,
+   "vat": 5,
+   "vatCo": "yes",
+   "date": "2026-11-05"
+  },
+  "v2": {
+   "id": "v2",
+   "kind": "exp",
+   "pay": "cash",
+   "supplier": "ENOC Station",
+   "amount": 210,
+   "vat": 10,
+   "vatCo": "yes",
+   "date": "2026-11-06"
+  },
+  "v3": {
+   "id": "v3",
+   "kind": "exp",
+   "pay": "cash",
+   "cat": "gov",
+   "supplier": "Tasheel",
+   "amount": 50,
+   "vat": 0,
+   "vatCo": "yes",
+   "date": "2026-11-07"
+  },
+  "v4": {
+   "id": "v4",
+   "kind": "exp",
+   "pay": "credit",
+   "supplier": "Glass Co",
+   "amount": "1,050",
+   "vat": 50,
+   "vatCo": "yes",
+   "date": "2026-12-01"
+  },
+  "v5": {
+   "id": "v5",
+   "kind": "exp",
+   "pay": "cash",
+   "supplier": "X Store",
+   "amount": 300,
+   "vat": "",
+   "vatCo": "yes",
+   "date": "2026-10-20"
+  },
+  "v6": {
+   "id": "v6",
+   "kind": "exp",
+   "pay": "cash",
+   "supplier": "Not ours",
+   "amount": 999,
+   "vat": 47.57,
+   "vatCo": "no",
+   "date": "2026-11-09"
+  },
+  "v7": {
+   "id": "v7",
+   "kind": "exp",
+   "pay": "cash",
+   "supplier": "Unchecked",
+   "amount": 77,
+   "vat": 3.67,
+   "date": "2026-11-10"
+  },
+  "v8": {
+   "id": "v8",
+   "kind": "exp",
+   "pay": "cash",
+   "supplier": "No date",
+   "amount": 400,
+   "vat": 19.05,
+   "vatCo": "yes",
+   "createdAt": 1795154400000
+  },
+  "v9": {
+   "id": "v9",
+   "kind": "exp",
+   "pay": "cash",
+   "supplier": "Last quarter",
+   "amount": 100,
+   "vat": 4.76,
+   "vatCo": "yes",
+   "date": "2026-09-30"
+  },
+  "v10": {
+   "id": "v10",
+   "kind": "exp",
+   "pay": "cash",
+   "supplier": "Residence visa renewal",
+   "amount": 1200,
+   "vat": 0,
+   "vatCo": "yes",
+   "date": "2026-11-11"
+  }
+ },
+ "payroll": {
+  "staff:e1": {
+   "id": "e1",
+   "no": "1",
+   "name": "Hosham",
+   "salary": 6000,
+   "allow": 0,
+   "mode": "bank",
+   "ord": 1
+  },
+  "staff:e2": {
+   "id": "e2",
+   "no": "2",
+   "name": "Ali Khan",
+   "salary": 1300,
+   "allow": 400,
+   "mode": "cash",
+   "ord": 2
+  },
+  "staff:e3": {
+   "id": "e3",
+   "no": "3",
+   "name": "Besmark",
+   "salary": 800,
+   "allow": 400,
+   "mode": "cash",
+   "ord": 3
+  },
+  "staff:e4": {
+   "id": "e4",
+   "no": "4",
+   "name": "Old Guy",
+   "salary": 900,
+   "allow": 0,
+   "mode": "cash",
+   "active": false,
+   "ord": 4
+  },
+  "draft:2026-11": {
+   "e2": {
+    "days": 3,
+    "other": -50
+   },
+   "e3": {
+    "absDed": 100
+   },
+   "_carry": {
+    "amount": 3500,
+    "emp": "e1"
+   }
+  },
+  "carry": {
+   "emp": "e1",
+   "amount": 4000
+  }
+ },
+ "docs": {
+  "d1": {
+   "id": "d1",
+   "kind": "tax",
+   "status": "issued",
+   "invoiceDate": "2026-11-10",
+   "vat": 5,
+   "lines": [
+    {
+     "amount": 10000
+    },
+    {
+     "amount": "2,500"
+    }
+   ]
+  },
+  "d2": {
+   "id": "d2",
+   "kind": "rv",
+   "status": "issued",
+   "invoiceDate": "2026-11-10",
+   "amount": 3000
+  },
+  "d3": {
+   "id": "d3",
+   "kind": "tax",
+   "status": "cancelled",
+   "invoiceDate": "2026-11-11",
+   "vat": 5,
+   "lines": [
+    {
+     "amount": 999
+    }
+   ]
+  },
+  "d4": {
+   "id": "d4",
+   "kind": "tax",
+   "status": "issued",
+   "invoiceDate": "2026-11-12",
+   "vat": 0,
+   "lines": [
+    {
+     "amount": 500
+    }
+   ]
+  }
+ },
+ "site_fin": {
+  "s1": {
+   "payments": [
+    {
+     "id": "p1",
+     "amount": 5250,
+     "date": "2026-11-15",
+     "invoice": {
+      "gross": 5250,
+      "rate": 5,
+      "date": "2026-11-16",
+      "no": "INV/1"
+     }
+    },
+    {
+     "id": "p2",
+     "amount": 13125,
+     "date": "2026-11-10",
+     "invoice": {
+      "gross": 13125,
+      "rate": 5,
+      "docId": "d1"
+     }
+    },
+    {
+     "id": "p3",
+     "amount": 2100,
+     "date": "2026-12-31",
+     "invoice": {
+      "gross": "2,100",
+      "rate": 5,
+      "date": "bad"
+     }
+    }
+   ]
+  }
+ },
+ "months": [
+  "2026-10",
+  "2026-11"
+ ],
+ "quarter": {
+  "from": "2026-10-01",
+  "to": "2026-12-31"
+ },
+ "expect": {
+  "suppliers": {
+   "mih": 3500,
+   "gulf extrusions": 1800,
+   "glass": 1050,
+   "الأمل": 1000,
+   "dreamland": -500
+  },
+  "payroll": {
+   "2026-10": {
+    "bank": 6000,
+    "cash": 3700,
+    "all": 9700,
+    "carry": 4000,
+    "total": 5700
+   },
+   "2026-11": {
+    "bank": 6000,
+    "cash": 1796.67,
+    "all": 7796.67,
+    "carry": 3500,
+    "total": 4296.67
+   }
+  },
+  "vat": {
+   "sNet": 19500,
+   "sVat": 975,
+   "sGross": 20475,
+   "pNet": 1780.95,
+   "pVat": 74.05,
+   "pGross": 1855
+  }
+ }
+}

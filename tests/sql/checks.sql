@@ -137,12 +137,14 @@ do $$ begin update custody set data = data || '{"amount":1}' where id = 'g5'; in
 do $$ begin insert into custody (id, data) values ('g6', '{"kind":"exp","amount":-300}'); insert into r values ('g_neg', 'allowed'); exception when others then insert into r values ('g_neg', 'denied'); end $$;
 do $$ begin insert into custody (id, data) values ('g7', '{"kind":"exp","amount":"300"}'); insert into r values ('g_txt', 'allowed'); exception when others then insert into r values ('g_txt', 'denied'); end $$;
 do $$ begin insert into custody (id, data) values ('g8', '{"kind":"exp","amount":30,"vat":-2}'); insert into r values ('g_vat', 'allowed'); exception when others then insert into r values ('g_vat', 'denied'); end $$;
+do $$ begin insert into custody (id, data) values ('g8b', '{"kind":"exp","amount":30,"vat":300}'); insert into r values ('g_vat2', 'allowed'); exception when others then insert into r values ('g_vat2', 'denied'); end $$;
 insert into custody (id, data) values ('g9', '{"kind":"exp","amount":0}');
 do $$ begin update custody set data = data || '{"amount":-60}' where id = 'g9'; insert into r values ('g_negu', 'allowed'); exception when others then insert into r values ('g_negu', 'denied'); end $$;
 reset role;
 select pg_temp.expect((select v from r where k = 'g_future') = 'true' and (select v from r where k = 'g_future2') = 'true', 'an invoice''s time is the server''s, not a later date sent by the phone');
 select pg_temp.expect((select v from r where k = 'g_neg') = 'denied' and (select v from r where k = 'g_negu') = 'denied', 'an employee cannot record a negative invoice amount');
 select pg_temp.expect((select v from r where k = 'g_txt') = 'denied' and (select v from r where k = 'g_vat') = 'denied', 'an invoice amount must be a number, its VAT not negative');
+select pg_temp.expect((select v from r where k = 'g_vat2') = 'denied', 'an invoice''s VAT cannot be more than its total');
 select pg_temp.expect(exists (select 1 from custody where id = 'g9'), 'an invoice with no amount yet (still being read) is accepted');
 select pg_temp.expect((select data->>'holder' from custody where id = 'g1') = 'أحمد', 'an employee who holds custody: his invoice goes to his own custody, whatever the app sent');
 select pg_temp.expect((select data->>'by' from custody where id = 'g1') = 'أحمد', 'an invoice is recorded in the name of who uploaded it');
@@ -372,3 +374,31 @@ update profiles set data = data - 'pwReset' where id = 'u2';    -- the managemen
 update auth.users set encrypted_password = 'x', last_sign_in_at = '2026-11-01' where id = '22222222-2222-2222-2222-222222222222';
 \ir ../../source/supabase/security2-setup.sql
 select pg_temp.expect((select data ? 'pwReset' from profiles where id = 'u2') = false, 'old passwords: retired once only, a later run touches nobody');
+
+-- phase 1, items 2–4: the server's supplier balances, payroll totals and VAT on the dataset the app is tested with
+-- (fixtures/ledger.json; tests/e2e/ledger-crosscheck.test.js checks the app gives the same «expect»)
+\set fx `cat ../fixtures/ledger.json`
+set request.jwt.claim.sub = '';
+create temp table fx as select :'fx'::jsonb as j;
+delete from custody; delete from payroll; delete from docs; delete from site_fin;
+update settings set data = data || (select j -> 'settings' from fx) where id = 'company';
+insert into custody (id, data) select k, v from fx, jsonb_each(j -> 'custody') as e(k, v);
+insert into payroll (id, data) select k, v from fx, jsonb_each(j -> 'payroll') as e(k, v);
+insert into docs (id, data) select k, v from fx, jsonb_each(j -> 'docs') as e(k, v);
+insert into site_fin (id, data) select k, v from fx, jsonb_each(j -> 'site_fin') as e(k, v);
+set role authenticated; set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+insert into r values ('x_sup', supplier_balances()::text), ('x_p10', payroll_month('2026-10')::text), ('x_p11', payroll_month('2026-11')::text),
+  ('x_vat', vat_quarter('2026-10-01', '2026-12-31')::text);
+set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
+do $$ begin perform supplier_balances(); insert into r values ('x_sup_b', 'allowed'); exception when others then insert into r values ('x_sup_b', 'denied'); end $$;
+do $$ begin perform payroll_month('2026-11'); insert into r values ('x_pay_b', 'allowed'); exception when others then insert into r values ('x_pay_b', 'denied'); end $$;
+set request.jwt.claim.sub = '99999999-9999-9999-9999-999999999999';
+select approve_payroll('2026-11', '{"total":4296.67}');
+reset role;
+select pg_temp.expect((select v::jsonb from r where k = 'x_sup') = (select (select jsonb_object_agg(k, v) from jsonb_each(j -> 'expect' -> 'suppliers') e(k, v)) from fx),
+  'ledger: supplier balances as the app computes them (names grouped alike, «1,200» read as 1200)');
+select pg_temp.expect((select v::jsonb from r where k = 'x_p10') = (select j -> 'expect' -> 'payroll' -> '2026-10' from fx), 'ledger: a paid month''s payroll totals as the app''s');
+select pg_temp.expect((select v::jsonb from r where k = 'x_p11') = (select j -> 'expect' -> 'payroll' -> '2026-11' from fx), 'ledger: an unpaid month''s payroll totals (advances due, absence, carried) as the app''s');
+select pg_temp.expect((select v::jsonb from r where k = 'x_vat') = (select j -> 'expect' -> 'vat' from fx), 'ledger: a quarter''s VAT, sales and purchases, as the app''s');
+select pg_temp.expect((select v from r where k = 'x_sup_b') = 'denied' and (select v from r where k = 'x_pay_b') = 'denied', 'ledger: a buyer gets none of these');
+select pg_temp.expect((select (data ->> 'srvTotal')::numeric from pay_approvals where id = '2026-11') = 4296.67, 'payroll: the approval keeps the server''s own total beside the app''s');

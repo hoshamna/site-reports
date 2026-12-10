@@ -51,6 +51,11 @@ begin
   if jsonb_typeof(new.data->'vat') = 'number' and (new.data->>'vat')::numeric < 0 then
     raise exception 'bad amount: VAT cannot be negative' using errcode = '22023';
   end if;
+  -- the VAT is part of the invoice's total, so it can never be more than it
+  if jsonb_typeof(new.data->'vat') = 'number' and jsonb_typeof(new.data->'amount') = 'number'
+     and (new.data->>'amount')::numeric > 0 and (new.data->>'vat')::numeric > (new.data->>'amount')::numeric then
+    raise exception 'bad amount: VAT cannot be more than the invoice total' using errcode = '22023';
+  end if;
 
   if tg_op = 'UPDATE' then
     fresh := (old.data->>'createdAt') ~ '^[0-9]+$'

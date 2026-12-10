@@ -2,6 +2,7 @@
 S.cu = {};
 S.cuF = "all";
 const cuRetry = {},
+  cuSaved = {}, // when this phone last saved each entry: for a few seconds its own copy stays shown until the server's arrives
   cuPend = {},
   cuTomb = {},
   cuT = {};
@@ -164,6 +165,7 @@ async function cuReloadOne(id) {
     if (!window.__sb) return;
     const { data } = await window.__sb.from("custody").select("data").eq("id", id).maybeSingle();
     if (data && data.data) S.cu[id] = { ...data.data, id };
+    else if (data === null) delete S.cu[id]; // never saved (a new entry the server refused)
     render();
   } catch (e) {}
 }
@@ -187,12 +189,21 @@ function cuPut(x, now) {
       track(db.doc("custody/" + x.id).set(body))
         .then(() => {
           delete cuRetry[x.id];
+          cuSaved[x.id] = Date.now();
           if (S.cu[x.id]) delete S.cu[x.id].vForce; // only the restore itself replaces regardless of version
         })
         .catch((e) => {
           const m = String((e && e.message) || (e && e.code) || "");
+          // refused by the server: the phone shows the saved copy again, so what is shown (and the balances) is what is
+          // really saved, not the change that was refused
           if (/locked:/.test(m)) {
             toast(tr("هذه الفاتورة محفوظة. تعديلها لهشام وGM فقط"));
+            cuReloadOne(x.id);
+            return;
+          }
+          if (/bad amount/.test(m)) {
+            toast(tr("لم يُحفظ: المبلغ يجب أن يكون رقماً غير سالب"));
+            cuReloadOne(x.id);
             return;
           }
           if (/stale app/.test(m)) {
@@ -411,7 +422,10 @@ function cuMerge(docs) {
       cuOrig[x.id] ||
       x.reading ||
       (!srv && now - (x.updatedAt || 0) < 120000) ||
-      (srv && (x.updatedAt || 0) > (srv.updatedAt || 0))
+      // this phone's own change is kept over the server's copy only while it is not saved yet (waiting to retry), or for
+      // a few seconds after saving until the server's copy catches up. Comparing the phones' clocks (updatedAt) is not
+      // used any more: a phone whose clock is behind could have its later change ignored here (Dec 2026)
+      (srv && (cuRetry[x.id] || now - (cuSaved[x.id] || 0) < 10000) && (x.updatedAt || 0) > (srv.updatedAt || 0))
     )
       next[x.id] = x;
   });

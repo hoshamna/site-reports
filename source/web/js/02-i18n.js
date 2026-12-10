@@ -1054,6 +1054,7 @@ Object.entries({
   "✓ تم حفظ رمزك الجديد": "✓ Your new PIN is saved",
   "لم يغيّر رمزه بعد": "Hasn’t changed PIN yet",
   "🔒 يحتاج رمزاً جديداً": "🔒 Needs a new PIN",
+  "لم يُحفظ: المبلغ يجب أن يكون رقماً غير سالب": "Not saved: the amount must be a number, not negative",
   "يحتاج حسابك رمزاً جديداً بعد تحديث الأمان. اطلب من الإدارة أن تعطيك رمزاً جديداً": "After the security update your account needs a new PIN. Ask the management for one",
   "الدفعة الثانية من الأمان": "Security, second batch",
 }).forEach(([k, v]) => {

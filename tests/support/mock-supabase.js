@@ -61,6 +61,7 @@
         // stability-setup.sql: outdated copies may not save; custody and documents carry a version
         const minV=(DB.app_meta&&DB.app_meta.min_app_version&&DB.app_meta.min_app_version.value)||0;
         if(minV&&["sites","site_fin","marks","custody","docs","settings","payroll"].includes(table)&&!((v.data&&+v.data.appv)>=minV)) return {data:null,error:{code:"42501",message:"stale app: version "+((v.data&&v.data.appv)||0)+" is older than "+minV}};
+        if(table==="custody"&&window.__refuse&&window.__refuse[v.id]) return {data:null,error:{code:"42501",message:window.__refuse[v.id]}};   // as custody_guard refuses
         if(table==="custody"||table==="docs"){ const old=T[v.id], cur=old?(+((old.data||{}).v)||0):0; const d={...v.data};
           if(old&&"v0" in d&&d.v0!=="force"&&+d.v0!==cur) return {data:null,error:{code:"40001",message:"conflict: changed by someone else (version "+cur+" now, "+d.v0+" sent)"}};
           delete d.v0; d.v=old?cur+1:1; v.data=d; }

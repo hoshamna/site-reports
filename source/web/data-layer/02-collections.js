@@ -1,6 +1,28 @@
 // ---- collections: cache + realtime (sites = sites + site_fin) ----
 const FIN = ["total", "payments", "purchases", "labor", "otherCosts", "quotes", "quoteNo", "schedule"];
 const tables = {};
+/* Every row of a table, page after page (Dec 2026 review): the server answers at most 1000 rows to one request and does
+   not say when there are more, so a single request would silently drop rows past the thousandth (wrong balances). Pages
+   are taken in id order with the total counted on the first, until all are in. */
+const PAGE = 1000;
+async function selectAll(tbl) {
+  const all = [];
+  let total = null;
+  for (let from = 0; from < 200000; ) {
+    const { data, error, count } = await sb
+      .from(tbl)
+      .select("id,data", from === 0 ? { count: "exact" } : undefined)
+      .order("id")
+      .range(from, from + PAGE - 1);
+    if (error) return { data: null, error };
+    if (from === 0 && typeof count === "number") total = count;
+    const rows = data || [];
+    all.push(...rows);
+    from += rows.length;
+    if (!rows.length || (total !== null ? all.length >= total : rows.length < PAGE)) break;
+  }
+  return { data: all, error: null };
+}
 function table(name) {
   if (tables[name]) return tables[name];
   const t = { rows: new Map(), subs: new Set(), docSubs: new Set(), loaded: null, chan: null, pub: new Map(), fin: new Map() };
@@ -44,8 +66,8 @@ function table(name) {
         adm = isAdmin();
       if (name === "sites")
         t.loaded = Promise.all([
-          sb.from("sites").select("id,data"),
-          adm ? sb.from("site_fin").select("id,data") : Promise.resolve({ data: [] }),
+          selectAll("sites"),
+          adm ? selectAll("site_fin") : Promise.resolve({ data: [] }),
         ]).then(([a, b]) => {
           if (a.error) throw err(a.error);
           if (b.error) throw err(b.error);
@@ -57,17 +79,16 @@ function table(name) {
           (b.data || []).forEach((r) => t.fin.set(r.id, r.data || {}));
           t.rows.clear();
           t.pub.forEach((_, id) => t.merge(id));
+          t.at = Date.now();
           t.emit();
         });
       else
-        t.loaded = sb
-          .from(name)
-          .select("id,data")
-          .then(({ data, error }) => {
+        t.loaded = selectAll(name).then(({ data, error }) => {
             if (error) throw err(error);
             if (gen !== t.gen) return;
             t.rows.clear();
             (data || []).forEach((r) => t.rows.set(r.id, r.data));
+            t.at = Date.now();
             t.emit();
           });
       t.loaded.catch(() => {
@@ -107,7 +128,17 @@ function table(name) {
         if (d) t.rows.set(id, d);
         else t.rows.delete(id);
       });
-    t.chan = ch.subscribe();
+    // the channel's state: a problem makes the next minute's check read the table again; once it is back, it is read at once
+    const chan = (t.chan = ch.subscribe((status) => {
+      if (t.chan !== chan) return; // an old channel closing after a sign-out or reset
+      if (status === "SUBSCRIBED") {
+        if (t.live === false) {
+          t.loaded = null;
+          t.load().catch(() => {});
+        }
+        t.live = true;
+      } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") t.live = false;
+    }));
   };
   t.reset = () => {
     if (t.chan) {
@@ -131,15 +162,28 @@ function table(name) {
 function resetTables() {
   Object.values(tables).forEach((t) => t.reset());
 }
-setInterval(() => {
+/* Keeping up to date: changes reach the phone at once through the live channel, so a whole table is read again only
+   (Dec 2026 review; it used to be every minute):
+   • when the live channel had a problem (it is read again once the channel is back, to catch what was missed),
+   • when the app comes back after more than a minute in the background, or the connection comes back,
+   • and otherwise every 10 minutes, as a safety net. */
+const RELOAD_MS = 10 * 60000;
+function reloadTables(why, onlyStale) {
   if (!A.session || !A.meReady) return;
   Object.values(tables).forEach((t) => {
-    if (t.subs.size || t.docSubs.size) {
-      t.loaded = null;
-      t.load().catch(() => {});
-    }
+    if (!(t.subs.size || t.docSubs.size)) return;
+    if (onlyStale && t.live !== false && Date.now() - (t.at || 0) < RELOAD_MS) return;
+    t.loaded = null;
+    t.load().catch(() => {});
   });
-}, 60000);
+}
+setInterval(() => reloadTables("tick", true), 60000);
+let hiddenAt = 0;
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) hiddenAt = Date.now();
+  else if (hiddenAt && Date.now() - hiddenAt > 60000) reloadTables("back");
+});
+window.addEventListener("online", () => reloadTables("online"));
 const now = () => new Date().toISOString();
 /* The app's version, stamped on every save: the database refuses saves from a copy older than its minimum
    (stability-setup.sql), so a phone that has not reloaded cannot write with old rules. Raise it with

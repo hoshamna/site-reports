@@ -698,6 +698,8 @@ async function boot() {
       (d) => {
         if (d.exists) {
           S.settings = { ...S.settings, ...JSON.parse(JSON.stringify(d.data() || {})) };
+          // the custody holders come with the settings: invoices that arrived before them are put right now
+          if (S.cuLoaded) cuRecover();
         }
         if (!document.activeElement || !document.activeElement.matches("input,textarea,select")) render();
       },

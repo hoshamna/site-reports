@@ -51,7 +51,11 @@
         const raw=["profiles","backups","doc_counters","app_meta","app_errors"].includes(table);
         if(raw) rows=rows.map(r=>({...r}));
         if(table==="app_errors") rows.sort((x,y)=>String(y.at).localeCompare(String(x.at)));
-        return st.single?{data:rows[0]||null,error:null}:{data:rows.map(r=>raw?r:{id:r.id,data:JSON.parse(JSON.stringify(r.data))}),error:null}; }
+        // as PostgREST: ordered when asked, a range when asked, and never more than max_rows (1000) in one answer, without saying so
+        const total=rows.length; if(st.ord) rows=[...rows].sort((x,y)=>String(x[st.ord])<String(y[st.ord])?-1:String(x[st.ord])>String(y[st.ord])?1:0);
+        if(st.range) rows=rows.slice(st.range[0],st.range[1]+1); if(!st.single) rows=rows.slice(0,window.__maxRows||1000);
+        if(!st.single) (window.__selects=window.__selects||{})[table]=(window.__selects[table]||0)+1;
+        return st.single?{data:rows[0]||null,error:null}:{data:rows.map(r=>raw?r:{id:r.id,data:JSON.parse(JSON.stringify(r.data))}),error:null,count:st.count?total:null}; }
       if(st.op==="insert"){ if(table!=="app_errors") return {data:null,error:{message:"mock insert"}}; const id=Date.now()+Math.random(); T[id]={id,at:new Date().toISOString(),name:name(),...st.val}; save(); return {data:null,error:null}; }
       if(st.op==="upsert"){ const v=st.val;
         // stability-setup.sql: outdated copies may not save; custody and documents carry a version
@@ -65,7 +69,7 @@
         T[v.id]=row; save(); notify(table,ex?"UPDATE":"INSERT",row); window.__log.push("upsert "+table+" "+v.id); return {data:null,error:null}; }
       if(st.op==="delete"){ const id=st.filters.find(f=>f[0]==="id")[1]; const ex=T[id]; if(ex&&canWrite(table,ex,"delete")){ delete T[id]; save(); notify(table,"DELETE",ex); window.__log.push("delete "+table+" "+id); } else window.__log.push("DENIED delete "+table+" "+id); return {data:null,error:null}; }
     };
-    const api={ select(){ st.op="select"; return api; }, order(){ return api; }, limit(){ return api; }, eq(k,v){ st.filters.push([k,v]); return api; }, maybeSingle(){ st.single=true; return api; },
+    const api={ select(c,o){ st.op="select"; if(o&&o.count) st.count=true; return api; }, order(k){ st.ord=k; return api; }, range(a,b){ st.range=[a,b]; return api; }, limit(){ return api; }, eq(k,v){ st.filters.push([k,v]); return api; }, maybeSingle(){ st.single=true; return api; },
       upsert(v){ st.op="upsert"; st.val=v; return api; }, insert(v){ st.op="insert"; st.val=v; return api; }, delete(){ st.op="delete"; return api; }, then(a,b){ return run().then(a,b); } };
     return api; }
   const client={

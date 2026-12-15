@@ -326,14 +326,13 @@ async function makePdf(s, kind) {
       // the works, as one table like the company's own summary sheet, then each work's schedule
       const C = scopeCalc(s),
         stl = (sc) => tr((SCOPE_ST.find((x) => x[0] === (sc.status || "wait")) || SCOPE_ST[0])[1]) + (sc.status === "make" || sc.status === "install" ? ` ${n(sc.pct)}%` : "");
-      const IN = C.rows.filter((r) => !r.out),
-        OUT = C.rows.filter((r) => r.out);
+      // a work with its «counted» tick removed is hidden from the client's report altogether
+      const IN = C.rows.filter((r) => !r.out);
       const T = IN.reduce((a, r) => ({ net: a.net + r.net, vat: a.vat + r.vat, total: a.total + r.total, recv: a.recv + r.recv, left: a.left + r.left }), { net: 0, vat: 0, total: 0, recv: 0, left: 0 });
       blocks.push(`<div class="rb"><h2>الأعمال</h2><table><tr><th>العمل</th><th>عرض السعر</th><th>الحالة</th><th>قبل الضريبة</th><th>الضريبة</th><th>الإجمالي</th><th>المستلم</th><th>الباقي</th></tr>
-    ${IN.concat(OUT).map((r) => `<tr${r.out ? ' style="color:#8a969c"' : ""}><td>${U(r.sc.name || "—")}${r.out ? ' <span style="font-size:.85em">(خارج الإجمالي)</span>' : ""}</td><td class="num"><bdi dir="ltr">${U(r.sc.quoteNo || "—")}</bdi></td><td>${stl(r.sc)}</td><td class="num">${money(r.net)}</td><td class="num">${r.vat ? money(r.vat) : "—"}</td><td class="num">${money(r.total)}</td><td class="num">${r.recv ? money(r.recv) : "—"}</td><td class="num">${r.out ? "—" : `<b>${money(r.left)}</b>`}</td></tr>`).join("")}
+    ${IN.map((r) => `<tr><td>${U(r.sc.name || "—")}</td><td class="num"><bdi dir="ltr">${U(r.sc.quoteNo || "—")}</bdi></td><td>${stl(r.sc)}</td><td class="num">${money(r.net)}</td><td class="num">${r.vat ? money(r.vat) : "—"}</td><td class="num">${money(r.total)}</td><td class="num">${r.recv ? money(r.recv) : "—"}</td><td class="num"><b>${money(r.left)}</b></td></tr>`).join("")}
     ${C.looseSum ? `<tr><td colspan="6">دفعات غير موزعة على عمل</td><td class="num">${money(C.looseSum)}</td><td class="num">−${money(C.looseSum)}</td></tr>` : ""}
-    <tr><th colspan="3">المجموع</th><th class="num">${money(T.net)}</th><th class="num">${money(T.vat)}</th><th class="num">${money(T.total)}</th><th class="num">${money(T.recv + C.looseSum)}</th><th class="num">${money(T.left - C.looseSum)}</th></tr>
-    ${OUT.length ? `<tr><td colspan="5">أعمال خارج الإجمالي (للعلم — لا تدخل في قيمة المشروع ولا المستحق)</td><td class="num">${money(OUT.reduce((a, r) => a + r.total, 0))}</td><td colspan="2"></td></tr>` : ""}</table></div>`);
+    <tr><th colspan="3">المجموع</th><th class="num">${money(T.net)}</th><th class="num">${money(T.vat)}</th><th class="num">${money(T.total)}</th><th class="num">${money(T.recv + C.looseSum)}</th><th class="num">${money(T.left - C.looseSum)}</th></tr></table></div>`);
       const dues = dueAlerts(s);
       if (dues.length)
         blocks.push(`<div class="rb"><h2>المستحق الآن</h2><table>${dues.map((m) => `<tr><td>${U(m.name)}</td><td class="num">${money(m.left)}</td></tr>`).join("")}<tr><th>المجموع</th><th class="num">${money(dues.reduce((a, m) => a + m.left, 0))}</th></tr></table></div>`);

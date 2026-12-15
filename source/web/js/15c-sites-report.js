@@ -265,7 +265,7 @@ Object.entries({
   "— العقد —": "— Contract —",
   "القيمة تشمل الإضافات المعتمدة": "The value includes approved extras",
   "يُحسب في إجمالي المشروع": "Counted in the project total",
-  "يظهر في التقرير فقط، ولا يدخل في الإجمالي ولا المستحق": "Shown in the report only; not in the total or what is due",
+  "مخفي عن العميل في التقرير، ولا يدخل في الإجمالي ولا المستحق": "Hidden from the client's report; not in the total or what is due",
   "خارج الإجمالي": "Not in total",
   "المبلغ يشمل ضريبة 5%": "The amount includes 5% VAT",
   "قبل الضريبة": "Before VAT",

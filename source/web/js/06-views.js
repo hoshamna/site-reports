@@ -166,7 +166,7 @@ function siteView(s) {
   const openN = (s.issues || []).filter((x) => x.status !== "done").length;
   const tab = TB.map(
     ([k, l, ic]) =>
-      `<button role="tab" aria-selected="${S.tab === k}" data-act="tab" data-tab="${k}"><span class="tic">${ic}</span>${l}${k === "issues" && openN ? ` <span class="tcount num">${openN}</span>` : k === "money" && dueAlerts(s).length ? ` <i class="tdot"></i>` : ""}</button>`,
+      `<button role="tab" aria-selected="${S.tab === k}" data-act="tab" data-tab="${k}"><span class="tic">${ic}</span>${l}${k === "issues" && openN ? ` <span class="tcount num">${openN}</span>` : k === "money" && dueAlerts(s).length ? ` <i class="tdot"></i>` : k === "subs" && (s.subs || []).some(subLate) ? ` <i class="tdot"></i>` : ""}</button>`,
   ).join("");
   const info = [s.engineer, s.consultant ? tr("الاستشاري: ") + s.consultant : ""]
     .filter(Boolean)
@@ -188,6 +188,7 @@ function siteView(s) {
     profit: tProfit,
     photos: tPhotos,
     issues: tIssues,
+    subs: tSubs,
   }[S.tab](s);
   return (
     header(U(s.name), info) +
@@ -734,6 +735,35 @@ function sheetHtml(s, f) {
    }</div>
   </div>`;
 }
+function tSubs(s) {
+  const L = s.subs || [],
+    cnt = (f) => L.filter(f).length,
+    late = L.filter(subLate),
+    sel = (opts, v) => opts.map(([k, l]) => `<option value="${k}" ${v === k ? "selected" : ""}>${tr(l)}</option>`).join(""),
+    chip = (x) => (x.status === "ok" ? "done" : x.status === "okc" ? "ex" : x.status === "rej" ? "bad" : x.status === "sub" ? (subLate(x) ? "bad" : "ex") : "");
+  return `<div class="panel"><div class="row" style="justify-content:space-between"><h2>${tr("سجل الاعتمادات")}</h2><span class="small muted">${tr("الشوب درويننق والعينات المقدمة للاستشاري")}</span></div>
+   ${
+     L.length
+       ? `<div class="stats" style="grid-template-columns:repeat(3,minmax(0,1fr))"><div class="stat"><span class="small muted">${tr("معتمد")}</span><b class="num">${cnt((x) => x.status === "ok" || x.status === "okc")}</b></div><div class="stat"><span class="small muted">${tr("عند الاستشاري")}</span><b class="num">${cnt((x) => x.status === "sub")}</b></div><div class="stat"><span class="small muted">${tr("مرفوض — يُعاد")}</span><b class="num">${cnt((x) => x.status === "rej")}</b></div></div>`
+       : `<p class="small muted" style="margin:0">${tr("سجّل كل تقديم للاستشاري: رقمه، والمراجعة، وتاريخ التقديم، والحالة. يظهر تنبيه إذا تأخر الرد أكثر من 7 أيام.")}</p>`
+   }
+   ${late.length ? `<div class="notice small" style="border:1px solid var(--bad)">⚠️ ${tr("تأخر رد الاستشاري أكثر من 7 أيام")}: ${late.map((x) => `<b>${esc(x.code || x.title || "")}</b> (<span class="num">${daysSince(x.subDate)}</span> ${tr("يوماً")})`).join(" · ")}</div>` : ""}
+   <div class="list">${L.map(
+     (x, i) => `<div class="entry sub">
+    <div class="full row" style="justify-content:space-between"><b><bdi dir="ltr">${esc(x.code || "")}</bdi>${x.code && x.title ? " · " : ""}${esc(x.title || (x.code ? "" : tr("تقديم جديد")))}${x.rev !== "" && x.rev != null ? ` <span class="small muted">Rev.<span class="num">${esc(x.rev)}</span></span>` : ""}</b><span class="chip ${chip(x)}">${tr((SUB_ST.find((t) => t[0] === x.status) || SUB_ST[0])[1])}${subLate(x) ? ` · <span class="num">${daysSince(x.subDate)}</span> ${tr("يوماً")}` : ""}</span></div>
+    <label>${tr("الرقم")}<input id="sb-${x.id}-c" data-sb="${i}.code" dir="ltr" value="${esc(x.code || "")}" placeholder="SD-01"></label>
+    <label>${tr("المراجعة Rev.")}<input id="sb-${x.id}-r" data-sb="${i}.rev" type="number" inputmode="numeric" min="0" value="${esc(x.rev ?? "")}" placeholder="0"></label>
+    <label class="full">${tr("الموضوع")}<input id="sb-${x.id}-t" data-sb="${i}.title" value="${esc(x.title || "")}" placeholder="${tr("مثلاً: شوب درويننق النوافذ")}"></label>
+    <label>${tr("النوع")}<select id="sb-${x.id}-k" data-sb="${i}.kind">${sel(SUB_KIND, x.kind || "sd")}</select></label>
+    <label>${tr("الحالة")}<select id="sb-${x.id}-s" data-sb="${i}.status">${sel(SUB_ST, x.status || "prep")}</select></label>
+    <label>${tr("تاريخ التقديم")}<input id="sb-${x.id}-d" data-sb="${i}.subDate" type="date" value="${esc(x.subDate || "")}"></label>
+    <label>${tr("تاريخ الرد")}<input id="sb-${x.id}-a" data-sb="${i}.replyDate" type="date" value="${esc(x.replyDate || "")}"></label>
+    <label class="full">${tr("ملاحظات الاستشاري / المطلوب")}<input id="sb-${x.id}-n" data-sb="${i}.note" value="${esc(x.note || "")}"></label>
+    ${x.status === "rej" || x.status === "okc" ? `<div class="full"><button class="small" data-act="subrev" data-id="${x.id}">↻ ${tr("تقديم مراجعة جديدة")} Rev.<span class="num">${n(x.rev) + 1}</span></button></div>` : ""}
+    <div class="full"><button class="ghost danger small ${S.armed === x.id ? "armed" : ""}" data-act="delsub" data-id="${x.id}">${S.armed === x.id ? tr("تأكيد الحذف") : tr("حذف")}</button></div></div>`,
+   ).join("")}</div>
+   <div class="row"><button class="primary" data-act="addsub">+ ${tr("تقديم جديد")}</button></div></div>`;
+}
 function tIssues(s) {
   s.issues = s.issues || [];
   const open = s.issues.filter((x) => x.status !== "done").length;
@@ -880,6 +910,16 @@ function extrasHtml(s) {
      }
      <label style="flex-direction:row;align-items:center;gap:8px;align-self:end"><input type="checkbox" id="ex-${x.id}-v" data-ex="${i}.vat" style="width:auto" ${x.vat === false ? "" : "checked"}> ${tr("المبلغ يشمل ضريبة 5%")}</label>
      <p class="full small muted" style="margin:0">${tr("المستلم")} <span class="num">${money(r.recv)}</span> · ${tr("الباقي")} <span class="num">${money(r.ok ? r.left : 0)}</span></p>
+     ${
+       x.clientAns
+         ? `<p class="full small" style="margin:0;color:${x.clientAns === "ok" ? "var(--good)" : "var(--bad)"}">${x.clientAns === "ok" ? tr("✓ اعتمدها العميل") : tr("✕ رفضها العميل")}: <b>${esc(x.clientBy || "")}</b> · <span class="num">${esc(x.clientAt || "")}</span></p>`
+         : ""
+     }
+     ${
+       !r.ok && isAdmin() && S.mode === "db"
+         ? `<div class="full"><button class="small" data-act="volink" data-id="${x.id}">📤 ${tr("رابط اعتماد للعميل")}</button> <span class="small muted">${tr("يفتحه العميل بدون تسجيل دخول، ويعتمد أو يرفض باسمه")}</span></div>`
+         : ""
+     }
      <div class="full"><button class="ghost danger small ${S.armed === x.id ? "armed" : ""}" data-act="delextra" data-id="${x.id}">${S.armed === x.id ? tr("تأكيد الحذف") : tr("حذف")}</button></div></div>`;
            })
            .join("")}</div>`

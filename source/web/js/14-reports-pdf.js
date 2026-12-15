@@ -576,6 +576,10 @@ async function makePdf(s, kind) {
         );
     }
     {
+      const subs = s.subs || [];
+      if (subs.length)
+        blocks.push(`<div class="rb"><h2>سجل الاعتمادات</h2><table><tr><th>الرقم</th><th>الموضوع</th><th>Rev.</th><th>التقديم</th><th>الرد</th><th>الحالة</th><th>ملاحظات</th></tr>
+      ${subs.map((x) => `<tr><td class="num"><bdi dir="ltr">${U(x.code || "—")}</bdi></td><td>${U(x.title || "—")}</td><td class="num">${U(String(x.rev ?? ""))}</td><td class="num">${U(x.subDate || "—")}</td><td class="num">${U(x.replyDate || "—")}</td><td><span class="chip ${x.status === "ok" ? "done" : x.status === "rej" || subLate(x) ? "bad" : "ex"}">${(SUB_ST.find((t) => t[0] === x.status) || SUB_ST[0])[1]}${subLate(x) ? ` · <span class="num">${daysSince(x.subDate)}</span> يوماً` : ""}</span></td><td>${U(x.note || "")}</td></tr>`).join("")}</table></div>`);
       const iss = s.issues || [];
       if (iss.length) {
         blocks.push(`<div class="rb"><h2>المشاكل الفنية — مفتوحة <span class="num">${iss.filter((x) => x.status !== "done").length}</span> / <span class="num">${iss.length}</span></h2><table><tr><th>التاريخ</th><th>الواجهة</th><th>المشكلة</th><th>المسؤول / الإجراء</th><th>الحالة</th></tr>

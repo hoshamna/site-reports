@@ -1057,6 +1057,24 @@ Object.entries({
   "لم يُحفظ: المبلغ يجب أن يكون رقماً غير سالب": "Not saved: the amount must be a number, not negative",
   "يحتاج حسابك رمزاً جديداً بعد تحديث الأمان. اطلب من الإدارة أن تعطيك رمزاً جديداً": "After the security update your account needs a new PIN. Ask the management for one",
   "الدفعة الثانية من الأمان": "Security, second batch",
+  "اعتماد العميل للإضافات من رابط": "Client approval of extras by link",
+  الاعتمادات: "Submittals",
+  "سجل الاعتمادات": "Submittals log",
+  "الشوب درويننق والعينات المقدمة للاستشاري": "Shop drawings and samples sent to the consultant",
+  "سجّل كل تقديم للاستشاري: رقمه، والمراجعة، وتاريخ التقديم، والحالة. يظهر تنبيه إذا تأخر الرد أكثر من 7 أيام.":
+    "Record each submission to the consultant: its number, revision, date sent and status. You are alerted when a reply takes more than 7 days.",
+  "تأخر رد الاستشاري أكثر من 7 أيام": "The consultant's reply is over 7 days late",
+  "عند الاستشاري": "With the consultant",
+  "معتمد بملاحظات": "Approved with comments",
+  "مرفوض — يُعاد": "Rejected — resubmit",
+  "قيد التحضير": "Being prepared",
+  "تقديم جديد": "New submission",
+  "تقديم مراجعة جديدة": "Submit a new revision",
+  "تاريخ التقديم": "Date sent",
+  "تاريخ الرد": "Reply date",
+  "ملاحظات الاستشاري / المطلوب": "Consultant's comments / what is needed",
+  "شوب درويننق": "Shop drawing",
+  "اعتماد مادة": "Material approval",
 }).forEach(([k, v]) => {
   if (EN[k] === undefined) EN[k] = v;
 });

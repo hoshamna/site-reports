@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>اعتماد إضافة — أصيل للألمنيوم والزجاج</title>
+<style>
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;background:#f6f7f6;color:#17201b}
+.top{background:#fff;border-bottom:3px solid #0f5c34;padding:14px 18px;display:flex;align-items:center;gap:12px}
+.top img{height:44px}
+.top b{display:block;color:#0f5c34;font-size:16px}
+.top span{font-size:12px;color:#56635c}
+main{max-width:520px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:12px}
+h1{margin:0;font-size:20px}
+.muted{font-size:13px;color:#46524b}
+.card{background:#fff;border:1px solid #dde3e0;border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px}
+.row{display:flex;justify-content:space-between;gap:12px;font-size:14px;color:#46524b}
+.total{font-size:18px;font-weight:700;color:#17201b;border-top:1px solid #edf0ee;padding-top:8px}
+.num{direction:ltr;unicode-bidi:isolate}
+label{display:flex;flex-direction:column;gap:6px;font-size:14px;color:#46524b}
+input{min-height:48px;border-radius:12px;border:1px solid #c9d1cd;padding:0 12px;font:inherit;font-size:16px}
+.btns{display:grid;grid-template-columns:2fr 1fr;gap:8px}
+button{min-height:52px;border-radius:12px;font:inherit;font-size:16px;font-weight:600;cursor:pointer}
+.ok{background:#0f5c34;color:#fff;border:0}
+.no{background:#fff;color:#b3261e;border:1px solid #b3261e}
+button:disabled{opacity:.6}
+.done{border-radius:14px;padding:14px;font-size:15px;line-height:1.7}
+.done.ok{background:#dff3e6;color:#0f5c34}
+.done.no{background:#fbe9e7;color:#8c1d15}
+.err{color:#b3261e;font-size:14px}
+</style>
+</head>
+<body>
+<div class="top"><img src="logo.png" alt=""><div><b>أصيل للألمنيوم والزجاج</b><span>Aseel Aluminium &amp; Glass LLC · صفحة اعتماد للعميل</span></div></div>
+<main id="m"><p class="muted">جارٍ التحميل…</p></main>
+<script>
+(function () {
+  var URL_ = "{{SB_URL}}", KEY = "{{SB_KEY}}";
+  var tok = (location.hash.match(/t=([A-Za-z0-9]+)/) || [])[1] || "";
+  var m = document.getElementById("m");
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function money(v) { return Number(v || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  function rpc(name, args) {
+    return fetch(URL_ + "/rest/v1/rpc/" + name, { method: "POST", headers: { apikey: KEY, "Content-Type": "application/json" }, body: JSON.stringify(args) })
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error((j && j.message) || "error"); return j; }); });
+  }
+  function line(l, v, cls) { var r = el("div", "row" + (cls ? " " + cls : "")); r.appendChild(el("span", "", l)); r.appendChild(el("span", "num", v)); return r; }
+  function show(d) {
+    m.textContent = "";
+    if (!d) { m.appendChild(el("p", "err", "الرابط غير صحيح أو انتهى. اطلب رابطاً جديداً من أصيل.")); return; }
+    if (d.gone) { m.appendChild(el("p", "err", "هذه الإضافة لم تعد موجودة.")); return; }
+    m.appendChild(el("h1", "", "طلب اعتماد إضافة" + (d.ref ? " " + d.ref : "")));
+    m.appendChild(el("p", "muted", [d.site, d.client].filter(Boolean).join(" · ")));
+    var c = el("div", "card");
+    c.appendChild(el("div", "", d.desc || "—"));
+    if (d.work) c.appendChild(line("العمل", d.work));
+    if (d.date) c.appendChild(line("التاريخ", d.date));
+    if (d.vat) { var net = Math.round((d.gross / 1.05) * 100) / 100; c.appendChild(line("قبل الضريبة", money(net))); c.appendChild(line("الضريبة 5%", money(d.gross - net))); }
+    c.appendChild(line("المبلغ (درهم)", money(d.gross), "total"));
+    m.appendChild(c);
+    if (d.answer) {
+      var box = el("div", "done " + (d.answer === "ok" ? "ok" : "no"));
+      box.appendChild(el("b", "", d.answer === "ok" ? "✓ تم الاعتماد" : "تم الرفض"));
+      box.appendChild(el("div", "", "باسم " + (d.by || "") + " — " + (d.at || "")));
+      m.appendChild(box);
+      return;
+    }
+    var lb = el("label", "", "اسم المعتمِد وصفته"), inp = el("input"); inp.placeholder = "الاسم"; inp.autocomplete = "name"; lb.appendChild(inp); m.appendChild(lb);
+    var err = el("p", "err"); err.hidden = true;
+    var b = el("div", "btns"), ok = el("button", "ok", "أعتمد الإضافة"), no = el("button", "no", "أرفض");
+    function send(yes) {
+      var n = inp.value.trim();
+      if (n.length < 2) { err.textContent = "اكتب اسمك أولاً."; err.hidden = false; inp.focus(); return; }
+      ok.disabled = no.disabled = true;
+      rpc("vo_answer", { p_token: tok, p_ok: yes, p_name: n }).then(show, function () { ok.disabled = no.disabled = false; err.textContent = "تعذر الإرسال، حاول مرة أخرى."; err.hidden = false; });
+    }
+    ok.onclick = function () { send(true); }; no.onclick = function () { send(false); };
+    b.appendChild(ok); b.appendChild(no); m.appendChild(b); m.appendChild(err);
+    m.appendChild(el("p", "muted", "باعتمادك تُضاف هذه القيمة إلى قيمة المشروع، ويُسجّل اسمك ووقت الاعتماد."));
+  }
+  if (!tok) return show(null);
+  rpc("vo_get", { p_token: tok }).then(show, function () { show(null); });
+})();
+</script>
+</body>
+</html>

@@ -190,7 +190,8 @@ language sql stable security definer set search_path = public as $fn$
     'limits-setup',    to_regprocedure('public.api_take(text)') is not null,
     'stability-setup', to_regclass('public.app_errors') is not null,
     'ledger-setup',    to_regprocedure('public.custody_balances()') is not null,
-    'security2-setup', to_regprocedure('public.login_begin(text,integer,bigint)') is not null)
+    'security2-setup', to_regprocedure('public.login_begin(text,integer,bigint)') is not null,
+    'vo-setup',        to_regclass('public.vo_links') is not null)
 $fn$;
 revoke all on function public.schema_status() from public, anon;
 grant execute on function public.schema_status() to authenticated;

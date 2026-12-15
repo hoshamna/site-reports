@@ -52,6 +52,15 @@ app.addEventListener("input", (e) => {
     else sc.out = true;
   } else if (t.dataset.scp) setPath(s.scopes, t.dataset.scp, t.type === "checkbox" ? t.checked : v);
   else if (t.dataset.ex) setPath(s.extras, t.dataset.ex, t.type === "checkbox" ? t.checked : v);
+  else if (t.dataset.sb) {
+    setPath(s.subs, t.dataset.sb, v);
+    // a reply recorded: its date is today unless written
+    const x = s.subs[+t.dataset.sb.split(".")[0]];
+    if (/\.status$/.test(t.dataset.sb)) {
+      if (["ok", "okc", "rej"].includes(v) && !x.replyDate) x.replyDate = today();
+      if (v === "sub" && !x.subDate) x.subDate = today();
+    }
+  }
   else if (t.dataset.sms) {
     const [i, j, k] = t.dataset.sms.split(".");
     const sc = (s.scopes || [])[+i];
@@ -254,7 +263,7 @@ app.addEventListener("change", (e) => {
   }
   if (
     e.target.matches(
-      "[data-f],[data-i],[data-p],[data-u],[data-rq],[data-un],[data-fl],[data-iv],[data-sc],[data-lb],[data-oc],[data-is],select[data-ph],[data-scp],[data-sms],[data-ex]",
+      "[data-f],[data-i],[data-p],[data-u],[data-rq],[data-un],[data-fl],[data-iv],[data-sc],[data-lb],[data-oc],[data-is],select[data-ph],[data-scp],[data-sms],[data-ex],[data-sb]",
     )
   ) {
     clearTimeout(S.chgT);
@@ -1102,6 +1111,47 @@ app.addEventListener("click", async (e) => {
     s.extras.push({ id: uid(), date: today(), desc: "", gross: "", vat: true, ref: "", status: "wait", scope: "" });
     save(s);
     render();
+  } else if (a === "addsub") {
+    s.subs = s.subs || [];
+    const k = s.subs.filter((x) => /^SD-/.test(x.code || "")).length + 1;
+    s.subs.push({ id: uid(), code: "SD-" + String(k).padStart(2, "0"), title: "", kind: "sd", rev: 0, subDate: "", status: "prep", replyDate: "", note: "" });
+    save(s);
+    render();
+  } else if (a === "subrev") {
+    // the consultant rejected it or asked for changes: the next revision goes back to him
+    const x = (s.subs || []).find((e) => e.id === id);
+    if (!x) return;
+    x.hist = (x.hist || []).concat({ rev: x.rev, subDate: x.subDate, status: x.status, replyDate: x.replyDate, note: x.note });
+    Object.assign(x, { rev: n(x.rev) + 1, status: "sub", subDate: today(), replyDate: "", note: "" });
+    save(s);
+    render();
+  } else if (a === "delsub")
+    arm(id, () => {
+      s.subs = (s.subs || []).filter((x) => x.id !== id);
+      save(s);
+    });
+  else if (a === "volink") {
+    const x = (s.extras || []).find((e) => e.id === id);
+    if (!x || !window.__vo) return;
+    if (!n(x.gross) || !String(x.desc || "").trim()) return toast("اكتب البيان والمبلغ أولاً");
+    b.disabled = true;
+    try {
+      // the extra must be on the server before the link can reach it
+      flushAll();
+      const t0 = Date.now();
+      while (saveState.pending > 0 && Date.now() - t0 < 10000) await new Promise((r) => setTimeout(r, 150));
+      const tok = await window.__vo.create(s.id, x.id);
+      const url = location.origin + location.pathname.replace(/[^/]*$/, "") + "vo.html#t=" + tok;
+      const text = `${tr("طلب اعتماد إضافة")} — ${s.name || ""}: ${x.desc || ""} (${money(n(x.gross))} ${tr("درهم")})`;
+      if (navigator.share) await navigator.share({ title: tr("طلب اعتماد إضافة"), text, url }).catch(() => {});
+      else {
+        await navigator.clipboard.writeText(text + "\n" + url);
+        toast("✓ نُسخ الرابط — الصقه في واتساب العميل");
+      }
+    } catch (e) {
+      toast(tr("تعذر إنشاء الرابط") + ": " + ((e && e.message) || ""));
+    }
+    b.disabled = false;
   } else if (a === "delextra")
     arm(id, () => {
       s.extras = (s.extras || []).filter((x) => x.id !== id);

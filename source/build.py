@@ -36,7 +36,13 @@ def build():
         page = page.replace(key, value)
     version = hashlib.sha256(page.encode("utf8")).hexdigest()[:10]
     sw = read(WEB / "sw.template.js").replace("{{VERSION}}", version)
-    return {"index.html": page, "sw.js": sw, "manifest.json": read(WEB / "manifest.json")}
+    # the client's approval page (no sign-in): the same Supabase project, read from the data layer
+    import re
+    acc = read(WEB / "data-layer" / "01-accounts.js")
+    url = re.search(r'SB_URL="([^"]+)"', acc).group(1)
+    key = re.search(r'SB_KEY="([^"]+)"', acc).group(1)
+    vo = read(WEB / "vo.template.html").replace("{{SB_URL}}", url).replace("{{SB_KEY}}", key)
+    return {"index.html": page, "sw.js": sw, "manifest.json": read(WEB / "manifest.json"), "vo.html": vo}
 
 
 def main():

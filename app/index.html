@@ -764,7 +764,7 @@ body.with-nav .toast{bottom:calc(88px + env(safe-area-inset-bottom,0px))!importa
   del:async id=>{ await fn("accounts",{action:"delete",id}); await refresh(); }
  };
 // ---- collections: cache + realtime (sites = sites + site_fin) ----
-const FIN = ["total", "payments", "purchases", "labor", "otherCosts", "quotes", "quoteNo", "schedule", "scopes", "extras"];
+const FIN = ["total", "payments", "purchases", "labor", "otherCosts", "quotes", "quoteNo", "schedule", "scopes", "extras", "retPct", "maintMonths", "handoverDate", "ipcs"];
 const tables = {};
 /* Every row of a table, page after page (Dec 2026 review): the server answers at most 1000 rows to one request and does
    not say when there are more, so a single request would silently drop rows past the thousandth (wrong balances). Pages
@@ -1047,6 +1047,15 @@ const db = {
         return () => t.docSubs.delete(f);
       },
     };
+  },
+};
+
+// a link the client opens to approve or reject an extra (admins only; the token is made on the server)
+window.__vo = {
+  create: async (site, extra) => {
+    const { data, error } = await sb.rpc("vo_create", { p_site: site, p_extra: extra });
+    if (error) throw err(error);
+    return data;
   },
 };
 
@@ -1454,6 +1463,7 @@ const TABS = [
   ["items", "المطلوبات", "📋"],
   ["photos", "الصور", "📷"],
   ["issues", "المشاكل", "⚠️"],
+  ["subs", "الاعتمادات", "📐"],
   ["money", "المالية", "💰"],
   ["purchases", "المشتريات", "🧾"],
   ["profit", "الربح", "📈"],
@@ -2565,6 +2575,24 @@ Object.entries({
   "لم يُحفظ: المبلغ يجب أن يكون رقماً غير سالب": "Not saved: the amount must be a number, not negative",
   "يحتاج حسابك رمزاً جديداً بعد تحديث الأمان. اطلب من الإدارة أن تعطيك رمزاً جديداً": "After the security update your account needs a new PIN. Ask the management for one",
   "الدفعة الثانية من الأمان": "Security, second batch",
+  "اعتماد العميل للإضافات من رابط": "Client approval of extras by link",
+  الاعتمادات: "Submittals",
+  "سجل الاعتمادات": "Submittals log",
+  "الشوب درويننق والعينات المقدمة للاستشاري": "Shop drawings and samples sent to the consultant",
+  "سجّل كل تقديم للاستشاري: رقمه، والمراجعة، وتاريخ التقديم، والحالة. يظهر تنبيه إذا تأخر الرد أكثر من 7 أيام.":
+    "Record each submission to the consultant: its number, revision, date sent and status. You are alerted when a reply takes more than 7 days.",
+  "تأخر رد الاستشاري أكثر من 7 أيام": "The consultant's reply is over 7 days late",
+  "عند الاستشاري": "With the consultant",
+  "معتمد بملاحظات": "Approved with comments",
+  "مرفوض — يُعاد": "Rejected — resubmit",
+  "قيد التحضير": "Being prepared",
+  "تقديم جديد": "New submission",
+  "تقديم مراجعة جديدة": "Submit a new revision",
+  "تاريخ التقديم": "Date sent",
+  "تاريخ الرد": "Reply date",
+  "ملاحظات الاستشاري / المطلوب": "Consultant's comments / what is needed",
+  "شوب درويننق": "Shop drawing",
+  "اعتماد مادة": "Material approval",
 }).forEach(([k, v]) => {
   if (EN[k] === undefined) EN[k] = v;
 });
@@ -3324,6 +3352,23 @@ function retSplit(s, items) {
   out.push({ id: "ret", name: `${tr("المحتجز")} ${r2s(R * 100)}%`, pct: "", trigger: "ret", amt: held });
   return out;
 }
+/* ---------- submittals (سجل الاعتمادات): shop drawings and samples sent to the consultant ---------- */
+const SUB_KIND = [
+  ["sd", "شوب درويننق"],
+  ["ms", "عينة"],
+  ["mat", "اعتماد مادة"],
+  ["other", "أخرى"],
+];
+const SUB_ST = [
+  ["prep", "قيد التحضير"],
+  ["sub", "عند الاستشاري"],
+  ["ok", "معتمد"],
+  ["okc", "معتمد بملاحظات"],
+  ["rej", "مرفوض — يُعاد"],
+];
+const daysSince = (d) => (d ? Math.floor((new Date(today() + "T12:00:00") - new Date(d + "T12:00:00")) / 864e5) : 0);
+// late: with the consultant for more than 7 days without a reply
+const subLate = (x) => x.status === "sub" && !!x.subDate && daysSince(x.subDate) > 7;
 function scopeCalc(s) {
   const ids = new Set((s.scopes || []).map((x) => x.id));
   const rows = (s.scopes || []).map((sc) => {
@@ -4504,7 +4549,7 @@ function siteView(s) {
   const openN = (s.issues || []).filter((x) => x.status !== "done").length;
   const tab = TB.map(
     ([k, l, ic]) =>
-      `<button role="tab" aria-selected="${S.tab === k}" data-act="tab" data-tab="${k}"><span class="tic">${ic}</span>${l}${k === "issues" && openN ? ` <span class="tcount num">${openN}</span>` : k === "money" && dueAlerts(s).length ? ` <i class="tdot"></i>` : ""}</button>`,
+      `<button role="tab" aria-selected="${S.tab === k}" data-act="tab" data-tab="${k}"><span class="tic">${ic}</span>${l}${k === "issues" && openN ? ` <span class="tcount num">${openN}</span>` : k === "money" && dueAlerts(s).length ? ` <i class="tdot"></i>` : k === "subs" && (s.subs || []).some(subLate) ? ` <i class="tdot"></i>` : ""}</button>`,
   ).join("");
   const info = [s.engineer, s.consultant ? tr("الاستشاري: ") + s.consultant : ""]
     .filter(Boolean)
@@ -4526,6 +4571,7 @@ function siteView(s) {
     profit: tProfit,
     photos: tPhotos,
     issues: tIssues,
+    subs: tSubs,
   }[S.tab](s);
   return (
     header(U(s.name), info) +
@@ -5072,6 +5118,35 @@ function sheetHtml(s, f) {
    }</div>
   </div>`;
 }
+function tSubs(s) {
+  const L = s.subs || [],
+    cnt = (f) => L.filter(f).length,
+    late = L.filter(subLate),
+    sel = (opts, v) => opts.map(([k, l]) => `<option value="${k}" ${v === k ? "selected" : ""}>${tr(l)}</option>`).join(""),
+    chip = (x) => (x.status === "ok" ? "done" : x.status === "okc" ? "ex" : x.status === "rej" ? "bad" : x.status === "sub" ? (subLate(x) ? "bad" : "ex") : "");
+  return `<div class="panel"><div class="row" style="justify-content:space-between"><h2>${tr("سجل الاعتمادات")}</h2><span class="small muted">${tr("الشوب درويننق والعينات المقدمة للاستشاري")}</span></div>
+   ${
+     L.length
+       ? `<div class="stats" style="grid-template-columns:repeat(3,minmax(0,1fr))"><div class="stat"><span class="small muted">${tr("معتمد")}</span><b class="num">${cnt((x) => x.status === "ok" || x.status === "okc")}</b></div><div class="stat"><span class="small muted">${tr("عند الاستشاري")}</span><b class="num">${cnt((x) => x.status === "sub")}</b></div><div class="stat"><span class="small muted">${tr("مرفوض — يُعاد")}</span><b class="num">${cnt((x) => x.status === "rej")}</b></div></div>`
+       : `<p class="small muted" style="margin:0">${tr("سجّل كل تقديم للاستشاري: رقمه، والمراجعة، وتاريخ التقديم، والحالة. يظهر تنبيه إذا تأخر الرد أكثر من 7 أيام.")}</p>`
+   }
+   ${late.length ? `<div class="notice small" style="border:1px solid var(--bad)">⚠️ ${tr("تأخر رد الاستشاري أكثر من 7 أيام")}: ${late.map((x) => `<b>${esc(x.code || x.title || "")}</b> (<span class="num">${daysSince(x.subDate)}</span> ${tr("يوماً")})`).join(" · ")}</div>` : ""}
+   <div class="list">${L.map(
+     (x, i) => `<div class="entry sub">
+    <div class="full row" style="justify-content:space-between"><b><bdi dir="ltr">${esc(x.code || "")}</bdi>${x.code && x.title ? " · " : ""}${esc(x.title || (x.code ? "" : tr("تقديم جديد")))}${x.rev !== "" && x.rev != null ? ` <span class="small muted">Rev.<span class="num">${esc(x.rev)}</span></span>` : ""}</b><span class="chip ${chip(x)}">${tr((SUB_ST.find((t) => t[0] === x.status) || SUB_ST[0])[1])}${subLate(x) ? ` · <span class="num">${daysSince(x.subDate)}</span> ${tr("يوماً")}` : ""}</span></div>
+    <label>${tr("الرقم")}<input id="sb-${x.id}-c" data-sb="${i}.code" dir="ltr" value="${esc(x.code || "")}" placeholder="SD-01"></label>
+    <label>${tr("المراجعة Rev.")}<input id="sb-${x.id}-r" data-sb="${i}.rev" type="number" inputmode="numeric" min="0" value="${esc(x.rev ?? "")}" placeholder="0"></label>
+    <label class="full">${tr("الموضوع")}<input id="sb-${x.id}-t" data-sb="${i}.title" value="${esc(x.title || "")}" placeholder="${tr("مثلاً: شوب درويننق النوافذ")}"></label>
+    <label>${tr("النوع")}<select id="sb-${x.id}-k" data-sb="${i}.kind">${sel(SUB_KIND, x.kind || "sd")}</select></label>
+    <label>${tr("الحالة")}<select id="sb-${x.id}-s" data-sb="${i}.status">${sel(SUB_ST, x.status || "prep")}</select></label>
+    <label>${tr("تاريخ التقديم")}<input id="sb-${x.id}-d" data-sb="${i}.subDate" type="date" value="${esc(x.subDate || "")}"></label>
+    <label>${tr("تاريخ الرد")}<input id="sb-${x.id}-a" data-sb="${i}.replyDate" type="date" value="${esc(x.replyDate || "")}"></label>
+    <label class="full">${tr("ملاحظات الاستشاري / المطلوب")}<input id="sb-${x.id}-n" data-sb="${i}.note" value="${esc(x.note || "")}"></label>
+    ${x.status === "rej" || x.status === "okc" ? `<div class="full"><button class="small" data-act="subrev" data-id="${x.id}">↻ ${tr("تقديم مراجعة جديدة")} Rev.<span class="num">${n(x.rev) + 1}</span></button></div>` : ""}
+    <div class="full"><button class="ghost danger small ${S.armed === x.id ? "armed" : ""}" data-act="delsub" data-id="${x.id}">${S.armed === x.id ? tr("تأكيد الحذف") : tr("حذف")}</button></div></div>`,
+   ).join("")}</div>
+   <div class="row"><button class="primary" data-act="addsub">+ ${tr("تقديم جديد")}</button></div></div>`;
+}
 function tIssues(s) {
   s.issues = s.issues || [];
   const open = s.issues.filter((x) => x.status !== "done").length;
@@ -5218,6 +5293,16 @@ function extrasHtml(s) {
      }
      <label style="flex-direction:row;align-items:center;gap:8px;align-self:end"><input type="checkbox" id="ex-${x.id}-v" data-ex="${i}.vat" style="width:auto" ${x.vat === false ? "" : "checked"}> ${tr("المبلغ يشمل ضريبة 5%")}</label>
      <p class="full small muted" style="margin:0">${tr("المستلم")} <span class="num">${money(r.recv)}</span> · ${tr("الباقي")} <span class="num">${money(r.ok ? r.left : 0)}</span></p>
+     ${
+       x.clientAns
+         ? `<p class="full small" style="margin:0;color:${x.clientAns === "ok" ? "var(--good)" : "var(--bad)"}">${x.clientAns === "ok" ? tr("✓ اعتمدها العميل") : tr("✕ رفضها العميل")}: <b>${esc(x.clientBy || "")}</b> · <span class="num">${esc(x.clientAt || "")}</span></p>`
+         : ""
+     }
+     ${
+       !r.ok && isAdmin() && S.mode === "db"
+         ? `<div class="full"><button class="small" data-act="volink" data-id="${x.id}">📤 ${tr("رابط اعتماد للعميل")}</button> <span class="small muted">${tr("يفتحه العميل بدون تسجيل دخول، ويعتمد أو يرفض باسمه")}</span></div>`
+         : ""
+     }
      <div class="full"><button class="ghost danger small ${S.armed === x.id ? "armed" : ""}" data-act="delextra" data-id="${x.id}">${S.armed === x.id ? tr("تأكيد الحذف") : tr("حذف")}</button></div></div>`;
            })
            .join("")}</div>`
@@ -5836,6 +5921,15 @@ app.addEventListener("input", (e) => {
     else sc.out = true;
   } else if (t.dataset.scp) setPath(s.scopes, t.dataset.scp, t.type === "checkbox" ? t.checked : v);
   else if (t.dataset.ex) setPath(s.extras, t.dataset.ex, t.type === "checkbox" ? t.checked : v);
+  else if (t.dataset.sb) {
+    setPath(s.subs, t.dataset.sb, v);
+    // a reply recorded: its date is today unless written
+    const x = s.subs[+t.dataset.sb.split(".")[0]];
+    if (/\.status$/.test(t.dataset.sb)) {
+      if (["ok", "okc", "rej"].includes(v) && !x.replyDate) x.replyDate = today();
+      if (v === "sub" && !x.subDate) x.subDate = today();
+    }
+  }
   else if (t.dataset.sms) {
     const [i, j, k] = t.dataset.sms.split(".");
     const sc = (s.scopes || [])[+i];
@@ -6038,7 +6132,7 @@ app.addEventListener("change", (e) => {
   }
   if (
     e.target.matches(
-      "[data-f],[data-i],[data-p],[data-u],[data-rq],[data-un],[data-fl],[data-iv],[data-sc],[data-lb],[data-oc],[data-is],select[data-ph],[data-scp],[data-sms],[data-ex]",
+      "[data-f],[data-i],[data-p],[data-u],[data-rq],[data-un],[data-fl],[data-iv],[data-sc],[data-lb],[data-oc],[data-is],select[data-ph],[data-scp],[data-sms],[data-ex],[data-sb]",
     )
   ) {
     clearTimeout(S.chgT);
@@ -6886,6 +6980,47 @@ app.addEventListener("click", async (e) => {
     s.extras.push({ id: uid(), date: today(), desc: "", gross: "", vat: true, ref: "", status: "wait", scope: "" });
     save(s);
     render();
+  } else if (a === "addsub") {
+    s.subs = s.subs || [];
+    const k = s.subs.filter((x) => /^SD-/.test(x.code || "")).length + 1;
+    s.subs.push({ id: uid(), code: "SD-" + String(k).padStart(2, "0"), title: "", kind: "sd", rev: 0, subDate: "", status: "prep", replyDate: "", note: "" });
+    save(s);
+    render();
+  } else if (a === "subrev") {
+    // the consultant rejected it or asked for changes: the next revision goes back to him
+    const x = (s.subs || []).find((e) => e.id === id);
+    if (!x) return;
+    x.hist = (x.hist || []).concat({ rev: x.rev, subDate: x.subDate, status: x.status, replyDate: x.replyDate, note: x.note });
+    Object.assign(x, { rev: n(x.rev) + 1, status: "sub", subDate: today(), replyDate: "", note: "" });
+    save(s);
+    render();
+  } else if (a === "delsub")
+    arm(id, () => {
+      s.subs = (s.subs || []).filter((x) => x.id !== id);
+      save(s);
+    });
+  else if (a === "volink") {
+    const x = (s.extras || []).find((e) => e.id === id);
+    if (!x || !window.__vo) return;
+    if (!n(x.gross) || !String(x.desc || "").trim()) return toast("اكتب البيان والمبلغ أولاً");
+    b.disabled = true;
+    try {
+      // the extra must be on the server before the link can reach it
+      flushAll();
+      const t0 = Date.now();
+      while (saveState.pending > 0 && Date.now() - t0 < 10000) await new Promise((r) => setTimeout(r, 150));
+      const tok = await window.__vo.create(s.id, x.id);
+      const url = location.origin + location.pathname.replace(/[^/]*$/, "") + "vo.html#t=" + tok;
+      const text = `${tr("طلب اعتماد إضافة")} — ${s.name || ""}: ${x.desc || ""} (${money(n(x.gross))} ${tr("درهم")})`;
+      if (navigator.share) await navigator.share({ title: tr("طلب اعتماد إضافة"), text, url }).catch(() => {});
+      else {
+        await navigator.clipboard.writeText(text + "\n" + url);
+        toast("✓ نُسخ الرابط — الصقه في واتساب العميل");
+      }
+    } catch (e) {
+      toast(tr("تعذر إنشاء الرابط") + ": " + ((e && e.message) || ""));
+    }
+    b.disabled = false;
   } else if (a === "delextra")
     arm(id, () => {
       s.extras = (s.extras || []).filter((x) => x.id !== id);
@@ -12934,6 +13069,10 @@ async function makePdf(s, kind) {
         );
     }
     {
+      const subs = s.subs || [];
+      if (subs.length)
+        blocks.push(`<div class="rb"><h2>سجل الاعتمادات</h2><table><tr><th>الرقم</th><th>الموضوع</th><th>Rev.</th><th>التقديم</th><th>الرد</th><th>الحالة</th><th>ملاحظات</th></tr>
+      ${subs.map((x) => `<tr><td class="num"><bdi dir="ltr">${U(x.code || "—")}</bdi></td><td>${U(x.title || "—")}</td><td class="num">${U(String(x.rev ?? ""))}</td><td class="num">${U(x.subDate || "—")}</td><td class="num">${U(x.replyDate || "—")}</td><td><span class="chip ${x.status === "ok" ? "done" : x.status === "rej" || subLate(x) ? "bad" : "ex"}">${(SUB_ST.find((t) => t[0] === x.status) || SUB_ST[0])[1]}${subLate(x) ? ` · <span class="num">${daysSince(x.subDate)}</span> يوماً` : ""}</span></td><td>${U(x.note || "")}</td></tr>`).join("")}</table></div>`);
       const iss = s.issues || [];
       if (iss.length) {
         blocks.push(`<div class="rb"><h2>المشاكل الفنية — مفتوحة <span class="num">${iss.filter((x) => x.status !== "done").length}</span> / <span class="num">${iss.length}</span></h2><table><tr><th>التاريخ</th><th>الواجهة</th><th>المشكلة</th><th>المسؤول / الإجراء</th><th>الحالة</th></tr>
@@ -14253,6 +14392,10 @@ Object.entries({
   "يُحسب في إجمالي المشروع": "Counted in the project total",
   "مخفي عن العميل في التقرير، ولا يدخل في الإجمالي ولا المستحق": "Hidden from the client's report; not in the total or what is due",
   "خارج الإجمالي": "Not in total",
+  "رابط اعتماد للعميل": "Approval link for the client",
+  "يفتحه العميل بدون تسجيل دخول، ويعتمد أو يرفض باسمه": "The client opens it without signing in and approves or rejects in their name",
+  "✓ اعتمدها العميل": "✓ Approved by the client",
+  "✕ رفضها العميل": "✕ Rejected by the client",
   "المبلغ يشمل ضريبة 5%": "The amount includes 5% VAT",
   "قبل الضريبة": "Before VAT",
   الضريبة: "VAT",
@@ -14444,6 +14587,7 @@ const SCHEMA_FILES = [
   ["stability-setup", "الاستقرار: نسخة التطبيق وسجل الأخطاء"],
   ["ledger-setup", "الحسابات في الخادم: العُهد والموردون والمرتبات والضريبة"],
   ["security2-setup", "الدفعة الثانية من الأمان"],
+  ["vo-setup", "اعتماد العميل للإضافات من رابط"],
 ];
 S.schema = undefined; // undefined: not asked yet; null: the check itself is not on the server yet
 function schemaPanel() {

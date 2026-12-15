@@ -242,7 +242,7 @@ reset role;
 select pg_temp.expect((select v from r where k = 'l_stranger') = 'false', 'limits: a sign-in without an app account gets nothing');
 
 -- which setup files have run
-select pg_temp.expect((select count(*) from jsonb_each(schema_status()) where value = 'true'::jsonb) = 11, 'status: all eleven setup files are seen as run');
+select pg_temp.expect((select count(*) from jsonb_each(schema_status()) where value = 'true'::jsonb) = 12, 'status: all twelve setup files are seen as run');
 
 select pg_temp.expect((select length(value) from app_secrets where id = 'pin_pepper') = 64, 'sign-in key made once by limits-setup.sql');
 set role authenticated; set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
@@ -429,3 +429,34 @@ select pg_temp.expect((select v::jsonb -> 'editors' from r where k = 'rs_ok') ? 
   and (select (v::jsonb ->> 'gmGone')::int from r where k = 'rs_ok') = 0, 'rights: who edits invoices and who approves the payroll, by account');
 select pg_temp.expect((select (v::jsonb ->> 'gmGone')::int from r where k = 'rs_gone') = 1, 'rights: a right left with a deleted account is seen');
 select pg_temp.expect((select v from r where k = 'rs_b') = 'denied', 'rights: a buyer cannot see who holds them');
+
+-- client approval of an extra from a link
+reset role; reset request.jwt.claim.sub;
+insert into sites (id, data) values ('vo1', '{"name":"فيلا","client":"ACME LLC"}') on conflict (id) do update set data = excluded.data;
+insert into site_fin (id, data) values ('vo1', '{"scopes":[{"id":"w1","name":"Windows"}],"extras":[{"id":"x1","desc":"باب إضافي","gross":"2,100","status":"wait","scope":"w1"},{"id":"x2","desc":"other","gross":50,"status":"wait"}]}')
+  on conflict (id) do update set data = excluded.data;
+set role authenticated; set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
+do $$ begin perform vo_create('vo1', 'x1'); insert into r values ('vo_b', 'allowed'); exception when others then insert into r values ('vo_b', 'denied'); end $$;
+set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+insert into r select 'vo_tok', vo_create('vo1', 'x1');
+insert into r select 'vo_tok2', vo_create('vo1', 'x1');
+reset request.jwt.claim.sub; set role anon;
+do $$ begin perform 1 from vo_links; insert into r values ('vo_anon_tbl', 'allowed'); exception when others then insert into r values ('vo_anon_tbl', 'denied'); end $$;
+do $$ begin perform vo_create('vo1', 'x1'); insert into r values ('vo_anon_new', 'allowed'); exception when others then insert into r values ('vo_anon_new', 'denied'); end $$;
+insert into r select 'vo_get', vo_get((select v from r where k = 'vo_tok'))::text;
+insert into r select 'vo_bad', coalesce(vo_get(repeat('a', 64))::text, 'null');
+do $$ begin perform vo_answer((select v from r where k = 'vo_tok'), true, ' '); insert into r values ('vo_noname', 'allowed'); exception when others then insert into r values ('vo_noname', 'denied'); end $$;
+insert into r select 'vo_ans', vo_answer((select v from r where k = 'vo_tok'), true, 'Ali Hassan')::text;
+insert into r select 'vo_again', vo_answer((select v from r where k = 'vo_tok'), false, 'Someone Else')::text;
+reset role;
+select pg_temp.expect((select v from r where k = 'vo_b') = 'denied', 'extras link: only admins make one');
+select pg_temp.expect((select v from r where k = 'vo_tok') = (select v from r where k = 'vo_tok2') and length((select v from r where k = 'vo_tok')) = 64, 'extras link: a long token, reused while unanswered');
+select pg_temp.expect((select v from r where k = 'vo_anon_tbl') = 'denied' and (select v from r where k = 'vo_anon_new') = 'denied', 'extras link: the public cannot list links or make one');
+select pg_temp.expect((select v::jsonb ->> 'desc' from r where k = 'vo_get') = 'باب إضافي' and (select (v::jsonb ->> 'gross')::numeric from r where k = 'vo_get') = 2100
+  and (select v::jsonb ->> 'work' from r where k = 'vo_get') = 'Windows' and (select v::jsonb ->> 'client' from r where k = 'vo_get') = 'ACME LLC', 'extras link: the page gets the extra, its work and the client');
+select pg_temp.expect((select v from r where k = 'vo_bad') = 'null', 'extras link: a wrong token gets nothing');
+select pg_temp.expect((select v from r where k = 'vo_noname') = 'denied', 'extras link: a name is required');
+select pg_temp.expect((select data -> 'extras' -> 0 ->> 'status' from site_fin where id = 'vo1') = 'ok' and (select data -> 'extras' -> 0 ->> 'clientBy' from site_fin where id = 'vo1') = 'Ali Hassan'
+  and (select data -> 'extras' -> 1 ->> 'status' from site_fin where id = 'vo1') = 'wait', 'extras link: approval makes that extra approved, with the name; the other is untouched');
+select pg_temp.expect((select v::jsonb ->> 'answer' from r where k = 'vo_again') = 'ok' and (select answered_by from vo_links where token = (select v from r where k = 'vo_tok')) = 'Ali Hassan'
+  and (select amount from vo_links where token = (select v from r where k = 'vo_tok')) = 2100, 'extras link: answered once only, with the amount shown');

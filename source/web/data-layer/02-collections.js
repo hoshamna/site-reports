@@ -1,5 +1,5 @@
 // ---- collections: cache + realtime (sites = sites + site_fin) ----
-const FIN = ["total", "payments", "purchases", "labor", "otherCosts", "quotes", "quoteNo", "schedule", "scopes", "extras"];
+const FIN = ["total", "payments", "purchases", "labor", "otherCosts", "quotes", "quoteNo", "schedule", "scopes", "extras", "retPct", "maintMonths", "handoverDate", "ipcs"];
 const tables = {};
 /* Every row of a table, page after page (Dec 2026 review): the server answers at most 1000 rows to one request and does
    not say when there are more, so a single request would silently drop rows past the thousandth (wrong balances). Pages
@@ -282,6 +282,15 @@ const db = {
         return () => t.docSubs.delete(f);
       },
     };
+  },
+};
+
+// a link the client opens to approve or reject an extra (admins only; the token is made on the server)
+window.__vo = {
+  create: async (site, extra) => {
+    const { data, error } = await sb.rpc("vo_create", { p_site: site, p_extra: extra });
+    if (error) throw err(error);
+    return data;
   },
 };
 

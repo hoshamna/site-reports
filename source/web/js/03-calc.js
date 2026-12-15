@@ -269,6 +269,23 @@ function retSplit(s, items) {
   out.push({ id: "ret", name: `${tr("المحتجز")} ${r2s(R * 100)}%`, pct: "", trigger: "ret", amt: held });
   return out;
 }
+/* ---------- submittals (سجل الاعتمادات): shop drawings and samples sent to the consultant ---------- */
+const SUB_KIND = [
+  ["sd", "شوب درويننق"],
+  ["ms", "عينة"],
+  ["mat", "اعتماد مادة"],
+  ["other", "أخرى"],
+];
+const SUB_ST = [
+  ["prep", "قيد التحضير"],
+  ["sub", "عند الاستشاري"],
+  ["ok", "معتمد"],
+  ["okc", "معتمد بملاحظات"],
+  ["rej", "مرفوض — يُعاد"],
+];
+const daysSince = (d) => (d ? Math.floor((new Date(today() + "T12:00:00") - new Date(d + "T12:00:00")) / 864e5) : 0);
+// late: with the consultant for more than 7 days without a reply
+const subLate = (x) => x.status === "sub" && !!x.subDate && daysSince(x.subDate) > 7;
 function scopeCalc(s) {
   const ids = new Set((s.scopes || []).map((x) => x.id));
   const rows = (s.scopes || []).map((sc) => {

@@ -12430,7 +12430,11 @@ async function footBand(rep) {
     return null;
   }
 }
+// money in the financial and internal reports: always two decimals (63,900.90, 26,460.00), like the company's sheets
+const money2 = (v) => n(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const moneyApp = money;
 async function makePdf(s, kind) {
+  const money = kind === "fin" || kind === "pur" ? money2 : moneyApp;
   attachMarks(s);
   syncPlans(s);
   if (!window.html2canvas || !window.jspdf) throw new Error(tr("مكتبة التقرير لم تُحمّل"));

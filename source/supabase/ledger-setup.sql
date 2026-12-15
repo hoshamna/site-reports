@@ -320,7 +320,10 @@ language sql stable security definer set search_path = public as $fn$
            -- a site split into works (scopes): its value is the works' totals (net + 5% unless «vat» is false), as siteTotal()
            case when jsonb_array_length(public.js_arr(s.fin -> 'scopes')) > 0
                 then (select coalesce(sum(public.scope_total(w)), 0) from jsonb_array_elements(public.js_arr(s.fin -> 'scopes')) w)
-                else public.js_num(s.fin -> 'total') end as total,
+                else public.js_num(s.fin -> 'total') end
+           -- plus the extras the client approved (status not «wait»), at the amount asked of the client
+           + coalesce((select sum(round(public.js_num(x -> 'gross'), 2)) from jsonb_array_elements(public.js_arr(s.fin -> 'extras')) x
+                       where coalesce(x ->> 'status', '') <> 'wait'), 0) as total,
            coalesce(sum(mv.a) filter (where mv.k = 'in' and mv.d between p_from and p_to), 0) as recv_p,
            coalesce(sum(mv.a) filter (where mv.k = 'out' and mv.d between p_from and p_to), 0) as spent_p,
            coalesce(sum(mv.a) filter (where mv.k = 'in' and not (mv.d ~ '^\d{4}-\d{2}-\d{2}$' and mv.d > p_to)), 0) as recv_all,

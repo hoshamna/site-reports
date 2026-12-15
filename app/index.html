@@ -757,7 +757,7 @@ body.with-nav .toast{bottom:calc(88px + env(safe-area-inset-bottom,0px))!importa
   del:async id=>{ await fn("accounts",{action:"delete",id}); await refresh(); }
  };
 // ---- collections: cache + realtime (sites = sites + site_fin) ----
-const FIN = ["total", "payments", "purchases", "labor", "otherCosts", "quotes", "quoteNo", "schedule", "scopes"];
+const FIN = ["total", "payments", "purchases", "labor", "otherCosts", "quotes", "quoteNo", "schedule", "scopes", "extras"];
 const tables = {};
 /* Every row of a table, page after page (Dec 2026 review): the server answers at most 1000 rows to one request and does
    not say when there are more, so a single request would silently drop rows past the thousandth (wrong balances). Pages
@@ -3255,9 +3255,36 @@ function fixScopeAmounts(s) {
   });
   return ch;
 }
-function siteTotal(s) {
-  return hasScopes(s) ? r2s(s.scopes.reduce((a, sc) => a + scopeMoney(sc).total, 0)) : n(s.total);
+/* ---------- الإضافات (variations, Dec 2026) ----------
+   Extra work agreed after the quotation: date, description, amount as asked of the client (VAT included unless «vat»
+   is false), reference, and status: approved («ok») or waiting for the client. Only approved ones add to the
+   project's value; each is due in full once approved. A payment can be put on an extra (p.scope = "x:<id>"). An extra
+   may name the work it belongs to (scope), shown with it; it does not change that work's schedule. */
+const extraKey = (x) => "x:" + x.id;
+const extraOk = (x) => x.status !== "wait";
+function extraMoney(x) {
+  const total = r2s(x.gross),
+    net = x.vat === false ? total : r2s(total / 1.05);
+  return { net, vat: r2s(total - net), total };
 }
+function extrasCalc(s) {
+  const rows = (s.extras || []).map((x) => {
+    const m = extraMoney(x),
+      recv = r2s((s.payments || []).filter((p) => p.scope === extraKey(x)).reduce((a, p) => a + n(p.amount), 0));
+    return { x, ...m, ok: extraOk(x), recv, left: r2s(m.total - recv) };
+  });
+  const sum = (f) => r2s(rows.filter(f).reduce((a, r) => a + r.total, 0));
+  return { rows, okSum: sum((r) => r.ok), waitSum: sum((r) => !r.ok) };
+}
+const baseTotal = (s) => (hasScopes(s) ? r2s(s.scopes.reduce((a, sc) => a + scopeMoney(sc).total, 0)) : n(s.total));
+function siteTotal(s) {
+  return r2s(baseTotal(s) + extrasCalc(s).okSum);
+}
+// works and approved extras a payment can be put on
+const payTargets = (s) => [
+  ...(s.scopes || []).map((x) => [x.id, x.name || tr("عمل")]),
+  ...(s.extras || []).filter(extraOk).map((x) => [extraKey(x), tr("إضافة") + ": " + (x.desc || "")]),
+];
 function scopeCalc(s) {
   const ids = new Set((s.scopes || []).map((x) => x.id));
   const rows = (s.scopes || []).map((sc) => {
@@ -3280,14 +3307,17 @@ function scopeCalc(s) {
     });
     return { sc, ...m, recv, left: r2s(m.total - recv), pays, ms, pctSum: (sc.sched || []).reduce((a, x) => a + n(x.pct), 0) };
   });
+  (s.extras || []).forEach((x) => ids.add(extraKey(x)));
   const loose = (s.payments || []).filter((p) => !p.scope || !ids.has(p.scope));
   return { rows, loose, looseSum: r2s(loose.reduce((a, p) => a + n(p.amount), 0)) };
 }
 function schedule(s) {
   if (hasScopes(s)) return [];
   const c0 = calcBase(s);
-  let r = c0.received;
-  const tot = c0.total;
+  // the agreed schedule covers the contract, not the extras: their value and the payments put on them stay apart
+  const exIds = new Set((s.extras || []).map(extraKey));
+  let r = c0.received - (s.payments || []).filter((p) => exIds.has(p.scope)).reduce((a, p) => a + n(p.amount), 0);
+  const tot = baseTotal(s);
   return (s.schedule || []).map((m, i) => {
     const amt = Math.round((tot * n(m.pct)) / 100);
     const prog =
@@ -3310,11 +3340,18 @@ function schedule(s) {
   });
 }
 function dueAlerts(s) {
+  const ex = extrasCalc(s)
+    .rows.filter((r) => r.ok && r.left > 0)
+    .map((r) => ({ id: r.x.id, name: `${tr("إضافة")} — ${r.x.desc || ""}`, left: r.left, amt: r.total, due: true, st: r.recv ? "partdue" : "due" }));
   if (hasScopes(s))
-    return scopeCalc(s).rows.flatMap((r) =>
-      r.ms.filter((x) => x.due && x.left > 0).map((x) => ({ ...x, name: `${r.sc.name || tr("عمل")} — ${x.name || tr("دفعة")}`, scope: r.sc.id })),
-    );
-  return schedule(s).filter((x) => x.due && x.left > 0);
+    return scopeCalc(s)
+      .rows.flatMap((r) =>
+        r.ms.filter((x) => x.due && x.left > 0).map((x) => ({ ...x, name: `${r.sc.name || tr("عمل")} — ${x.name || tr("دفعة")}`, scope: r.sc.id })),
+      )
+      .concat(ex);
+  return schedule(s)
+    .filter((x) => x.due && x.left > 0)
+    .concat(ex);
 }
 function costs(s) {
   const lab = (s.labor || []).reduce((a, l) => a + laborAmt(l), 0),
@@ -5049,6 +5086,39 @@ function scheduleHtml(s) {
   ${sc.length && sum !== 100 ? `<div class="notice small"><bdi class="u">${lang === "en" ? `The percentages add up to <b class="num">${sum}%</b>; they must total 100%.` : `مجموع النسب <b class="num">${sum}%</b>، ويجب أن يكون 100%.`}</bdi></div>` : ""}
   <div class="row"><button data-act="addsc">+ دفعة</button>${sc.length ? "" : `<button class="primary" data-act="sctpl">استخدام 30% مقدم / 40% بعد التركيب / 30% بعد التسليم</button>`}</div></div>`;
 }
+/* ---------- الإضافات (variations) ---------- */
+function extrasHtml(s) {
+  const E = extrasCalc(s);
+  return `<div class="panel"><div class="row" style="justify-content:space-between"><h2>${tr("الإضافات")}</h2>${
+    E.rows.length ? `<span class="small">${tr("المعتمدة")} <b class="num">${money(E.okSum)}</b>${E.waitSum ? ` · ${tr("بانتظار الموافقة")} <b class="num">${money(E.waitSum)}</b>` : ""}</span>` : ""
+  }</div>
+   <p class="small muted" style="margin:0">${tr("أعمال أو مبالغ أُضيفت بعد عرض السعر. المعتمدة من العميل تُضاف إلى قيمة المشروع وتُستحق كاملة؛ التي بانتظار الموافقة تبقى خارج المطلوب.")}</p>
+   ${
+     E.rows.length
+       ? `<div class="list">${E.rows
+           .map((r, i) => {
+             const x = r.x;
+             return `<div class="entry extra">
+     <div class="full row" style="justify-content:space-between"><b>${esc(x.desc || tr("إضافة"))}</b><span class="chip ${r.ok ? (r.left <= 0 ? "done" : "bad") : "ex"}">${r.ok ? (r.left <= 0 ? tr("مدفوعة ✓") : tr("معتمدة — مستحقة")) : tr("بانتظار الموافقة")}</span></div>
+     <label>${tr("التاريخ")}<input id="ex-${x.id}-d" data-ex="${i}.date" type="date" value="${esc(x.date || "")}"></label>
+     <label>${tr("المبلغ (المطلوب من العميل)")}<input id="ex-${x.id}-g" data-ex="${i}.gross" type="number" inputmode="decimal" value="${x.gross ?? ""}" placeholder="0"></label>
+     <label class="full">${tr("البيان")}<input id="ex-${x.id}-s" data-ex="${i}.desc" value="${esc(x.desc || "")}" placeholder="${tr("مثلاً: نافذة إضافية في غرفة الخادمة")}"></label>
+     <label>${tr("المرجع")}<input id="ex-${x.id}-r" data-ex="${i}.ref" dir="ltr" value="${esc(x.ref || "")}" placeholder="VO-01"></label>
+     <label>${tr("الحالة")}<select id="ex-${x.id}-st" data-ex="${i}.status"><option value="ok" ${r.ok ? "selected" : ""}>${tr("معتمدة من العميل")}</option><option value="wait" ${r.ok ? "" : "selected"}>${tr("بانتظار الموافقة")}</option></select></label>
+     ${
+       hasScopes(s)
+         ? `<label>${tr("تخص عمل")}<select id="ex-${x.id}-w" data-ex="${i}.scope"><option value="">${tr("— الموقع كله —")}</option>${s.scopes.map((w) => `<option value="${esc(w.id)}" ${x.scope === w.id ? "selected" : ""}>${esc(w.name || tr("عمل"))}</option>`).join("")}</select></label>`
+         : ""
+     }
+     <label style="flex-direction:row;align-items:center;gap:8px;align-self:end"><input type="checkbox" id="ex-${x.id}-v" data-ex="${i}.vat" style="width:auto" ${x.vat === false ? "" : "checked"}> ${tr("المبلغ يشمل ضريبة 5%")}</label>
+     <p class="full small muted" style="margin:0">${tr("المستلم")} <span class="num">${money(r.recv)}</span> · ${tr("الباقي")} <span class="num">${money(r.ok ? r.left : 0)}</span></p>
+     <div class="full"><button class="ghost danger small ${S.armed === x.id ? "armed" : ""}" data-act="delextra" data-id="${x.id}">${S.armed === x.id ? tr("تأكيد الحذف") : tr("حذف")}</button></div></div>`;
+           })
+           .join("")}</div>`
+       : ""
+   }
+   <div class="row"><button data-act="addextra">+ ${tr("إضافة")}</button></div></div>`;
+}
 /* ---------- الأعمال (Scopes) ---------- */
 function scopesHtml(s) {
   if (!hasScopes(s))
@@ -5166,6 +5236,7 @@ function tMoney(s) {
   const c = calc(s);
   return `<div class="panel"><div class="stats"><div class="stat"><span class="small muted">إجمالي المشروع</span><b class="num">${money(c.total)}</b></div>
    <div class="stat hl"><span class="small muted">المتبقي</span><b class="num">${money(c.remaining)}</b></div></div>
+   ${(s.extras || []).length ? `<p class="small muted" style="margin:0">${tr("القيمة تشمل الإضافات المعتمدة")} <span class="num">${money(extrasCalc(s).okSum)}</span></p>` : ""}
    ${
      hasScopes(s)
        ? `<p class="small muted" style="margin:0">${tr("قيمة المشروع = مجموع الأعمال أدناه.")}</p>`
@@ -5173,6 +5244,7 @@ function tMoney(s) {
    }</div>
   ${hasScopes(s) && fixScopeAmounts(s) ? (save(s), "") : ""}${scopesHtml(s)}
   ${hasScopes(s) ? "" : scheduleHtml(s)}
+  ${extrasHtml(s)}
   <div class="panel"><h2>الدفعات المستلمة</h2>
   ${
     s.payments.length
@@ -5184,9 +5256,9 @@ function tMoney(s) {
       .join("")}</div></div>
     ${pf(i, "date", "التاريخ", p.date, "date")}${pf(i, "amount", "المبلغ (درهم)", p.amount, "number")}
     ${
-      hasScopes(s)
-        ? `<label class="full">${tr("هذه الدفعة لأي عمل؟")}<select id="p-${i}-scope" data-p="${i}.scope"><option value="" ${!p.scope || !s.scopes.some((x) => x.id === p.scope) ? "selected" : ""}>${tr("— غير موزعة —")}</option>${s.scopes
-            .map((x) => `<option value="${esc(x.id)}" ${p.scope === x.id ? "selected" : ""}>${esc(x.name || tr("عمل"))}</option>`)
+      payTargets(s).length
+        ? `<label class="full">${tr("هذه الدفعة لأي عمل؟")}<select id="p-${i}-scope" data-p="${i}.scope"><option value="" ${!p.scope || !payTargets(s).some(([k]) => k === p.scope) ? "selected" : ""}>${tr(hasScopes(s) ? "— غير موزعة —" : "— العقد —")}</option>${payTargets(s)
+            .map(([k, l]) => `<option value="${esc(k)}" ${p.scope === k ? "selected" : ""}>${esc(l)}</option>`)
             .join("")}</select></label>`
         : ""
     }
@@ -5648,6 +5720,7 @@ app.addEventListener("input", (e) => {
   else if (t.dataset.is) setPath(s.issues, t.dataset.is, v);
   else if (t.dataset.sc) setPath(s.schedule, t.dataset.sc, t.type === "checkbox" ? t.checked : v);
   else if (t.dataset.scp) setPath(s.scopes, t.dataset.scp, t.type === "checkbox" ? t.checked : v);
+  else if (t.dataset.ex) setPath(s.extras, t.dataset.ex, t.type === "checkbox" ? t.checked : v);
   else if (t.dataset.sms) {
     const [i, j, k] = t.dataset.sms.split(".");
     const sc = (s.scopes || [])[+i];
@@ -5850,7 +5923,7 @@ app.addEventListener("change", (e) => {
   }
   if (
     e.target.matches(
-      "[data-f],[data-i],[data-p],[data-u],[data-rq],[data-un],[data-fl],[data-iv],[data-sc],[data-lb],[data-oc],[data-is],select[data-ph],[data-scp],[data-sms]",
+      "[data-f],[data-i],[data-p],[data-u],[data-rq],[data-un],[data-fl],[data-iv],[data-sc],[data-lb],[data-oc],[data-is],select[data-ph],[data-scp],[data-sms],[data-ex]",
     )
   ) {
     clearTimeout(S.chgT);
@@ -6693,7 +6766,17 @@ app.addEventListener("click", async (e) => {
     } else s.scopes.push(sc);
     save(s);
     render();
-  } else if (a === "delscope")
+  } else if (a === "addextra") {
+    s.extras = s.extras || [];
+    s.extras.push({ id: uid(), date: today(), desc: "", gross: "", vat: true, ref: "", status: "wait", scope: "" });
+    save(s);
+    render();
+  } else if (a === "delextra")
+    arm(id, () => {
+      s.extras = (s.extras || []).filter((x) => x.id !== id);
+      save(s);
+    });
+  else if (a === "delscope")
     arm(id, () => {
       s.scopes = (s.scopes || []).filter((x) => x.id !== id);
       if (!s.scopes.length) {
@@ -12501,6 +12584,16 @@ async function makePdf(s, kind) {
     ${r.ms.map((m, i) => `<tr><td class="num">${i + 1}</td><td>${U(m.name || "دفعة")}</td><td class="num">${n(m.pct)}%</td><td>${tr((SCOPE_TRIG.find((t) => t[0] === m.trigger) || SCOPE_TRIG[2])[1])}${m.trigger === "progress" ? ` <span class="num">${n(m.at)}%</span>` : ""}</td><td class="num">${money(m.amt)}</td><td class="num">${money(m.paid)}</td><td class="num">${money(m.left)}</td><td><span class="chip ${m.st === "paid" ? "done" : m.st === "due" || m.st === "partdue" ? "bad" : "ex"}">${SCST[m.st][0]}</span></td></tr>`).join("")}</table></div>`),
         );
     }
+    if ((s.extras || []).length) {
+      // extras: the contract, plus the approved extras, is the full value; those awaiting approval are listed apart
+      const E = extrasCalc(s);
+      blocks.push(`<div class="rb"><h2>الإضافات</h2><table><tr><th>التاريخ</th><th>البيان</th><th>المرجع</th><th>الحالة</th><th>المبلغ</th><th>المستلم</th><th>الباقي</th></tr>
+    ${E.rows.map((r) => `<tr><td class="num">${U(r.x.date || "—")}</td><td>${U(r.x.desc || "—")}${r.x.scope && (s.scopes || []).find((w) => w.id === r.x.scope) ? ` <span style="color:#5d6b73">(${U(s.scopes.find((w) => w.id === r.x.scope).name || "")})</span>` : ""}</td><td class="num"><bdi dir="ltr">${U(r.x.ref || "—")}</bdi></td><td>${r.ok ? "معتمدة" : "بانتظار الموافقة"}</td><td class="num">${money(r.total)}</td><td class="num">${r.recv ? money(r.recv) : "—"}</td><td class="num"><b>${r.ok ? money(r.left) : "—"}</b></td></tr>`).join("")}
+    <tr><th colspan="4">قيمة العقد</th><th class="num" colspan="3">${money(baseTotal(s))}</th></tr>
+    <tr><th colspan="4">+ الإضافات المعتمدة</th><th class="num" colspan="3">${money(E.okSum)}</th></tr>
+    <tr><th colspan="4">= القيمة الكاملة للمشروع</th><th class="num" colspan="3">${money(siteTotal(s))}</th></tr>
+    ${E.waitSum ? `<tr><td colspan="4">إضافات بانتظار موافقة العميل (غير داخلة في المطلوب)</td><td class="num" colspan="3">${money(E.waitSum)}</td></tr>` : ""}</table></div>`);
+    }
     {
       const sc = schedule(s);
       if (sc.length)
@@ -12508,8 +12601,8 @@ async function makePdf(s, kind) {
     ${sc.map((m, i) => `<tr><td class="num">${i + 1}</td><td>${U(m.name || "دفعة")}</td><td class="num">${n(m.pct)}%</td><td>${(TRIG.find((t) => t[0] === m.trigger) || [])[1] || ""}${m.trigger === "progress" ? ` <span class="num">${n(m.at)}%</span>` : ""}</td><td class="num">${money(m.amt)}</td><td class="num">${money(m.paid)}</td><td class="num">${money(m.left)}</td><td><span class="chip ${m.st === "paid" ? "done" : m.st === "due" || m.st === "partdue" ? "bad" : "ex"}">${SCST[m.st][0]}</span></td></tr>`).join("")}</table></div>`);
     }
     if (s.payments.length)
-      blocks.push(`<div class="rb"><h2>الدفعات المستلمة</h2><table><tr><th>#</th><th>التاريخ</th><th>طريقة الدفع</th><th>رقم الشيك / المرجع</th><th>البنك</th><th>${hasScopes(s) ? "العمل" : "البيان"}</th><th>المبلغ</th></tr>
-    ${s.payments.map((p, i) => `<tr><td class="num">${i + 1}</td><td class="num">${U(p.date)}</td><td>${PM[pmOf(p)][0]}</td><td class="num">${U((pmOf(p) === "cheque" ? p.chequeNo : p.ref) || "—")}</td><td>${U(pmOf(p) === "cash" ? "—" : p.bank || "—")}</td><td>${hasScopes(s) ? U(((s.scopes || []).find((x) => x.id === p.scope) || {}).name || "غير موزعة") : U(p.note || "—")}</td><td class="num">${money(p.amount)}</td></tr>`).join("")}
+      blocks.push(`<div class="rb"><h2>الدفعات المستلمة</h2><table><tr><th>#</th><th>التاريخ</th><th>طريقة الدفع</th><th>رقم الشيك / المرجع</th><th>البنك</th><th>${payTargets(s).length ? "العمل" : "البيان"}</th><th>المبلغ</th></tr>
+    ${s.payments.map((p, i) => `<tr><td class="num">${i + 1}</td><td class="num">${U(p.date)}</td><td>${PM[pmOf(p)][0]}</td><td class="num">${U((pmOf(p) === "cheque" ? p.chequeNo : p.ref) || "—")}</td><td>${U(pmOf(p) === "cash" ? "—" : p.bank || "—")}</td><td>${payTargets(s).length ? U((payTargets(s).find(([k]) => k === p.scope) || [0, hasScopes(s) ? "غير موزعة" : "العقد"])[1]) : U(p.note || "—")}</td><td class="num">${money(p.amount)}</td></tr>`).join("")}
     <tr><th colspan="6">الإجمالي المستلم</th><th class="num">${money(c.received)}</th></tr><tr><th colspan="6">المتبقي من قيمة المشروع</th><th class="num">${money(c.remaining)}</th></tr></table></div>`);
     {
       const auto =
@@ -13991,6 +14084,22 @@ Object.entries({
   "اختر تاريخين صحيحين، البداية قبل النهاية": "Choose two valid dates, the start before the end",
   "قيمة المشروع = مجموع الأعمال أدناه.": "The project value is the sum of the works below.",
   "قيمة عرض السعر (المطلوب من العميل)": "Quotation value (what the client pays)",
+  الإضافات: "Extras",
+  إضافة: "Extra",
+  المعتمدة: "Approved",
+  "بانتظار الموافقة": "Awaiting approval",
+  "أعمال أو مبالغ أُضيفت بعد عرض السعر. المعتمدة من العميل تُضاف إلى قيمة المشروع وتُستحق كاملة؛ التي بانتظار الموافقة تبقى خارج المطلوب.":
+    "Work or amounts added after the quotation. Those the client approved add to the project value and are due in full; those awaiting approval stay out of what is asked.",
+  "معتمدة — مستحقة": "Approved — due",
+  "مدفوعة ✓": "Paid ✓",
+  "المبلغ (المطلوب من العميل)": "Amount (what the client pays)",
+  "مثلاً: نافذة إضافية في غرفة الخادمة": "e.g. an extra window in the maid's room",
+  المرجع: "Reference",
+  "معتمدة من العميل": "Approved by the client",
+  "تخص عمل": "For work",
+  "— الموقع كله —": "— Whole site —",
+  "— العقد —": "— Contract —",
+  "القيمة تشمل الإضافات المعتمدة": "The value includes approved extras",
   "المبلغ يشمل ضريبة 5%": "The amount includes 5% VAT",
   "قبل الضريبة": "Before VAT",
   الضريبة: "VAT",

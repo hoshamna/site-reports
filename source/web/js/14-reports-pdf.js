@@ -341,6 +341,16 @@ async function makePdf(s, kind) {
     ${r.ms.map((m, i) => `<tr><td class="num">${i + 1}</td><td>${U(m.name || "دفعة")}</td><td class="num">${n(m.pct)}%</td><td>${tr((SCOPE_TRIG.find((t) => t[0] === m.trigger) || SCOPE_TRIG[2])[1])}${m.trigger === "progress" ? ` <span class="num">${n(m.at)}%</span>` : ""}</td><td class="num">${money(m.amt)}</td><td class="num">${money(m.paid)}</td><td class="num">${money(m.left)}</td><td><span class="chip ${m.st === "paid" ? "done" : m.st === "due" || m.st === "partdue" ? "bad" : "ex"}">${SCST[m.st][0]}</span></td></tr>`).join("")}</table></div>`),
         );
     }
+    if ((s.extras || []).length) {
+      // extras: the contract, plus the approved extras, is the full value; those awaiting approval are listed apart
+      const E = extrasCalc(s);
+      blocks.push(`<div class="rb"><h2>الإضافات</h2><table><tr><th>التاريخ</th><th>البيان</th><th>المرجع</th><th>الحالة</th><th>المبلغ</th><th>المستلم</th><th>الباقي</th></tr>
+    ${E.rows.map((r) => `<tr><td class="num">${U(r.x.date || "—")}</td><td>${U(r.x.desc || "—")}${r.x.scope && (s.scopes || []).find((w) => w.id === r.x.scope) ? ` <span style="color:#5d6b73">(${U(s.scopes.find((w) => w.id === r.x.scope).name || "")})</span>` : ""}</td><td class="num"><bdi dir="ltr">${U(r.x.ref || "—")}</bdi></td><td>${r.ok ? "معتمدة" : "بانتظار الموافقة"}</td><td class="num">${money(r.total)}</td><td class="num">${r.recv ? money(r.recv) : "—"}</td><td class="num"><b>${r.ok ? money(r.left) : "—"}</b></td></tr>`).join("")}
+    <tr><th colspan="4">قيمة العقد</th><th class="num" colspan="3">${money(baseTotal(s))}</th></tr>
+    <tr><th colspan="4">+ الإضافات المعتمدة</th><th class="num" colspan="3">${money(E.okSum)}</th></tr>
+    <tr><th colspan="4">= القيمة الكاملة للمشروع</th><th class="num" colspan="3">${money(siteTotal(s))}</th></tr>
+    ${E.waitSum ? `<tr><td colspan="4">إضافات بانتظار موافقة العميل (غير داخلة في المطلوب)</td><td class="num" colspan="3">${money(E.waitSum)}</td></tr>` : ""}</table></div>`);
+    }
     {
       const sc = schedule(s);
       if (sc.length)
@@ -348,8 +358,8 @@ async function makePdf(s, kind) {
     ${sc.map((m, i) => `<tr><td class="num">${i + 1}</td><td>${U(m.name || "دفعة")}</td><td class="num">${n(m.pct)}%</td><td>${(TRIG.find((t) => t[0] === m.trigger) || [])[1] || ""}${m.trigger === "progress" ? ` <span class="num">${n(m.at)}%</span>` : ""}</td><td class="num">${money(m.amt)}</td><td class="num">${money(m.paid)}</td><td class="num">${money(m.left)}</td><td><span class="chip ${m.st === "paid" ? "done" : m.st === "due" || m.st === "partdue" ? "bad" : "ex"}">${SCST[m.st][0]}</span></td></tr>`).join("")}</table></div>`);
     }
     if (s.payments.length)
-      blocks.push(`<div class="rb"><h2>الدفعات المستلمة</h2><table><tr><th>#</th><th>التاريخ</th><th>طريقة الدفع</th><th>رقم الشيك / المرجع</th><th>البنك</th><th>${hasScopes(s) ? "العمل" : "البيان"}</th><th>المبلغ</th></tr>
-    ${s.payments.map((p, i) => `<tr><td class="num">${i + 1}</td><td class="num">${U(p.date)}</td><td>${PM[pmOf(p)][0]}</td><td class="num">${U((pmOf(p) === "cheque" ? p.chequeNo : p.ref) || "—")}</td><td>${U(pmOf(p) === "cash" ? "—" : p.bank || "—")}</td><td>${hasScopes(s) ? U(((s.scopes || []).find((x) => x.id === p.scope) || {}).name || "غير موزعة") : U(p.note || "—")}</td><td class="num">${money(p.amount)}</td></tr>`).join("")}
+      blocks.push(`<div class="rb"><h2>الدفعات المستلمة</h2><table><tr><th>#</th><th>التاريخ</th><th>طريقة الدفع</th><th>رقم الشيك / المرجع</th><th>البنك</th><th>${payTargets(s).length ? "العمل" : "البيان"}</th><th>المبلغ</th></tr>
+    ${s.payments.map((p, i) => `<tr><td class="num">${i + 1}</td><td class="num">${U(p.date)}</td><td>${PM[pmOf(p)][0]}</td><td class="num">${U((pmOf(p) === "cheque" ? p.chequeNo : p.ref) || "—")}</td><td>${U(pmOf(p) === "cash" ? "—" : p.bank || "—")}</td><td>${payTargets(s).length ? U((payTargets(s).find(([k]) => k === p.scope) || [0, hasScopes(s) ? "غير موزعة" : "العقد"])[1]) : U(p.note || "—")}</td><td class="num">${money(p.amount)}</td></tr>`).join("")}
     <tr><th colspan="6">الإجمالي المستلم</th><th class="num">${money(c.received)}</th></tr><tr><th colspan="6">المتبقي من قيمة المشروع</th><th class="num">${money(c.remaining)}</th></tr></table></div>`);
     {
       const auto =

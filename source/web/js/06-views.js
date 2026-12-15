@@ -826,6 +826,39 @@ function scheduleHtml(s) {
   ${sc.length && sum !== 100 ? `<div class="notice small"><bdi class="u">${lang === "en" ? `The percentages add up to <b class="num">${sum}%</b>; they must total 100%.` : `مجموع النسب <b class="num">${sum}%</b>، ويجب أن يكون 100%.`}</bdi></div>` : ""}
   <div class="row"><button data-act="addsc">+ دفعة</button>${sc.length ? "" : `<button class="primary" data-act="sctpl">استخدام 30% مقدم / 40% بعد التركيب / 30% بعد التسليم</button>`}</div></div>`;
 }
+/* ---------- الإضافات (variations) ---------- */
+function extrasHtml(s) {
+  const E = extrasCalc(s);
+  return `<div class="panel"><div class="row" style="justify-content:space-between"><h2>${tr("الإضافات")}</h2>${
+    E.rows.length ? `<span class="small">${tr("المعتمدة")} <b class="num">${money(E.okSum)}</b>${E.waitSum ? ` · ${tr("بانتظار الموافقة")} <b class="num">${money(E.waitSum)}</b>` : ""}</span>` : ""
+  }</div>
+   <p class="small muted" style="margin:0">${tr("أعمال أو مبالغ أُضيفت بعد عرض السعر. المعتمدة من العميل تُضاف إلى قيمة المشروع وتُستحق كاملة؛ التي بانتظار الموافقة تبقى خارج المطلوب.")}</p>
+   ${
+     E.rows.length
+       ? `<div class="list">${E.rows
+           .map((r, i) => {
+             const x = r.x;
+             return `<div class="entry extra">
+     <div class="full row" style="justify-content:space-between"><b>${esc(x.desc || tr("إضافة"))}</b><span class="chip ${r.ok ? (r.left <= 0 ? "done" : "bad") : "ex"}">${r.ok ? (r.left <= 0 ? tr("مدفوعة ✓") : tr("معتمدة — مستحقة")) : tr("بانتظار الموافقة")}</span></div>
+     <label>${tr("التاريخ")}<input id="ex-${x.id}-d" data-ex="${i}.date" type="date" value="${esc(x.date || "")}"></label>
+     <label>${tr("المبلغ (المطلوب من العميل)")}<input id="ex-${x.id}-g" data-ex="${i}.gross" type="number" inputmode="decimal" value="${x.gross ?? ""}" placeholder="0"></label>
+     <label class="full">${tr("البيان")}<input id="ex-${x.id}-s" data-ex="${i}.desc" value="${esc(x.desc || "")}" placeholder="${tr("مثلاً: نافذة إضافية في غرفة الخادمة")}"></label>
+     <label>${tr("المرجع")}<input id="ex-${x.id}-r" data-ex="${i}.ref" dir="ltr" value="${esc(x.ref || "")}" placeholder="VO-01"></label>
+     <label>${tr("الحالة")}<select id="ex-${x.id}-st" data-ex="${i}.status"><option value="ok" ${r.ok ? "selected" : ""}>${tr("معتمدة من العميل")}</option><option value="wait" ${r.ok ? "" : "selected"}>${tr("بانتظار الموافقة")}</option></select></label>
+     ${
+       hasScopes(s)
+         ? `<label>${tr("تخص عمل")}<select id="ex-${x.id}-w" data-ex="${i}.scope"><option value="">${tr("— الموقع كله —")}</option>${s.scopes.map((w) => `<option value="${esc(w.id)}" ${x.scope === w.id ? "selected" : ""}>${esc(w.name || tr("عمل"))}</option>`).join("")}</select></label>`
+         : ""
+     }
+     <label style="flex-direction:row;align-items:center;gap:8px;align-self:end"><input type="checkbox" id="ex-${x.id}-v" data-ex="${i}.vat" style="width:auto" ${x.vat === false ? "" : "checked"}> ${tr("المبلغ يشمل ضريبة 5%")}</label>
+     <p class="full small muted" style="margin:0">${tr("المستلم")} <span class="num">${money(r.recv)}</span> · ${tr("الباقي")} <span class="num">${money(r.ok ? r.left : 0)}</span></p>
+     <div class="full"><button class="ghost danger small ${S.armed === x.id ? "armed" : ""}" data-act="delextra" data-id="${x.id}">${S.armed === x.id ? tr("تأكيد الحذف") : tr("حذف")}</button></div></div>`;
+           })
+           .join("")}</div>`
+       : ""
+   }
+   <div class="row"><button data-act="addextra">+ ${tr("إضافة")}</button></div></div>`;
+}
 /* ---------- الأعمال (Scopes) ---------- */
 function scopesHtml(s) {
   if (!hasScopes(s))
@@ -943,6 +976,7 @@ function tMoney(s) {
   const c = calc(s);
   return `<div class="panel"><div class="stats"><div class="stat"><span class="small muted">إجمالي المشروع</span><b class="num">${money(c.total)}</b></div>
    <div class="stat hl"><span class="small muted">المتبقي</span><b class="num">${money(c.remaining)}</b></div></div>
+   ${(s.extras || []).length ? `<p class="small muted" style="margin:0">${tr("القيمة تشمل الإضافات المعتمدة")} <span class="num">${money(extrasCalc(s).okSum)}</span></p>` : ""}
    ${
      hasScopes(s)
        ? `<p class="small muted" style="margin:0">${tr("قيمة المشروع = مجموع الأعمال أدناه.")}</p>`
@@ -950,6 +984,7 @@ function tMoney(s) {
    }</div>
   ${hasScopes(s) && fixScopeAmounts(s) ? (save(s), "") : ""}${scopesHtml(s)}
   ${hasScopes(s) ? "" : scheduleHtml(s)}
+  ${extrasHtml(s)}
   <div class="panel"><h2>الدفعات المستلمة</h2>
   ${
     s.payments.length
@@ -961,9 +996,9 @@ function tMoney(s) {
       .join("")}</div></div>
     ${pf(i, "date", "التاريخ", p.date, "date")}${pf(i, "amount", "المبلغ (درهم)", p.amount, "number")}
     ${
-      hasScopes(s)
-        ? `<label class="full">${tr("هذه الدفعة لأي عمل؟")}<select id="p-${i}-scope" data-p="${i}.scope"><option value="" ${!p.scope || !s.scopes.some((x) => x.id === p.scope) ? "selected" : ""}>${tr("— غير موزعة —")}</option>${s.scopes
-            .map((x) => `<option value="${esc(x.id)}" ${p.scope === x.id ? "selected" : ""}>${esc(x.name || tr("عمل"))}</option>`)
+      payTargets(s).length
+        ? `<label class="full">${tr("هذه الدفعة لأي عمل؟")}<select id="p-${i}-scope" data-p="${i}.scope"><option value="" ${!p.scope || !payTargets(s).some(([k]) => k === p.scope) ? "selected" : ""}>${tr(hasScopes(s) ? "— غير موزعة —" : "— العقد —")}</option>${payTargets(s)
+            .map(([k, l]) => `<option value="${esc(k)}" ${p.scope === k ? "selected" : ""}>${esc(l)}</option>`)
             .join("")}</select></label>`
         : ""
     }

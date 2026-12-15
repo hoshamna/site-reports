@@ -77,3 +77,24 @@ test("works: an amount typed in the quotation-number box (as first entered for J
   assert.equal(Math.round((r.ms[1].left + r.ms[2].left) * 100) / 100, 13145.35, "what is still due on Part One, over its last two instalments");
   assert.deepEqual(app.errors, []);
 });
+
+test("extras: an approved extra adds to the value and is due in full; one awaiting approval does not; a payment can go on it", async (t) => {
+  const app = await openApp(); t.after(() => app.close()); const { page } = app;
+  await app.login("هشام", "1234");
+  await app.openSite("s1");
+  await app.eval(() => { __T.S.tab = "money"; __T.render(); });
+  const before = await app.eval(() => __T.siteTotal(__T.S.sites.s1));
+  const schedBefore = await app.eval(() => JSON.stringify(__T.schedule(__T.S.sites.s1)));
+  await page.click('[data-act="addextra"]'); await page.waitForTimeout(200);
+  await page.fill('[data-ex="0.desc"]', "نافذة إضافية"); await page.fill('[data-ex="0.gross"]', "2100"); await page.waitForTimeout(500);
+  assert.equal(await app.eval(() => __T.siteTotal(__T.S.sites.s1)), before, "awaiting approval: not in the value");
+  await page.selectOption('[data-ex="0.status"]', "ok"); await page.waitForTimeout(500);
+  assert.equal(await app.eval(() => __T.siteTotal(__T.S.sites.s1)), before + 2100, "approved: in the value");
+  const dues = await app.eval(() => __T.dueAlerts(__T.S.sites.s1));
+  assert.ok(dues.some((d) => /نافذة إضافية/.test(d.name) && d.left === 2100), "due in full once approved");
+  assert.equal(await app.eval(() => JSON.stringify(__T.schedule(__T.S.sites.s1))), schedBefore, "the contract's own schedule is unchanged");
+  await app.eval(() => { const s = __T.S.sites.s1; s.payments.push({ id: "px", amount: 2100, date: "2026-12-15", method: "cash", scope: "x:" + s.extras[0].id }); __T.render(); });
+  assert.ok(!(await app.eval(() => __T.dueAlerts(__T.S.sites.s1))).some((d) => /نافذة إضافية/.test(d.name)), "paid: no longer due");
+  assert.equal(await app.eval(() => JSON.stringify(__T.schedule(__T.S.sites.s1))), schedBefore, "a payment on the extra does not count against the contract's schedule");
+  assert.deepEqual(app.errors, []);
+});

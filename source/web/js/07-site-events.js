@@ -46,6 +46,7 @@ app.addEventListener("input", (e) => {
   else if (t.dataset.is) setPath(s.issues, t.dataset.is, v);
   else if (t.dataset.sc) setPath(s.schedule, t.dataset.sc, t.type === "checkbox" ? t.checked : v);
   else if (t.dataset.scp) setPath(s.scopes, t.dataset.scp, t.type === "checkbox" ? t.checked : v);
+  else if (t.dataset.ex) setPath(s.extras, t.dataset.ex, t.type === "checkbox" ? t.checked : v);
   else if (t.dataset.sms) {
     const [i, j, k] = t.dataset.sms.split(".");
     const sc = (s.scopes || [])[+i];
@@ -248,7 +249,7 @@ app.addEventListener("change", (e) => {
   }
   if (
     e.target.matches(
-      "[data-f],[data-i],[data-p],[data-u],[data-rq],[data-un],[data-fl],[data-iv],[data-sc],[data-lb],[data-oc],[data-is],select[data-ph],[data-scp],[data-sms]",
+      "[data-f],[data-i],[data-p],[data-u],[data-rq],[data-un],[data-fl],[data-iv],[data-sc],[data-lb],[data-oc],[data-is],select[data-ph],[data-scp],[data-sms],[data-ex]",
     )
   ) {
     clearTimeout(S.chgT);
@@ -1091,7 +1092,17 @@ app.addEventListener("click", async (e) => {
     } else s.scopes.push(sc);
     save(s);
     render();
-  } else if (a === "delscope")
+  } else if (a === "addextra") {
+    s.extras = s.extras || [];
+    s.extras.push({ id: uid(), date: today(), desc: "", gross: "", vat: true, ref: "", status: "wait", scope: "" });
+    save(s);
+    render();
+  } else if (a === "delextra")
+    arm(id, () => {
+      s.extras = (s.extras || []).filter((x) => x.id !== id);
+      save(s);
+    });
+  else if (a === "delscope")
     arm(id, () => {
       s.scopes = (s.scopes || []).filter((x) => x.id !== id);
       if (!s.scopes.length) {

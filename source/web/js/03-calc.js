@@ -207,9 +207,36 @@ function fixScopeAmounts(s) {
   });
   return ch;
 }
-function siteTotal(s) {
-  return hasScopes(s) ? r2s(s.scopes.reduce((a, sc) => a + scopeMoney(sc).total, 0)) : n(s.total);
+/* ---------- الإضافات (variations, Dec 2026) ----------
+   Extra work agreed after the quotation: date, description, amount as asked of the client (VAT included unless «vat»
+   is false), reference, and status: approved («ok») or waiting for the client. Only approved ones add to the
+   project's value; each is due in full once approved. A payment can be put on an extra (p.scope = "x:<id>"). An extra
+   may name the work it belongs to (scope), shown with it; it does not change that work's schedule. */
+const extraKey = (x) => "x:" + x.id;
+const extraOk = (x) => x.status !== "wait";
+function extraMoney(x) {
+  const total = r2s(x.gross),
+    net = x.vat === false ? total : r2s(total / 1.05);
+  return { net, vat: r2s(total - net), total };
 }
+function extrasCalc(s) {
+  const rows = (s.extras || []).map((x) => {
+    const m = extraMoney(x),
+      recv = r2s((s.payments || []).filter((p) => p.scope === extraKey(x)).reduce((a, p) => a + n(p.amount), 0));
+    return { x, ...m, ok: extraOk(x), recv, left: r2s(m.total - recv) };
+  });
+  const sum = (f) => r2s(rows.filter(f).reduce((a, r) => a + r.total, 0));
+  return { rows, okSum: sum((r) => r.ok), waitSum: sum((r) => !r.ok) };
+}
+const baseTotal = (s) => (hasScopes(s) ? r2s(s.scopes.reduce((a, sc) => a + scopeMoney(sc).total, 0)) : n(s.total));
+function siteTotal(s) {
+  return r2s(baseTotal(s) + extrasCalc(s).okSum);
+}
+// works and approved extras a payment can be put on
+const payTargets = (s) => [
+  ...(s.scopes || []).map((x) => [x.id, x.name || tr("عمل")]),
+  ...(s.extras || []).filter(extraOk).map((x) => [extraKey(x), tr("إضافة") + ": " + (x.desc || "")]),
+];
 function scopeCalc(s) {
   const ids = new Set((s.scopes || []).map((x) => x.id));
   const rows = (s.scopes || []).map((sc) => {
@@ -232,14 +259,17 @@ function scopeCalc(s) {
     });
     return { sc, ...m, recv, left: r2s(m.total - recv), pays, ms, pctSum: (sc.sched || []).reduce((a, x) => a + n(x.pct), 0) };
   });
+  (s.extras || []).forEach((x) => ids.add(extraKey(x)));
   const loose = (s.payments || []).filter((p) => !p.scope || !ids.has(p.scope));
   return { rows, loose, looseSum: r2s(loose.reduce((a, p) => a + n(p.amount), 0)) };
 }
 function schedule(s) {
   if (hasScopes(s)) return [];
   const c0 = calcBase(s);
-  let r = c0.received;
-  const tot = c0.total;
+  // the agreed schedule covers the contract, not the extras: their value and the payments put on them stay apart
+  const exIds = new Set((s.extras || []).map(extraKey));
+  let r = c0.received - (s.payments || []).filter((p) => exIds.has(p.scope)).reduce((a, p) => a + n(p.amount), 0);
+  const tot = baseTotal(s);
   return (s.schedule || []).map((m, i) => {
     const amt = Math.round((tot * n(m.pct)) / 100);
     const prog =
@@ -262,11 +292,18 @@ function schedule(s) {
   });
 }
 function dueAlerts(s) {
+  const ex = extrasCalc(s)
+    .rows.filter((r) => r.ok && r.left > 0)
+    .map((r) => ({ id: r.x.id, name: `${tr("إضافة")} — ${r.x.desc || ""}`, left: r.left, amt: r.total, due: true, st: r.recv ? "partdue" : "due" }));
   if (hasScopes(s))
-    return scopeCalc(s).rows.flatMap((r) =>
-      r.ms.filter((x) => x.due && x.left > 0).map((x) => ({ ...x, name: `${r.sc.name || tr("عمل")} — ${x.name || tr("دفعة")}`, scope: r.sc.id })),
-    );
-  return schedule(s).filter((x) => x.due && x.left > 0);
+    return scopeCalc(s)
+      .rows.flatMap((r) =>
+        r.ms.filter((x) => x.due && x.left > 0).map((x) => ({ ...x, name: `${r.sc.name || tr("عمل")} — ${x.name || tr("دفعة")}`, scope: r.sc.id })),
+      )
+      .concat(ex);
+  return schedule(s)
+    .filter((x) => x.due && x.left > 0)
+    .concat(ex);
 }
 function costs(s) {
   const lab = (s.labor || []).reduce((a, l) => a + laborAmt(l), 0),

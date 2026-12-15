@@ -522,6 +522,28 @@
      "id": "x2",
      "amount": 1000,
      "date": "2026-11-06"
+    },
+    {
+     "id": "x3",
+     "amount": 2100,
+     "date": "2026-11-07",
+     "scope": "x:e1"
+    }
+   ],
+   "extras": [
+    {
+     "id": "e1",
+     "date": "2026-11-07",
+     "desc": "نافذة إضافية",
+     "gross": "2,100",
+     "vat": true,
+     "status": "ok"
+    },
+    {
+     "id": "e2",
+     "desc": "باب إضافي",
+     "gross": 999,
+     "status": "wait"
     }
    ]
   }
@@ -567,7 +589,7 @@
    "pGross": 1855
   },
   "srep": {
-   "recvP": 44375,
+   "recvP": 46475,
    "spentP": 2350,
    "sites": {
     "s1": {
@@ -602,13 +624,13 @@
     },
     "s5": {
      "name": "فيلا مقسمة إلى أعمال",
-     "total": 184380.49,
-     "recvP": 21000,
+     "total": 186480.49,
+     "recvP": 23100,
      "spentP": 0,
-     "recvAll": 21000,
+     "recvAll": 23100,
      "spentAll": 0,
      "remaining": 163380.49,
-     "profit": 184380.49
+     "profit": 186480.49
     }
    }
   }

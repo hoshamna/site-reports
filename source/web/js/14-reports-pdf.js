@@ -355,7 +355,11 @@ async function makePdf(s, kind) {
               lang === "en"
                 ? `<bdi class="u">Received <b class="num">AED ${money(c.received)}</b>, which is <b class="num">${coll}%</b> of the project value.</bdi>`
                 : `<bdi class="u">تم استلام <b class="num">${money(c.received)}</b> درهم، بنسبة <b class="num">${coll}%</b> من قيمة المشروع.</bdi>`,
-              c.remaining > 0
+              !(c.total > 0)
+                ? lang === "en"
+                  ? `<bdi class="u">The project value has not been set yet.</bdi>`
+                  : `<bdi class="u">لم تُحدد قيمة المشروع بعد.</bdi>`
+                : c.remaining > 0
                 ? lang === "en"
                   ? `<bdi class="u">The balance due is <b class="num">AED ${money(c.remaining)}</b>.</bdi>`
                   : `<bdi class="u">المبلغ المتبقي للسداد <b class="num">${money(c.remaining)}</b> درهم.</bdi>`

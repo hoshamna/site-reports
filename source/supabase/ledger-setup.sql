@@ -283,6 +283,20 @@ grant execute on function public.vat_quarter(text, text) to authenticated;
 create or replace function public.js_arr(j jsonb) returns jsonb
 language sql immutable as $fn$ select case when jsonb_typeof(j) = 'array' then j else '[]'::jsonb end $fn$;
 
+-- a work's total, as scopeMoney() in 03-calc.js: what the quotation asks of the client (gross) when given; else the
+-- value before VAT plus 5% (unless «vat» is false); else an amount typed in the quotation-number box
+create or replace function public.scope_total(w jsonb) returns numeric
+language sql immutable as $fn$
+  select case
+    when coalesce(btrim(w ->> 'gross'), '') <> '' then round(public.js_num(w -> 'gross'), 2)
+    when coalesce(btrim(w ->> 'net'), '') <> '' and public.js_num(w -> 'net') <> 0 then
+      round(public.js_num(w -> 'net'), 2)
+      + case when w -> 'vat' = 'false'::jsonb then 0
+             else round(round(public.js_num(w -> 'net'), 2) * coalesce(nullif(public.js_num(w -> 'rate'), 0), 5) / 100, 2) end
+    when coalesce(w ->> 'quoteNo', '') ~ '^\s*[0-9٠-٩][0-9٠-٩,٬.٫\s]*$' and public.js_num(w -> 'quoteNo') > 0 then round(public.js_num(w -> 'quoteNo'), 2)
+    else 0 end
+$fn$;
+
 create or replace function public.sites_report_calc(p_from text, p_to text) returns jsonb
 language sql stable security definer set search_path = public as $fn$
   with s as (
@@ -305,10 +319,7 @@ language sql stable security definer set search_path = public as $fn$
     select s.id, s.name, s.status,
            -- a site split into works (scopes): its value is the works' totals (net + 5% unless «vat» is false), as siteTotal()
            case when jsonb_array_length(public.js_arr(s.fin -> 'scopes')) > 0
-                then (select coalesce(sum(round(public.js_num(w -> 'net'), 2)
-                       + case when w -> 'vat' = 'false'::jsonb then 0
-                              else round(round(public.js_num(w -> 'net'), 2) * coalesce(nullif(public.js_num(w -> 'rate'), 0), 5) / 100, 2) end), 0)
-                      from jsonb_array_elements(public.js_arr(s.fin -> 'scopes')) w)
+                then (select coalesce(sum(public.scope_total(w)), 0) from jsonb_array_elements(public.js_arr(s.fin -> 'scopes')) w)
                 else public.js_num(s.fin -> 'total') end as total,
            coalesce(sum(mv.a) filter (where mv.k = 'in' and mv.d between p_from and p_to), 0) as recv_p,
            coalesce(sum(mv.a) filter (where mv.k = 'out' and mv.d between p_from and p_to), 0) as spent_p,

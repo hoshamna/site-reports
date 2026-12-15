@@ -1072,11 +1072,11 @@ app.addEventListener("click", async (e) => {
     render();
   } else if (a === "addscope") {
     // the first work takes the site's current value, schedule and payments, so nothing changes until it is edited
-    const sc = { id: uid(), name: "", quoteNo: "", net: 0, vat: true, status: "wait", pct: 0, sched: [] };
+    const sc = { id: uid(), name: "", quoteNo: "", gross: "", vat: true, status: "wait", pct: 0, sched: [] };
     if (!hasScopes(s)) {
       const tot = n(s.total);
       sc.name = tr("العقد الأساسي");
-      sc.net = Math.round((tot / 1.05) * 100) / 100;
+      sc.gross = tot;
       sc.sched = (s.schedule || []).map((m) => ({
         id: uid(),
         name: m.name || "",

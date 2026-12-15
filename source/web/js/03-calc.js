@@ -173,10 +173,39 @@ const SCOPE_TRIG = [
   ["progress", "عند نسبة إنجاز"],
   ["handover", "عند التسليم"],
 ];
+// a work's value is what the quotation asks of the client (gross, VAT included unless «vat» is false); the value
+// before VAT and the VAT come from it. Older entries may hold the value before VAT (net) instead. An amount typed in
+// the quotation-number box (the first works were entered so, 15 Dec 2026) counts as the gross until it is moved.
+const filled = (v) => v !== undefined && v !== null && String(v).trim() !== "";
+const isAmountText = (q) => filled(q) && /^\s*[\d\u0660-\u0669][\d\u0660-\u0669,\u066c.\u066b\s]*$/.test(String(q)) && n(q) > 0;
+function scopeGross(sc) {
+  if (filled(sc.gross)) return n(sc.gross);
+  if (filled(sc.net) && n(sc.net)) return null;
+  return isAmountText(sc.quoteNo) ? n(sc.quoteNo) : null;
+}
 function scopeMoney(sc) {
+  const rate = n(sc.rate) || 5,
+    g = scopeGross(sc);
+  if (g !== null) {
+    const total = r2s(g),
+      net = sc.vat === false ? total : r2s(total / (1 + rate / 100));
+    return { net, vat: r2s(total - net), total };
+  }
   const net = r2s(sc.net),
-    vat = sc.vat === false ? 0 : r2s((net * (n(sc.rate) || 5)) / 100);
+    vat = sc.vat === false ? 0 : r2s((net * rate) / 100);
   return { net, vat, total: r2s(net + vat) };
+}
+// an amount typed in the quotation-number box is moved to the value box (once, when the site's money tab opens)
+function fixScopeAmounts(s) {
+  let ch = false;
+  (s.scopes || []).forEach((sc) => {
+    if (!filled(sc.gross) && !(filled(sc.net) && n(sc.net)) && isAmountText(sc.quoteNo)) {
+      sc.gross = n(sc.quoteNo);
+      sc.quoteNo = "";
+      ch = true;
+    }
+  });
+  return ch;
 }
 function siteTotal(s) {
   return hasScopes(s) ? r2s(s.scopes.reduce((a, sc) => a + scopeMoney(sc).total, 0)) : n(s.total);
@@ -195,7 +224,7 @@ function scopeCalc(s) {
       // when the percentages make 100%, the last payment takes what is left, so the cents add up to the total
       const amt = full && j === L.length - 1 ? r2s(m.total - before) : r2s((m.total * n(x.pct)) / 100);
       before = r2s(before + amt);
-      const due = x.trigger === "sign" || (x.trigger === "progress" ? n(sc.pct) >= (n(x.at) || 100) : sc.status === "done"),
+      const due = x.trigger === "sign" || (x.trigger === "progress" ? (sc.status === "done" ? 100 : n(sc.pct)) >= (n(x.at) || 100) : sc.status === "done"),
         paid = r2s(Math.max(0, Math.min(r, amt)));
       r = r2s(r - paid);
       const st = paid >= amt && amt > 0 ? "paid" : due ? (paid > 0 ? "partdue" : "due") : paid > 0 ? "part" : "wait";

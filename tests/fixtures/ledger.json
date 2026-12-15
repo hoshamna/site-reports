@@ -485,7 +485,7 @@
     {
      "id": "w3",
      "name": "النوافذ",
-     "net": "60,858",
+     "gross": "63,900.90",
      "status": "make",
      "pct": 20,
      "sched": [
@@ -502,6 +502,13 @@
        "trigger": "handover"
       }
      ]
+    },
+    {
+     "id": "w4",
+     "name": "Handrail",
+     "quoteNo": "33,136.74",
+     "net": 0,
+     "status": "wait"
     }
    ],
    "payments": [
@@ -595,13 +602,13 @@
     },
     "s5": {
      "name": "فيلا مقسمة إلى أعمال",
-     "total": 151243.75,
+     "total": 184380.49,
      "recvP": 21000,
      "spentP": 0,
      "recvAll": 21000,
      "spentAll": 0,
-     "remaining": 130243.75,
-     "profit": 151243.75
+     "remaining": 163380.49,
+     "profit": 184380.49
     }
    }
   }

@@ -14,10 +14,10 @@ test("works: splitting a site keeps its value and payments, then each work has i
   assert.equal(s.scopes.length, 1, "the first work holds the whole contract");
   assert.ok(Math.abs((await app.eval(() => __T.siteTotal(__T.S.sites.s1))) - before.total) <= 0.01, "the site's value does not change");
   assert.ok(s.payments.every((p) => p.scope === s.scopes[0].id), "payments already recorded go to the first work");
-  // a second work: windows, 60,858 + VAT, 50 / 50 schedule, advance due at once
+  // a second work: windows, the quotation asks 63,900.90 of the client (VAT included), 50 / 50, advance due at once
   await page.click('[data-act="addscope"]'); await page.waitForTimeout(200);
   await page.fill('[data-scp="1.name"]', "النوافذ والفريم الثابت");
-  await page.fill('[data-scp="1.net"]', "60858"); await page.waitForTimeout(500);
+  await page.fill('[data-scp="1.gross"]', "63900.90"); await page.waitForTimeout(500);
   await page.click('[data-act="smstpl"][data-i="1"][data-t="50,50"]'); await page.waitForTimeout(300);
   const C = await app.eval(() => __T.scopeCalc(__T.S.sites.s1));
   assert.equal(C.rows[1].total, 63900.9);
@@ -54,4 +54,26 @@ test("works: the instalments add up to the work's total to the cent (the last on
   assert.equal(r.total, 81445.35);
   assert.equal(Math.round(r.ms.reduce((a, m) => a + m.amt, 0) * 100) / 100, 81445.35);
   assert.equal(r.ms[2].left, 13145.35, "what is due on handover is exactly the work's remaining amount");
+});
+
+test("works: an amount typed in the quotation-number box (as first entered for Jebel Ali) becomes the work's value; a completed work's dues are due", async (t) => {
+  const app = await openApp(); t.after(() => app.close());
+  await app.login("هشام", "1234");
+  await app.openSite("s1");
+  await app.eval(() => { const s = __T.S.sites.s1;
+    s.scopes = [
+      { id: "w1", name: "Part One", quoteNo: "81,445.35", net: 0, vat: true, status: "done", pct: 0, sched: [
+        { id: "a", name: "مقدما", pct: 20, trigger: "sign" }, { id: "b", name: "دفعة", pct: 70, trigger: "progress", at: 100 }, { id: "c", name: "دفعة", pct: 10, trigger: "handover" }] },
+      { id: "w2", name: "Sliding and fixed", quoteNo: "63,900.90", net: 0, vat: true, status: "make", pct: 20, sched: [] }];
+    s.payments = [{ id: "p1", amount: 68300, scope: "w1" }, { id: "p2", amount: 12000, scope: "w2" }];
+    __T.S.tab = "money"; __T.render(); });
+  const s = await app.eval(() => __T.S.sites.s1);
+  assert.equal(s.scopes[0].gross, 81445.35, "moved to the value box"); assert.equal(s.scopes[0].quoteNo, "");
+  assert.equal(await app.eval(() => __T.siteTotal(__T.S.sites.s1)), 145346.25);
+  const c = await app.eval(() => __T.calc(__T.S.sites.s1));
+  assert.equal(c.remaining, 145346.25 - 80300);
+  const r = (await app.eval(() => __T.scopeCalc(__T.S.sites.s1))).rows[0];
+  assert.equal(r.ms[1].due, true, "«at 100% progress» is due once the work is completed");
+  assert.equal(Math.round((r.ms[1].left + r.ms[2].left) * 100) / 100, 13145.35, "what is still due on Part One, over its last two instalments");
+  assert.deepEqual(app.errors, []);
 });

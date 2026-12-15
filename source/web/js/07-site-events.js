@@ -45,6 +45,12 @@ app.addEventListener("input", (e) => {
   else if (t.dataset.ph) setPath(s.photos, t.dataset.ph, v);
   else if (t.dataset.is) setPath(s.issues, t.dataset.is, v);
   else if (t.dataset.sc) setPath(s.schedule, t.dataset.sc, t.type === "checkbox" ? t.checked : v);
+  else if (t.dataset.scp) setPath(s.scopes, t.dataset.scp, t.type === "checkbox" ? t.checked : v);
+  else if (t.dataset.sms) {
+    const [i, j, k] = t.dataset.sms.split(".");
+    const sc = (s.scopes || [])[+i];
+    if (sc && sc.sched && sc.sched[+j]) sc.sched[+j][k] = v;
+  }
   else if (t.dataset.lb) setPath(s.labor, t.dataset.lb, v);
   else if (t.dataset.oc) setPath(s.otherCosts, t.dataset.oc, v);
   else if (t.dataset.fl) {
@@ -242,7 +248,7 @@ app.addEventListener("change", (e) => {
   }
   if (
     e.target.matches(
-      "[data-f],[data-i],[data-p],[data-u],[data-rq],[data-un],[data-fl],[data-iv],[data-sc],[data-lb],[data-oc],[data-is],select[data-ph]",
+      "[data-f],[data-i],[data-p],[data-u],[data-rq],[data-un],[data-fl],[data-iv],[data-sc],[data-lb],[data-oc],[data-is],select[data-ph],[data-scp],[data-sms]",
     )
   ) {
     clearTimeout(S.chgT);
@@ -1064,6 +1070,74 @@ app.addEventListener("click", async (e) => {
     ];
     save(s);
     render();
+  } else if (a === "addscope") {
+    // the first work takes the site's current value, schedule and payments, so nothing changes until it is edited
+    const sc = { id: uid(), name: "", quoteNo: "", net: 0, vat: true, status: "wait", pct: 0, sched: [] };
+    if (!hasScopes(s)) {
+      const tot = n(s.total);
+      sc.name = tr("العقد الأساسي");
+      sc.net = Math.round((tot / 1.05) * 100) / 100;
+      sc.sched = (s.schedule || []).map((m) => ({
+        id: uid(),
+        name: m.name || "",
+        pct: n(m.pct),
+        trigger: m.trigger === "sign" ? "sign" : m.trigger === "progress" ? "progress" : "handover",
+        at: n(m.at) || 0,
+      }));
+      s.scopes = [sc];
+      (s.payments || []).forEach((p) => {
+        if (!p.scope) p.scope = sc.id;
+      });
+    } else s.scopes.push(sc);
+    save(s);
+    render();
+  } else if (a === "delscope")
+    arm(id, () => {
+      s.scopes = (s.scopes || []).filter((x) => x.id !== id);
+      if (!s.scopes.length) {
+        // back to one value: the works' last total becomes the site's value
+        delete s.scopes;
+      }
+      save(s);
+    });
+  else if (a === "addsms") {
+    const sc = (s.scopes || [])[+b.dataset.i];
+    if (!sc) return;
+    sc.sched = sc.sched || [];
+    sc.sched.push({ id: uid(), name: "", pct: 0, trigger: "handover" });
+    save(s);
+    render();
+  } else if (a === "smstpl") {
+    const sc = (s.scopes || [])[+b.dataset.i];
+    if (!sc) return;
+    const P = b.dataset.t.split(",").map(Number),
+      names = P.length === 2 ? ["دفعة مقدمة", "عند التسليم"] : P.length === 3 ? ["دفعة مقدمة", "عند التوريد", "عند التسليم"] : P.map((_, k) => `${tr("دفعة")} ${k + 1}`);
+    sc.sched = P.map((p, k) => ({
+      id: uid(),
+      name: tr(names[k]),
+      pct: p,
+      trigger: k === 0 ? "sign" : k === P.length - 1 ? "handover" : "progress",
+      at: k === 0 || k === P.length - 1 ? 0 : Math.round((100 * k) / (P.length - 1)),
+    }));
+    save(s);
+    render();
+  } else if (a === "delsms") {
+    const sc = (s.scopes || [])[+b.dataset.i];
+    if (!sc) return;
+    arm(id, () => {
+      sc.sched = (sc.sched || []).filter((x) => x.id !== id);
+      save(s);
+    });
+  } else if (a === "splitpay") {
+    // one payment for two works: a second line with the same date, method and reference, its amount to be typed
+    const i = s.payments.findIndex((x) => x.id === id);
+    if (i < 0) return;
+    const p = s.payments[i];
+    const q = { ...p, id: uid(), amount: 0, scope: "", fileId: null, fileType: null, rv: null, invoice: null, note: (p.note || "") + " — " + tr("جزء") };
+    s.payments.splice(i + 1, 0, q);
+    save(s);
+    render();
+    toast(tr("أُضيف سطر ثانٍ لنفس الدفعة: اكتب مبلغه واختر عمله، وأنقص مبلغ السطر الأول بالقدر نفسه"));
   } else if (a === "delsc")
     arm(id, () => {
       s.schedule = s.schedule.filter((x) => x.id !== id);

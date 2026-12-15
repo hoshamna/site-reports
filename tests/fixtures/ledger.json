@@ -443,6 +443,80 @@
      "date": "2026-11-02"
     }
    ]
+  },
+  "s5": {
+   "total": 999999,
+   "scopes": [
+    {
+     "id": "w1",
+     "name": "Scope 1",
+     "net": 77567,
+     "vat": true,
+     "status": "done",
+     "pct": 100,
+     "sched": [
+      {
+       "id": "m1",
+       "name": "مقدم",
+       "pct": 30,
+       "trigger": "sign"
+      },
+      {
+       "id": "m2",
+       "name": "توريد",
+       "pct": 40,
+       "trigger": "progress",
+       "at": 50
+      },
+      {
+       "id": "m3",
+       "name": "تسليم",
+       "pct": 30,
+       "trigger": "handover"
+      }
+     ]
+    },
+    {
+     "id": "w2",
+     "name": "CW03 مشترك",
+     "net": 5897.5,
+     "vat": false
+    },
+    {
+     "id": "w3",
+     "name": "النوافذ",
+     "net": "60,858",
+     "status": "make",
+     "pct": 20,
+     "sched": [
+      {
+       "id": "m4",
+       "name": "مقدم",
+       "pct": 50,
+       "trigger": "sign"
+      },
+      {
+       "id": "m5",
+       "name": "تسليم",
+       "pct": 50,
+       "trigger": "handover"
+      }
+     ]
+    }
+   ],
+   "payments": [
+    {
+     "id": "x1",
+     "amount": 20000,
+     "date": "2026-11-05",
+     "scope": "w1"
+    },
+    {
+     "id": "x2",
+     "amount": 1000,
+     "date": "2026-11-06"
+    }
+   ]
   }
  },
  "months": [
@@ -486,7 +560,7 @@
    "pGross": 1855
   },
   "srep": {
-   "recvP": 23375,
+   "recvP": 44375,
    "spentP": 2350,
    "sites": {
     "s1": {
@@ -518,6 +592,16 @@
      "spentAll": 0,
      "remaining": 0,
      "profit": 0
+    },
+    "s5": {
+     "name": "فيلا مقسمة إلى أعمال",
+     "total": 151243.75,
+     "recvP": 21000,
+     "spentP": 0,
+     "recvAll": 21000,
+     "spentAll": 0,
+     "remaining": 130243.75,
+     "profit": 151243.75
     }
    }
   }
@@ -537,6 +621,10 @@
   },
   "s4": {
    "name": "موقع جديد"
+  },
+  "s5": {
+   "name": "فيلا مقسمة إلى أعمال",
+   "status": "جاري"
   }
  },
  "srep": {

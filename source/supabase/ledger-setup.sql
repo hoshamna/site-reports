@@ -302,7 +302,14 @@ language sql stable security definer set search_path = public as $fn$
     select s.id, 'out', public.js_num(o -> 'amount'), coalesce(o ->> 'date', '')
       from s, jsonb_array_elements(public.js_arr(s.fin -> 'otherCosts')) o),
   t as (
-    select s.id, s.name, s.status, public.js_num(s.fin -> 'total') as total,
+    select s.id, s.name, s.status,
+           -- a site split into works (scopes): its value is the works' totals (net + 5% unless «vat» is false), as siteTotal()
+           case when jsonb_array_length(public.js_arr(s.fin -> 'scopes')) > 0
+                then (select coalesce(sum(round(public.js_num(w -> 'net'), 2)
+                       + case when w -> 'vat' = 'false'::jsonb then 0
+                              else round(round(public.js_num(w -> 'net'), 2) * coalesce(nullif(public.js_num(w -> 'rate'), 0), 5) / 100, 2) end), 0)
+                      from jsonb_array_elements(public.js_arr(s.fin -> 'scopes')) w)
+                else public.js_num(s.fin -> 'total') end as total,
            coalesce(sum(mv.a) filter (where mv.k = 'in' and mv.d between p_from and p_to), 0) as recv_p,
            coalesce(sum(mv.a) filter (where mv.k = 'out' and mv.d between p_from and p_to), 0) as spent_p,
            coalesce(sum(mv.a) filter (where mv.k = 'in' and not (mv.d ~ '^\d{4}-\d{2}-\d{2}$' and mv.d > p_to)), 0) as recv_all,

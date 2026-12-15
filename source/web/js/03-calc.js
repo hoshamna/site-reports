@@ -155,7 +155,59 @@ function stagePct(s, k) {
   });
   return q ? Math.round((d / q) * 100) : 0;
 }
+/* ---------- أعمال الموقع (Scopes, Dec 2026) ----------
+   A site can be split into works, each with its own quotation, value, VAT, status and payment schedule; a payment
+   from the client says which work it is for (p.scope). With no works the site stays as before: one value, one
+   schedule. With works, the site's value is the sum of the works' totals. A payment with no work (or one deleted)
+   shows as «not assigned» and still counts in the site's received total. */
+const r2s = (v) => Math.round(n(v) * 100) / 100;
+const hasScopes = (s) => Array.isArray(s.scopes) && s.scopes.length > 0;
+const SCOPE_ST = [
+  ["wait", "لم يبدأ"],
+  ["make", "تصنيع"],
+  ["install", "تركيب"],
+  ["done", "منجز"],
+];
+const SCOPE_TRIG = [
+  ["sign", "عند التوقيع (مقدم)"],
+  ["progress", "عند نسبة إنجاز"],
+  ["handover", "عند التسليم"],
+];
+function scopeMoney(sc) {
+  const net = r2s(sc.net),
+    vat = sc.vat === false ? 0 : r2s((net * (n(sc.rate) || 5)) / 100);
+  return { net, vat, total: r2s(net + vat) };
+}
+function siteTotal(s) {
+  return hasScopes(s) ? r2s(s.scopes.reduce((a, sc) => a + scopeMoney(sc).total, 0)) : n(s.total);
+}
+function scopeCalc(s) {
+  const ids = new Set((s.scopes || []).map((x) => x.id));
+  const rows = (s.scopes || []).map((sc) => {
+    const m = scopeMoney(sc),
+      pays = (s.payments || []).filter((p) => p.scope === sc.id),
+      recv = r2s(pays.reduce((a, p) => a + n(p.amount), 0));
+    let r = recv,
+      before = 0;
+    const L = sc.sched || [],
+      full = L.reduce((a, x) => a + n(x.pct), 0) === 100;
+    const ms = L.map((x, j) => {
+      // when the percentages make 100%, the last payment takes what is left, so the cents add up to the total
+      const amt = full && j === L.length - 1 ? r2s(m.total - before) : r2s((m.total * n(x.pct)) / 100);
+      before = r2s(before + amt);
+      const due = x.trigger === "sign" || (x.trigger === "progress" ? n(sc.pct) >= (n(x.at) || 100) : sc.status === "done"),
+        paid = r2s(Math.max(0, Math.min(r, amt)));
+      r = r2s(r - paid);
+      const st = paid >= amt && amt > 0 ? "paid" : due ? (paid > 0 ? "partdue" : "due") : paid > 0 ? "part" : "wait";
+      return { ...x, amt, paid, left: r2s(amt - paid), due, st };
+    });
+    return { sc, ...m, recv, left: r2s(m.total - recv), pays, ms, pctSum: (sc.sched || []).reduce((a, x) => a + n(x.pct), 0) };
+  });
+  const loose = (s.payments || []).filter((p) => !p.scope || !ids.has(p.scope));
+  return { rows, loose, looseSum: r2s(loose.reduce((a, p) => a + n(p.amount), 0)) };
+}
 function schedule(s) {
+  if (hasScopes(s)) return [];
   const c0 = calcBase(s);
   let r = c0.received;
   const tot = c0.total;
@@ -181,13 +233,17 @@ function schedule(s) {
   });
 }
 function dueAlerts(s) {
+  if (hasScopes(s))
+    return scopeCalc(s).rows.flatMap((r) =>
+      r.ms.filter((x) => x.due && x.left > 0).map((x) => ({ ...x, name: `${r.sc.name || tr("عمل")} — ${x.name || tr("دفعة")}`, scope: r.sc.id })),
+    );
   return schedule(s).filter((x) => x.due && x.left > 0);
 }
 function costs(s) {
   const lab = (s.labor || []).reduce((a, l) => a + laborAmt(l), 0),
     oth = (s.otherCosts || []).reduce((a, o) => a + n(o.amount), 0),
     pur = (s.purchases || []).reduce((a, p) => a + n(p.amount), 0);
-  const total = n(s.total);
+  const total = siteTotal(s);
   const cost = lab + oth + pur;
   return {
     lab,
@@ -214,9 +270,9 @@ function calc(s) {
     STAGES.forEach(([k]) => (done += Math.min(n(it[k]), q)));
   });
   return {
-    total: n(s.total),
+    total: siteTotal(s),
     received,
-    remaining: n(s.total) - received,
+    remaining: siteTotal(s) - received,
     spent,
     pct: need ? Math.round((done / need) * 100) : 0,
     windows: (s.items || []).reduce((a, i) => a + n(i.qty), 0),

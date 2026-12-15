@@ -757,7 +757,7 @@ body.with-nav .toast{bottom:calc(88px + env(safe-area-inset-bottom,0px))!importa
   del:async id=>{ await fn("accounts",{action:"delete",id}); await refresh(); }
  };
 // ---- collections: cache + realtime (sites = sites + site_fin) ----
-const FIN = ["total", "payments", "purchases", "labor", "otherCosts", "quotes", "quoteNo", "schedule"];
+const FIN = ["total", "payments", "purchases", "labor", "otherCosts", "quotes", "quoteNo", "schedule", "scopes"];
 const tables = {};
 /* Every row of a table, page after page (Dec 2026 review): the server answers at most 1000 rows to one request and does
    not say when there are more, so a single request would silently drop rows past the thousandth (wrong balances). Pages
@@ -3203,7 +3203,59 @@ function stagePct(s, k) {
   });
   return q ? Math.round((d / q) * 100) : 0;
 }
+/* ---------- أعمال الموقع (Scopes, Dec 2026) ----------
+   A site can be split into works, each with its own quotation, value, VAT, status and payment schedule; a payment
+   from the client says which work it is for (p.scope). With no works the site stays as before: one value, one
+   schedule. With works, the site's value is the sum of the works' totals. A payment with no work (or one deleted)
+   shows as «not assigned» and still counts in the site's received total. */
+const r2s = (v) => Math.round(n(v) * 100) / 100;
+const hasScopes = (s) => Array.isArray(s.scopes) && s.scopes.length > 0;
+const SCOPE_ST = [
+  ["wait", "لم يبدأ"],
+  ["make", "تصنيع"],
+  ["install", "تركيب"],
+  ["done", "منجز"],
+];
+const SCOPE_TRIG = [
+  ["sign", "عند التوقيع (مقدم)"],
+  ["progress", "عند نسبة إنجاز"],
+  ["handover", "عند التسليم"],
+];
+function scopeMoney(sc) {
+  const net = r2s(sc.net),
+    vat = sc.vat === false ? 0 : r2s((net * (n(sc.rate) || 5)) / 100);
+  return { net, vat, total: r2s(net + vat) };
+}
+function siteTotal(s) {
+  return hasScopes(s) ? r2s(s.scopes.reduce((a, sc) => a + scopeMoney(sc).total, 0)) : n(s.total);
+}
+function scopeCalc(s) {
+  const ids = new Set((s.scopes || []).map((x) => x.id));
+  const rows = (s.scopes || []).map((sc) => {
+    const m = scopeMoney(sc),
+      pays = (s.payments || []).filter((p) => p.scope === sc.id),
+      recv = r2s(pays.reduce((a, p) => a + n(p.amount), 0));
+    let r = recv,
+      before = 0;
+    const L = sc.sched || [],
+      full = L.reduce((a, x) => a + n(x.pct), 0) === 100;
+    const ms = L.map((x, j) => {
+      // when the percentages make 100%, the last payment takes what is left, so the cents add up to the total
+      const amt = full && j === L.length - 1 ? r2s(m.total - before) : r2s((m.total * n(x.pct)) / 100);
+      before = r2s(before + amt);
+      const due = x.trigger === "sign" || (x.trigger === "progress" ? n(sc.pct) >= (n(x.at) || 100) : sc.status === "done"),
+        paid = r2s(Math.max(0, Math.min(r, amt)));
+      r = r2s(r - paid);
+      const st = paid >= amt && amt > 0 ? "paid" : due ? (paid > 0 ? "partdue" : "due") : paid > 0 ? "part" : "wait";
+      return { ...x, amt, paid, left: r2s(amt - paid), due, st };
+    });
+    return { sc, ...m, recv, left: r2s(m.total - recv), pays, ms, pctSum: (sc.sched || []).reduce((a, x) => a + n(x.pct), 0) };
+  });
+  const loose = (s.payments || []).filter((p) => !p.scope || !ids.has(p.scope));
+  return { rows, loose, looseSum: r2s(loose.reduce((a, p) => a + n(p.amount), 0)) };
+}
 function schedule(s) {
+  if (hasScopes(s)) return [];
   const c0 = calcBase(s);
   let r = c0.received;
   const tot = c0.total;
@@ -3229,13 +3281,17 @@ function schedule(s) {
   });
 }
 function dueAlerts(s) {
+  if (hasScopes(s))
+    return scopeCalc(s).rows.flatMap((r) =>
+      r.ms.filter((x) => x.due && x.left > 0).map((x) => ({ ...x, name: `${r.sc.name || tr("عمل")} — ${x.name || tr("دفعة")}`, scope: r.sc.id })),
+    );
   return schedule(s).filter((x) => x.due && x.left > 0);
 }
 function costs(s) {
   const lab = (s.labor || []).reduce((a, l) => a + laborAmt(l), 0),
     oth = (s.otherCosts || []).reduce((a, o) => a + n(o.amount), 0),
     pur = (s.purchases || []).reduce((a, p) => a + n(p.amount), 0);
-  const total = n(s.total);
+  const total = siteTotal(s);
   const cost = lab + oth + pur;
   return {
     lab,
@@ -3262,9 +3318,9 @@ function calc(s) {
     STAGES.forEach(([k]) => (done += Math.min(n(it[k]), q)));
   });
   return {
-    total: n(s.total),
+    total: siteTotal(s),
     received,
-    remaining: n(s.total) - received,
+    remaining: siteTotal(s) - received,
     spent,
     pct: need ? Math.round((done / need) * 100) : 0,
     windows: (s.items || []).reduce((a, i) => a + n(i.qty), 0),
@@ -4370,7 +4426,7 @@ function tSummary(s) {
    <div class="grid2">${f("name", "اسم المشروع", s.name)}${f("location", "الموقع", s.location)}
    ${f("engineer", "اسم المهندس", s.engineer)}${f("engPhone", "هاتف المهندس", s.engPhone, "tel", 'dir="ltr" inputmode="tel"')}
    ${f("consultant", "اسم الاستشاري", s.consultant)}${f("client", "العميل / المقاول", s.client)}${f("owner", "مالك المبنى", s.owner || "")}${f("quoteNo", "رقم عرض السعر (RF. Quotation No)", s.quoteNo || "", "text", 'dir="ltr"')}${f("startDate", "تاريخ البدء", s.startDate, "date")}
-   ${isEng() ? "" : f("total", "إجمالي قيمة المشروع (درهم)", s.total, "number")}
+   ${isEng() || hasScopes(s) ? "" : f("total", "إجمالي قيمة المشروع (درهم)", s.total, "number")}
    <label>الحالة<select id="f-status" data-f="status">${["جاري", "متوقف", "منتهي"].map((o) => `<option value="${o}" ${s.status === o ? "selected" : ""}>${o}</option>`).join("")}</select></label></div>
    <label>ملاحظات تظهر في التقرير<textarea id="f-notes" data-f="notes">${esc(s.notes)}</textarea></label>
    <div class="row">${s.coverId ? `<img class="inv" src="${blobUrl(s.coverId)}" alt="صورة الموقع">` : ""}
@@ -4964,6 +5020,48 @@ function scheduleHtml(s) {
   ${sc.length && sum !== 100 ? `<div class="notice small"><bdi class="u">${lang === "en" ? `The percentages add up to <b class="num">${sum}%</b>; they must total 100%.` : `مجموع النسب <b class="num">${sum}%</b>، ويجب أن يكون 100%.`}</bdi></div>` : ""}
   <div class="row"><button data-act="addsc">+ دفعة</button>${sc.length ? "" : `<button class="primary" data-act="sctpl">استخدام 30% مقدم / 40% بعد التركيب / 30% بعد التسليم</button>`}</div></div>`;
 }
+/* ---------- الأعمال (Scopes) ---------- */
+function scopesHtml(s) {
+  if (!hasScopes(s))
+    return `<div class="panel"><div class="row" style="justify-content:space-between"><h2>${tr("الأعمال")}</h2><span class="chip">${tr("اختياري")}</span></div>
+   <p class="small muted" style="margin:0">${tr("إذا كان للموقع أكثر من عرض سعر (مثلاً: النوافذ، الدرابزين، اللوفر)، قسّمه إلى أعمال: لكل عمل قيمته وضريبته وحالته وجدول دفعاته، وكل دفعة تُنسب لعملها. القيمة الحالية والدفعات المسجلة تنتقل إلى العمل الأول.")}</p>
+   <div class="row"><button data-act="addscope">+ ${tr("تقسيم الموقع إلى أعمال")}</button></div></div>`;
+  const C = scopeCalc(s),
+    sel = (k, val, opts) => opts.map(([v, l]) => `<option value="${v}" ${val === v ? "selected" : ""}>${tr(l)}</option>`).join("");
+  return `<div class="panel"><div class="row" style="justify-content:space-between"><h2>${tr("الأعمال")}</h2><span class="small muted"><span class="num">${C.rows.length}</span> ${tr("أعمال")}</span></div>
+   ${C.looseSum ? `<div class="notice small">${tr("دفعات غير موزعة على عمل")}: <b class="num">${money(C.looseSum)}</b> — ${tr("اختر عملها من «الدفعات المستلمة» أدناه.")}</div>` : ""}
+   <div class="list">${C.rows
+     .map((r, i) => {
+       const sc = r.sc;
+       return `<div class="entry scope">
+    <div class="full row" style="justify-content:space-between"><b>${esc(sc.name || tr("عمل"))}</b><span class="chip ${sc.status === "done" ? "done" : sc.status === "wait" || !sc.status ? "" : "ex"}">${tr((SCOPE_ST.find((x) => x[0] === (sc.status || "wait")) || SCOPE_ST[0])[1])}${sc.status && sc.status !== "wait" && sc.status !== "done" ? ` <span class="num">${n(sc.pct)}%</span>` : ""}</span></div>
+    <div class="full stats" style="grid-template-columns:repeat(3,minmax(0,1fr))"><div class="stat"><span class="small muted">${tr("الإجمالي")}</span><b class="num">${money(r.total)}</b></div><div class="stat"><span class="small muted">${tr("المستلم")}</span><b class="num">${money(r.recv)}</b></div><div class="stat hl"><span class="small muted">${tr("الباقي")}</span><b class="num">${money(r.left)}</b></div></div>
+    <label>${tr("اسم العمل")}<input id="scp-${sc.id}-name" data-scp="${i}.name" value="${esc(sc.name || "")}" placeholder="${tr("مثلاً: النوافذ والفريم الثابت")}"></label>
+    <label>${tr("رقم عرض السعر")}<input id="scp-${sc.id}-q" data-scp="${i}.quoteNo" dir="ltr" value="${esc(sc.quoteNo || "")}"></label>
+    <label>${tr("القيمة قبل الضريبة")}<input id="scp-${sc.id}-net" data-scp="${i}.net" type="number" inputmode="decimal" value="${n(sc.net)}"></label>
+    <label class="full" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="scp-${sc.id}-vat" data-scp="${i}.vat" style="width:auto" ${sc.vat === false ? "" : "checked"}> ${tr("عليه ضريبة 5%")} <span class="num muted">${money(r.vat)}</span></label>
+    <label>${tr("الحالة")}<select id="scp-${sc.id}-st" data-scp="${i}.status">${sel("status", sc.status || "wait", SCOPE_ST)}</select></label>
+    <label>${tr("نسبة الإنجاز %")}<input id="scp-${sc.id}-pct" data-scp="${i}.pct" type="number" inputmode="numeric" min="0" max="100" value="${n(sc.pct)}"></label>
+    <div class="full"><b class="small">${tr("جدول دفعات هذا العمل")}</b>${r.ms.length && r.pctSum !== 100 ? ` <span class="chip bad">${tr("المجموع")} <span class="num">${r.pctSum}%</span></span>` : ""}</div>
+    ${r.ms
+      .map((m, j) => {
+        const [lbl, cls] = SCST[m.st];
+        return `<div class="full sms"><div class="row" style="justify-content:space-between"><span class="small"><b>${esc(m.name || tr("دفعة"))}</b> · <span class="num">${money(m.amt)}</span> · ${tr("الباقي")} <span class="num">${money(m.left)}</span></span><span class="chip ${cls === "done" ? "done" : cls === "bad" ? "bad" : cls === "muted" ? "" : "ex"}">${lbl}</span></div>
+      <div class="row" style="gap:6px;flex-wrap:wrap"><input id="sms-${sc.id}-${m.id}-n" data-sms="${i}.${j}.name" value="${esc(m.name || "")}" placeholder="${tr("اسم الدفعة")}" style="flex:2;min-width:120px">
+      <input id="sms-${sc.id}-${m.id}-p" data-sms="${i}.${j}.pct" type="number" inputmode="decimal" min="0" max="100" value="${n(m.pct)}" aria-label="${tr("النسبة %")}" style="flex:1;min-width:64px">
+      <select id="sms-${sc.id}-${m.id}-t" data-sms="${i}.${j}.trigger" style="flex:2;min-width:120px">${sel("t", m.trigger || "sign", SCOPE_TRIG)}</select>
+      ${m.trigger === "progress" ? `<input id="sms-${sc.id}-${m.id}-a" data-sms="${i}.${j}.at" type="number" inputmode="numeric" min="1" max="100" value="${n(m.at) || 50}" aria-label="${tr("عند إنجاز %")}" style="flex:1;min-width:64px">` : ""}
+      <button class="ghost danger small ${S.armed === m.id ? "armed" : ""}" data-act="delsms" data-i="${i}" data-id="${m.id}">${S.armed === m.id ? tr("تأكيد") : "✕"}</button></div></div>`;
+      })
+      .join("")}
+    <div class="full row" style="flex-wrap:wrap;gap:6px"><button class="small" data-act="addsms" data-i="${i}">+ ${tr("دفعة")}</button>${
+      r.ms.length ? "" : `<button class="small" data-act="smstpl" data-i="${i}" data-t="30,40,30">30 / 40 / 30</button><button class="small" data-act="smstpl" data-i="${i}" data-t="50,50">50 / 50</button><button class="small" data-act="smstpl" data-i="${i}" data-t="25,25,25,25">4 × 25</button>`
+    }</div>
+    <div class="full"><button class="ghost danger small ${S.armed === sc.id ? "armed" : ""}" data-act="delscope" data-id="${sc.id}">${S.armed === sc.id ? tr(r.pays.length ? "تأكيد — دفعاته تصبح غير موزعة" : "تأكيد الحذف") : tr("حذف العمل")}</button></div></div>`;
+     })
+     .join("")}</div>
+   <div class="row"><button class="primary" data-act="addscope">+ ${tr("إضافة عمل")}</button></div></div>`;
+}
 function alertBanner(s) {
   const al = dueAlerts(s);
   if (!al.length) return "";
@@ -4971,7 +5069,7 @@ function alertBanner(s) {
 }
 function tProfit(s) {
   const k = costs(s),
-    tot = n(s.total);
+    tot = siteTotal(s);
   const pos = k.profit >= 0;
   return `<div class="panel"><div class="row" style="justify-content:space-between"><h2>ربح المشروع</h2><span class="chip">داخلي — لا يظهر للمالك</span></div>
    <div class="stats" style="grid-template-columns:repeat(auto-fit,minmax(140px,1fr))">
@@ -5038,8 +5136,13 @@ function tMoney(s) {
   const c = calc(s);
   return `<div class="panel"><div class="stats"><div class="stat"><span class="small muted">إجمالي المشروع</span><b class="num">${money(c.total)}</b></div>
    <div class="stat hl"><span class="small muted">المتبقي</span><b class="num">${money(c.remaining)}</b></div></div>
-   <label>إجمالي قيمة المشروع (درهم)<input id="f-total2" data-f="total" type="number" inputmode="decimal" value="${esc(s.total)}"></label></div>
-  ${scheduleHtml(s)}
+   ${
+     hasScopes(s)
+       ? `<p class="small muted" style="margin:0">${tr("قيمة المشروع = مجموع الأعمال أدناه.")}</p>`
+       : `<label>إجمالي قيمة المشروع (درهم)<input id="f-total2" data-f="total" type="number" inputmode="decimal" value="${esc(s.total)}"></label>`
+   }</div>
+  ${scopesHtml(s)}
+  ${hasScopes(s) ? "" : scheduleHtml(s)}
   <div class="panel"><h2>الدفعات المستلمة</h2>
   ${
     s.payments.length
@@ -5050,12 +5153,20 @@ function tMoney(s) {
       .map(([k, [l, ic]]) => `<button aria-pressed="${pmOf(p) === k}" data-act="setpm" data-id="${p.id}" data-m="${k}">${ic} ${l}</button>`)
       .join("")}</div></div>
     ${pf(i, "date", "التاريخ", p.date, "date")}${pf(i, "amount", "المبلغ (درهم)", p.amount, "number")}
+    ${
+      hasScopes(s)
+        ? `<label class="full">${tr("هذه الدفعة لأي عمل؟")}<select id="p-${i}-scope" data-p="${i}.scope"><option value="" ${!p.scope || !s.scopes.some((x) => x.id === p.scope) ? "selected" : ""}>${tr("— غير موزعة —")}</option>${s.scopes
+            .map((x) => `<option value="${esc(x.id)}" ${p.scope === x.id ? "selected" : ""}>${esc(x.name || tr("عمل"))}</option>`)
+            .join("")}</select></label>`
+        : ""
+    }
     ${pmOf(p) === "cheque" ? pf(i, "chequeNo", "رقم الشيك", p.chequeNo || "") + pf(i, "bank", "البنك", p.bank || "") : pmOf(p) === "transfer" ? pf(i, "ref", "رقم مرجع التحويل", p.ref || "") + pf(i, "bank", "البنك", p.bank || "") : pf(i, "ref", "رقم سند القبض (اختياري)", p.ref || "") + pf(i, "receivedBy", "استلمها", p.receivedBy || "")}
     <div class="full">${pf(i, "note", "البيان / اسم الدافع", p.note)}</div>
     <div class="full row">${p.fileId ? (p.fileType === "image" ? `<button class="invbtn" data-act="viewdoc" data-k="pay" data-id="${p.id}" aria-label="فتح للمراجعة"><img class="inv" src="${blobUrl(p.fileId)}" alt="${PM[pmOf(p)][2]}"><span>🔍 فتح للمراجعة</span></button>` : `<span class="chip">ملف PDF مرفق</span>`) : ""}
       <button class="${p.rv ? "" : "primary"}" data-act="payrv" data-id="${p.id}">🧾 ${p.rv ? `Receipt Voucher <bdi class="u" dir="ltr">${esc(p.rv.no)}</bdi>` : "إصدار Receipt Voucher"}</button>
       <button class="${p.invoice ? "" : "primary"}" data-act="taxinv" data-id="${p.id}">🧾 ${p.invoice ? `فاتورة <bdi class="u" dir="ltr">${esc(p.invoice.no)}</bdi>` : "إصدار Tax Invoice"}</button>
       <button data-act="chq" data-id="${p.id}">${p.fileId ? "تغيير " : "إرفاق "}${PM[pmOf(p)][2]}</button>
+      ${hasScopes(s) ? `<button class="ghost" data-act="splitpay" data-id="${p.id}">${tr("تقسيم على عملين")}</button>` : ""}
       <button class="ghost danger ${S.armed === p.id ? "armed" : ""}" data-act="delpay" data-id="${p.id}">${S.armed === p.id ? "تأكيد الحذف" : "حذف الدفعة"}</button></div></div>`,
           )
           .join("")}</div>`
@@ -5506,6 +5617,12 @@ app.addEventListener("input", (e) => {
   else if (t.dataset.ph) setPath(s.photos, t.dataset.ph, v);
   else if (t.dataset.is) setPath(s.issues, t.dataset.is, v);
   else if (t.dataset.sc) setPath(s.schedule, t.dataset.sc, t.type === "checkbox" ? t.checked : v);
+  else if (t.dataset.scp) setPath(s.scopes, t.dataset.scp, t.type === "checkbox" ? t.checked : v);
+  else if (t.dataset.sms) {
+    const [i, j, k] = t.dataset.sms.split(".");
+    const sc = (s.scopes || [])[+i];
+    if (sc && sc.sched && sc.sched[+j]) sc.sched[+j][k] = v;
+  }
   else if (t.dataset.lb) setPath(s.labor, t.dataset.lb, v);
   else if (t.dataset.oc) setPath(s.otherCosts, t.dataset.oc, v);
   else if (t.dataset.fl) {
@@ -5703,7 +5820,7 @@ app.addEventListener("change", (e) => {
   }
   if (
     e.target.matches(
-      "[data-f],[data-i],[data-p],[data-u],[data-rq],[data-un],[data-fl],[data-iv],[data-sc],[data-lb],[data-oc],[data-is],select[data-ph]",
+      "[data-f],[data-i],[data-p],[data-u],[data-rq],[data-un],[data-fl],[data-iv],[data-sc],[data-lb],[data-oc],[data-is],select[data-ph],[data-scp],[data-sms]",
     )
   ) {
     clearTimeout(S.chgT);
@@ -6525,6 +6642,74 @@ app.addEventListener("click", async (e) => {
     ];
     save(s);
     render();
+  } else if (a === "addscope") {
+    // the first work takes the site's current value, schedule and payments, so nothing changes until it is edited
+    const sc = { id: uid(), name: "", quoteNo: "", net: 0, vat: true, status: "wait", pct: 0, sched: [] };
+    if (!hasScopes(s)) {
+      const tot = n(s.total);
+      sc.name = tr("العقد الأساسي");
+      sc.net = Math.round((tot / 1.05) * 100) / 100;
+      sc.sched = (s.schedule || []).map((m) => ({
+        id: uid(),
+        name: m.name || "",
+        pct: n(m.pct),
+        trigger: m.trigger === "sign" ? "sign" : m.trigger === "progress" ? "progress" : "handover",
+        at: n(m.at) || 0,
+      }));
+      s.scopes = [sc];
+      (s.payments || []).forEach((p) => {
+        if (!p.scope) p.scope = sc.id;
+      });
+    } else s.scopes.push(sc);
+    save(s);
+    render();
+  } else if (a === "delscope")
+    arm(id, () => {
+      s.scopes = (s.scopes || []).filter((x) => x.id !== id);
+      if (!s.scopes.length) {
+        // back to one value: the works' last total becomes the site's value
+        delete s.scopes;
+      }
+      save(s);
+    });
+  else if (a === "addsms") {
+    const sc = (s.scopes || [])[+b.dataset.i];
+    if (!sc) return;
+    sc.sched = sc.sched || [];
+    sc.sched.push({ id: uid(), name: "", pct: 0, trigger: "handover" });
+    save(s);
+    render();
+  } else if (a === "smstpl") {
+    const sc = (s.scopes || [])[+b.dataset.i];
+    if (!sc) return;
+    const P = b.dataset.t.split(",").map(Number),
+      names = P.length === 2 ? ["دفعة مقدمة", "عند التسليم"] : P.length === 3 ? ["دفعة مقدمة", "عند التوريد", "عند التسليم"] : P.map((_, k) => `${tr("دفعة")} ${k + 1}`);
+    sc.sched = P.map((p, k) => ({
+      id: uid(),
+      name: tr(names[k]),
+      pct: p,
+      trigger: k === 0 ? "sign" : k === P.length - 1 ? "handover" : "progress",
+      at: k === 0 || k === P.length - 1 ? 0 : Math.round((100 * k) / (P.length - 1)),
+    }));
+    save(s);
+    render();
+  } else if (a === "delsms") {
+    const sc = (s.scopes || [])[+b.dataset.i];
+    if (!sc) return;
+    arm(id, () => {
+      sc.sched = (sc.sched || []).filter((x) => x.id !== id);
+      save(s);
+    });
+  } else if (a === "splitpay") {
+    // one payment for two works: a second line with the same date, method and reference, its amount to be typed
+    const i = s.payments.findIndex((x) => x.id === id);
+    if (i < 0) return;
+    const p = s.payments[i];
+    const q = { ...p, id: uid(), amount: 0, scope: "", fileId: null, fileType: null, rv: null, invoice: null, note: (p.note || "") + " — " + tr("جزء") };
+    s.payments.splice(i + 1, 0, q);
+    save(s);
+    render();
+    toast(tr("أُضيف سطر ثانٍ لنفس الدفعة: اكتب مبلغه واختر عمله، وأنقص مبلغ السطر الأول بالقدر نفسه"));
   } else if (a === "delsc")
     arm(id, () => {
       s.schedule = s.schedule.filter((x) => x.id !== id);
@@ -12263,6 +12448,25 @@ async function makePdf(s, kind) {
       })
       .filter(Boolean)
       .join(" &nbsp;·&nbsp; ")} &nbsp; — جميع المبالغ بالدرهم الإماراتي.</p></div>`);
+    if (hasScopes(s)) {
+      // the works, as one table like the company's own summary sheet, then each work's schedule
+      const C = scopeCalc(s),
+        stl = (sc) => tr((SCOPE_ST.find((x) => x[0] === (sc.status || "wait")) || SCOPE_ST[0])[1]) + (sc.status === "make" || sc.status === "install" ? ` ${n(sc.pct)}%` : "");
+      const T = C.rows.reduce((a, r) => ({ net: a.net + r.net, vat: a.vat + r.vat, total: a.total + r.total, recv: a.recv + r.recv, left: a.left + r.left }), { net: 0, vat: 0, total: 0, recv: 0, left: 0 });
+      blocks.push(`<div class="rb"><h2>الأعمال</h2><table><tr><th>العمل</th><th>عرض السعر</th><th>الحالة</th><th>قبل الضريبة</th><th>الضريبة</th><th>الإجمالي</th><th>المستلم</th><th>الباقي</th></tr>
+    ${C.rows.map((r) => `<tr><td>${U(r.sc.name || "—")}</td><td class="num"><bdi dir="ltr">${U(r.sc.quoteNo || "—")}</bdi></td><td>${stl(r.sc)}</td><td class="num">${money(r.net)}</td><td class="num">${r.vat ? money(r.vat) : "—"}</td><td class="num">${money(r.total)}</td><td class="num">${r.recv ? money(r.recv) : "—"}</td><td class="num"><b>${money(r.left)}</b></td></tr>`).join("")}
+    ${C.looseSum ? `<tr><td colspan="6">دفعات غير موزعة على عمل</td><td class="num">${money(C.looseSum)}</td><td class="num">−${money(C.looseSum)}</td></tr>` : ""}
+    <tr><th colspan="3">المجموع</th><th class="num">${money(T.net)}</th><th class="num">${money(T.vat)}</th><th class="num">${money(T.total)}</th><th class="num">${money(T.recv + C.looseSum)}</th><th class="num">${money(T.left - C.looseSum)}</th></tr></table></div>`);
+      const dues = dueAlerts(s);
+      if (dues.length)
+        blocks.push(`<div class="rb"><h2>المستحق الآن</h2><table>${dues.map((m) => `<tr><td>${U(m.name)}</td><td class="num">${money(m.left)}</td></tr>`).join("")}<tr><th>المجموع</th><th class="num">${money(dues.reduce((a, m) => a + m.left, 0))}</th></tr></table></div>`);
+      C.rows
+        .filter((r) => r.ms.length)
+        .forEach((r) =>
+          blocks.push(`<div class="rb"><h2>جدول دفعات: ${U(r.sc.name || "—")}</h2><table><tr><th>#</th><th>الدفعة</th><th>النسبة</th><th>تستحق</th><th>المبلغ</th><th>المدفوع</th><th>الباقي</th><th>الحالة</th></tr>
+    ${r.ms.map((m, i) => `<tr><td class="num">${i + 1}</td><td>${U(m.name || "دفعة")}</td><td class="num">${n(m.pct)}%</td><td>${tr((SCOPE_TRIG.find((t) => t[0] === m.trigger) || SCOPE_TRIG[2])[1])}${m.trigger === "progress" ? ` <span class="num">${n(m.at)}%</span>` : ""}</td><td class="num">${money(m.amt)}</td><td class="num">${money(m.paid)}</td><td class="num">${money(m.left)}</td><td><span class="chip ${m.st === "paid" ? "done" : m.st === "due" || m.st === "partdue" ? "bad" : "ex"}">${SCST[m.st][0]}</span></td></tr>`).join("")}</table></div>`),
+        );
+    }
     {
       const sc = schedule(s);
       if (sc.length)
@@ -12270,8 +12474,8 @@ async function makePdf(s, kind) {
     ${sc.map((m, i) => `<tr><td class="num">${i + 1}</td><td>${U(m.name || "دفعة")}</td><td class="num">${n(m.pct)}%</td><td>${(TRIG.find((t) => t[0] === m.trigger) || [])[1] || ""}${m.trigger === "progress" ? ` <span class="num">${n(m.at)}%</span>` : ""}</td><td class="num">${money(m.amt)}</td><td class="num">${money(m.paid)}</td><td class="num">${money(m.left)}</td><td><span class="chip ${m.st === "paid" ? "done" : m.st === "due" || m.st === "partdue" ? "bad" : "ex"}">${SCST[m.st][0]}</span></td></tr>`).join("")}</table></div>`);
     }
     if (s.payments.length)
-      blocks.push(`<div class="rb"><h2>الدفعات المستلمة</h2><table><tr><th>#</th><th>التاريخ</th><th>طريقة الدفع</th><th>رقم الشيك / المرجع</th><th>البنك</th><th>البيان</th><th>المبلغ</th></tr>
-    ${s.payments.map((p, i) => `<tr><td class="num">${i + 1}</td><td class="num">${U(p.date)}</td><td>${PM[pmOf(p)][0]}</td><td class="num">${U((pmOf(p) === "cheque" ? p.chequeNo : p.ref) || "—")}</td><td>${U(pmOf(p) === "cash" ? "—" : p.bank || "—")}</td><td>${U(p.note || "—")}</td><td class="num">${money(p.amount)}</td></tr>`).join("")}
+      blocks.push(`<div class="rb"><h2>الدفعات المستلمة</h2><table><tr><th>#</th><th>التاريخ</th><th>طريقة الدفع</th><th>رقم الشيك / المرجع</th><th>البنك</th><th>${hasScopes(s) ? "العمل" : "البيان"}</th><th>المبلغ</th></tr>
+    ${s.payments.map((p, i) => `<tr><td class="num">${i + 1}</td><td class="num">${U(p.date)}</td><td>${PM[pmOf(p)][0]}</td><td class="num">${U((pmOf(p) === "cheque" ? p.chequeNo : p.ref) || "—")}</td><td>${U(pmOf(p) === "cash" ? "—" : p.bank || "—")}</td><td>${hasScopes(s) ? U(((s.scopes || []).find((x) => x.id === p.scope) || {}).name || "غير موزعة") : U(p.note || "—")}</td><td class="num">${money(p.amount)}</td></tr>`).join("")}
     <tr><th colspan="6">الإجمالي المستلم</th><th class="num">${money(c.received)}</th></tr><tr><th colspan="6">المتبقي من قيمة المشروع</th><th class="num">${money(c.remaining)}</th></tr></table></div>`);
     {
       const auto =
@@ -13078,7 +13282,7 @@ function docEditor() {
     <h3>البنود</h3>
     ${(d.lines || []).map((l, i) => `<div class="dline"><textarea data-dl="${i}" data-lf="desc" dir="ltr" rows="2" placeholder="e.g. Progress Payment 30% of 405,300">${esc(l.desc)}</textarea><input data-dl="${i}" data-lf="amount" type="number" inputmode="decimal" dir="ltr" value="${esc(l.amount)}" placeholder="0.00" aria-label="المبلغ قبل الضريبة"><button class="ghost" data-act="dlinedel" data-i="${i}" aria-label="حذف البند">✕</button></div>`).join("")}
     <button data-act="dlineadd">+ بند</button>
-    ${k === "prog" && s && n(s.total) ? `<div class="row" style="align-items:end"><label style="flex:1">نسبة الإنجاز من قيمة العقد (<span class="num">${m2(s.total)}</span>)<input id="dc-pct" type="number" inputmode="decimal" dir="ltr" placeholder="30"></label><button data-act="docpct">أضف البند</button></div>` : ""}
+    ${k === "prog" && s && siteTotal(s) ? `<div class="row" style="align-items:end"><label style="flex:1">نسبة الإنجاز من قيمة العقد (<span class="num">${m2(siteTotal(s))}</span>)<input id="dc-pct" type="number" inputmode="decimal" dir="ltr" placeholder="30"></label><button data-act="docpct">أضف البند</button></div>` : ""}
     <div class="row">${chk("deduct", "خصم المبالغ المستلمة سابقاً")}</div>${d.deduct ? `<div class="grid2">${f("received", "المستلم سابقاً شامل الضريبة (درهم)", { type: "number", num: 1 })}</div>` : ""}
     <div class="row">${chk("stamp", "الختم")}${chk("sign", "التوقيع")}${chk("paidStamp", "ختم PAID")}</div>${d.paidStamp ? `<div class="grid2">${f("paidDate", "تاريخ الدفع", { type: "date" })}</div>` : ""}
     <div class="ivsum" id="docsum"><div><span class="small muted">قبل الضريبة</span><b class="num">${m2(c.sub)}</b></div><div><span class="small muted">الضريبة <span class="num">${c.rate}%</span></span><b class="num">${m2(c.vat)}</b></div><div class="hl"><span class="small">${d.deduct ? "المطلوب" : "الإجمالي"}</span><b class="num">${m2(docTotal(d))}</b></div></div>
@@ -13426,7 +13630,7 @@ app.addEventListener("click", async (e) => {
       toast("اكتب النسبة");
       return;
     }
-    const row = { desc: `Progress Payment ${pct}% of ${m2(s.total)}`, amount: String(r2((n(s.total) * pct) / 100)) };
+    const row = { desc: `Progress Payment ${pct}% of ${m2(siteTotal(s))}`, amount: String(r2((siteTotal(s) * pct) / 100)) };
     const L = d.lines || (d.lines = []);
     if (L.length === 1 && !L[0].desc && !n(L[0].amount)) L[0] = row;
     else L.push(row);
@@ -13536,7 +13740,7 @@ function siteReport(from, to) {
           ...(s.otherCosts || []).map((o) => [n(o.amount), o.date]),
         ];
       const sum = (L, f) => L.reduce((a, [v, d]) => a + (f(d || "") ? v : 0), 0);
-      const total = n(s.total),
+      const total = siteTotal(s),
         recvAll = sum(ins, upTo),
         spentAll = sum(outs, upTo);
       return {
@@ -13550,6 +13754,10 @@ function siteReport(from, to) {
         spentAll: r2(spentAll),
         remaining: r2(total - recvAll),
         profit: r2(total - spentAll),
+        // a site split into works: what each work got in the period and what is left on it
+        works: hasScopes(s)
+          ? scopeCalc(s).rows.map((w) => ({ name: w.sc.name || tr("عمل"), recvP: r2(w.pays.filter((p) => inP(p.date || "")).reduce((a, p) => a + n(p.amount), 0)), left: w.left }))
+          : null,
       };
     })
     .filter((x) => x.status !== "منتهي" || x.recvP || x.spentP)
@@ -13559,7 +13767,8 @@ function siteReport(from, to) {
     to,
     recvP: r2(rows.reduce((a, x) => a + x.recvP, 0)),
     spentP: r2(rows.reduce((a, x) => a + x.spentP, 0)),
-    sites: rows.map(({ status, ...x }) => x),
+    sites: rows.map(({ status, works, ...x }) => x),
+    works: Object.fromEntries(rows.filter((x) => x.works).map((x) => [x.id, x.works])),
   };
 }
 const srepLabel = (p) => {
@@ -13576,7 +13785,11 @@ function srepBody(R, forPdf) {
        ? R.sites
            .map(
              (x) => `<div class="srepsite"><div class="row" style="justify-content:space-between"><b><bdi>${esc(x.name)}</bdi></b><span class="small muted">${tr("العقد")} <span class="num">${money(x.total)}</span></span></div>
-       <table style="width:100%">${line("استلمنا في الفترة", x.recvP, "pos")}${line("صرفنا في الفترة", x.spentP, "neg")}${line("المستلم حتى نهاية الفترة", x.recvAll)}${line("المصروف حتى نهاية الفترة", x.spentAll)}${line("الباقي عند العميل", x.remaining)}${line("الربح التقديري", x.profit)}</table></div>`,
+       <table style="width:100%">${line("استلمنا في الفترة", x.recvP, "pos")}${line("صرفنا في الفترة", x.spentP, "neg")}${line("المستلم حتى نهاية الفترة", x.recvAll)}${line("المصروف حتى نهاية الفترة", x.spentAll)}${line("الباقي عند العميل", x.remaining)}${line("الربح التقديري", x.profit)}</table>${
+         (R.works || {})[x.id]
+           ? `<table style="width:100%;margin-top:6px" class="small"><tr><th style="text-align:right">${tr("العمل")}</th><th>${tr("في الفترة")}</th><th>${tr("الباقي")}</th></tr>${R.works[x.id].map((w) => `<tr><td><bdi>${esc(w.name)}</bdi></td><td class="num" style="text-align:center">${money(w.recvP)}</td><td class="num" style="text-align:left">${money(w.left)}</td></tr>`).join("")}</table>`
+           : ""
+       }</div>`,
            )
            .join("")
        : `<p class="muted">${tr("لا توجد مواقع في هذه الفترة.")}</p>`
@@ -13716,6 +13929,8 @@ app.addEventListener("change", (e) => {
 
 Object.entries({
   "تقرير المواقع": "Sites report",
+  "في الفترة": "In the period",
+  العمل: "Work",
   "تقرير المواقع — كل المواقع": "Sites report — all sites",
   "المستلم والمصروف كل ١٥ يوماً": "Received and spent, every 15 days",
   "استلمنا في الفترة": "Received in the period",
@@ -13736,6 +13951,46 @@ Object.entries({
     "Spent: the site's purchases (custody invoices put on the site among them), labour and other costs.",
   "تعذر إنشاء التقرير": "Could not make the report",
   "اختر تاريخين صحيحين، البداية قبل النهاية": "Choose two valid dates, the start before the end",
+  "قيمة المشروع = مجموع الأعمال أدناه.": "The project value is the sum of the works below.",
+  "هذه الدفعة لأي عمل؟": "Which work is this payment for?",
+  "— غير موزعة —": "— Not assigned —",
+  "تقسيم على عملين": "Split over two works",
+  الأعمال: "Works",
+  اختياري: "Optional",
+  "إذا كان للموقع أكثر من عرض سعر (مثلاً: النوافذ، الدرابزين، اللوفر)، قسّمه إلى أعمال: لكل عمل قيمته وضريبته وحالته وجدول دفعاته، وكل دفعة تُنسب لعملها. القيمة الحالية والدفعات المسجلة تنتقل إلى العمل الأول.":
+    "If the site has more than one quotation (windows, handrail, louvers…), split it into works: each with its value, VAT, status and payment schedule, and each payment assigned to its work. The current value and recorded payments move to the first work.",
+  "تقسيم الموقع إلى أعمال": "Split the site into works",
+  أعمال: "works",
+  "دفعات غير موزعة على عمل": "Payments not assigned to a work",
+  "اختر عملها من «الدفعات المستلمة» أدناه.": "Choose their work under «Payments received» below.",
+  عمل: "Work",
+  "اسم العمل": "Work name",
+  "مثلاً: النوافذ والفريم الثابت": "e.g. Windows and fixed frames",
+  "رقم عرض السعر": "Quotation no.",
+  "القيمة قبل الضريبة": "Value before VAT",
+  "عليه ضريبة 5%": "VAT 5% applies",
+  "نسبة الإنجاز %": "Progress %",
+  "جدول دفعات هذا العمل": "This work's payment schedule",
+  "اسم الدفعة": "Payment name",
+  "النسبة %": "Percent %",
+  "عند إنجاز %": "At progress %",
+  تأكيد: "Confirm",
+  "تأكيد — دفعاته تصبح غير موزعة": "Confirm — its payments become unassigned",
+  "حذف العمل": "Delete work",
+  "إضافة عمل": "Add work",
+  "لم يبدأ": "Not started",
+  تصنيع: "Fabrication",
+  تركيب: "Installation",
+  منجز: "Completed",
+  "عند التوقيع (مقدم)": "On signing (advance)",
+  "عند نسبة إنجاز": "At a progress level",
+  "عند التسليم": "On handover",
+  "العقد الأساسي": "Main contract",
+  "دفعة مقدمة": "Advance payment",
+  "عند التوريد": "On delivery",
+  جزء: "part",
+  "أُضيف سطر ثانٍ لنفس الدفعة: اكتب مبلغه واختر عمله، وأنقص مبلغ السطر الأول بالقدر نفسه":
+    "A second line was added for the same payment: type its amount and choose its work, and reduce the first line by the same amount",
 }).forEach(([k, v]) => {
   if (EN[k] === undefined) EN[k] = v;
 });

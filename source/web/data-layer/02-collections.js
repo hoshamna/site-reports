@@ -1,5 +1,5 @@
 // ---- collections: cache + realtime (sites = sites + site_fin) ----
-const FIN = ["total", "payments", "purchases", "labor", "otherCosts", "quotes", "quoteNo", "schedule"];
+const FIN = ["total", "payments", "purchases", "labor", "otherCosts", "quotes", "quoteNo", "schedule", "scopes"];
 const tables = {};
 /* Every row of a table, page after page (Dec 2026 review): the server answers at most 1000 rows to one request and does
    not say when there are more, so a single request would silently drop rows past the thousandth (wrong balances). Pages

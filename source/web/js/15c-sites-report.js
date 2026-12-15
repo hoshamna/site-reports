@@ -35,7 +35,7 @@ function siteReport(from, to) {
           ...(s.otherCosts || []).map((o) => [n(o.amount), o.date]),
         ];
       const sum = (L, f) => L.reduce((a, [v, d]) => a + (f(d || "") ? v : 0), 0);
-      const total = n(s.total),
+      const total = siteTotal(s),
         recvAll = sum(ins, upTo),
         spentAll = sum(outs, upTo);
       return {
@@ -49,6 +49,10 @@ function siteReport(from, to) {
         spentAll: r2(spentAll),
         remaining: r2(total - recvAll),
         profit: r2(total - spentAll),
+        // a site split into works: what each work got in the period and what is left on it
+        works: hasScopes(s)
+          ? scopeCalc(s).rows.map((w) => ({ name: w.sc.name || tr("عمل"), recvP: r2(w.pays.filter((p) => inP(p.date || "")).reduce((a, p) => a + n(p.amount), 0)), left: w.left }))
+          : null,
       };
     })
     .filter((x) => x.status !== "منتهي" || x.recvP || x.spentP)
@@ -58,7 +62,8 @@ function siteReport(from, to) {
     to,
     recvP: r2(rows.reduce((a, x) => a + x.recvP, 0)),
     spentP: r2(rows.reduce((a, x) => a + x.spentP, 0)),
-    sites: rows.map(({ status, ...x }) => x),
+    sites: rows.map(({ status, works, ...x }) => x),
+    works: Object.fromEntries(rows.filter((x) => x.works).map((x) => [x.id, x.works])),
   };
 }
 const srepLabel = (p) => {
@@ -75,7 +80,11 @@ function srepBody(R, forPdf) {
        ? R.sites
            .map(
              (x) => `<div class="srepsite"><div class="row" style="justify-content:space-between"><b><bdi>${esc(x.name)}</bdi></b><span class="small muted">${tr("العقد")} <span class="num">${money(x.total)}</span></span></div>
-       <table style="width:100%">${line("استلمنا في الفترة", x.recvP, "pos")}${line("صرفنا في الفترة", x.spentP, "neg")}${line("المستلم حتى نهاية الفترة", x.recvAll)}${line("المصروف حتى نهاية الفترة", x.spentAll)}${line("الباقي عند العميل", x.remaining)}${line("الربح التقديري", x.profit)}</table></div>`,
+       <table style="width:100%">${line("استلمنا في الفترة", x.recvP, "pos")}${line("صرفنا في الفترة", x.spentP, "neg")}${line("المستلم حتى نهاية الفترة", x.recvAll)}${line("المصروف حتى نهاية الفترة", x.spentAll)}${line("الباقي عند العميل", x.remaining)}${line("الربح التقديري", x.profit)}</table>${
+         (R.works || {})[x.id]
+           ? `<table style="width:100%;margin-top:6px" class="small"><tr><th style="text-align:right">${tr("العمل")}</th><th>${tr("في الفترة")}</th><th>${tr("الباقي")}</th></tr>${R.works[x.id].map((w) => `<tr><td><bdi>${esc(w.name)}</bdi></td><td class="num" style="text-align:center">${money(w.recvP)}</td><td class="num" style="text-align:left">${money(w.left)}</td></tr>`).join("")}</table>`
+           : ""
+       }</div>`,
            )
            .join("")
        : `<p class="muted">${tr("لا توجد مواقع في هذه الفترة.")}</p>`
@@ -215,6 +224,8 @@ app.addEventListener("change", (e) => {
 
 Object.entries({
   "تقرير المواقع": "Sites report",
+  "في الفترة": "In the period",
+  العمل: "Work",
   "تقرير المواقع — كل المواقع": "Sites report — all sites",
   "المستلم والمصروف كل ١٥ يوماً": "Received and spent, every 15 days",
   "استلمنا في الفترة": "Received in the period",
@@ -235,6 +246,46 @@ Object.entries({
     "Spent: the site's purchases (custody invoices put on the site among them), labour and other costs.",
   "تعذر إنشاء التقرير": "Could not make the report",
   "اختر تاريخين صحيحين، البداية قبل النهاية": "Choose two valid dates, the start before the end",
+  "قيمة المشروع = مجموع الأعمال أدناه.": "The project value is the sum of the works below.",
+  "هذه الدفعة لأي عمل؟": "Which work is this payment for?",
+  "— غير موزعة —": "— Not assigned —",
+  "تقسيم على عملين": "Split over two works",
+  الأعمال: "Works",
+  اختياري: "Optional",
+  "إذا كان للموقع أكثر من عرض سعر (مثلاً: النوافذ، الدرابزين، اللوفر)، قسّمه إلى أعمال: لكل عمل قيمته وضريبته وحالته وجدول دفعاته، وكل دفعة تُنسب لعملها. القيمة الحالية والدفعات المسجلة تنتقل إلى العمل الأول.":
+    "If the site has more than one quotation (windows, handrail, louvers…), split it into works: each with its value, VAT, status and payment schedule, and each payment assigned to its work. The current value and recorded payments move to the first work.",
+  "تقسيم الموقع إلى أعمال": "Split the site into works",
+  أعمال: "works",
+  "دفعات غير موزعة على عمل": "Payments not assigned to a work",
+  "اختر عملها من «الدفعات المستلمة» أدناه.": "Choose their work under «Payments received» below.",
+  عمل: "Work",
+  "اسم العمل": "Work name",
+  "مثلاً: النوافذ والفريم الثابت": "e.g. Windows and fixed frames",
+  "رقم عرض السعر": "Quotation no.",
+  "القيمة قبل الضريبة": "Value before VAT",
+  "عليه ضريبة 5%": "VAT 5% applies",
+  "نسبة الإنجاز %": "Progress %",
+  "جدول دفعات هذا العمل": "This work's payment schedule",
+  "اسم الدفعة": "Payment name",
+  "النسبة %": "Percent %",
+  "عند إنجاز %": "At progress %",
+  تأكيد: "Confirm",
+  "تأكيد — دفعاته تصبح غير موزعة": "Confirm — its payments become unassigned",
+  "حذف العمل": "Delete work",
+  "إضافة عمل": "Add work",
+  "لم يبدأ": "Not started",
+  تصنيع: "Fabrication",
+  تركيب: "Installation",
+  منجز: "Completed",
+  "عند التوقيع (مقدم)": "On signing (advance)",
+  "عند نسبة إنجاز": "At a progress level",
+  "عند التسليم": "On handover",
+  "العقد الأساسي": "Main contract",
+  "دفعة مقدمة": "Advance payment",
+  "عند التوريد": "On delivery",
+  جزء: "part",
+  "أُضيف سطر ثانٍ لنفس الدفعة: اكتب مبلغه واختر عمله، وأنقص مبلغ السطر الأول بالقدر نفسه":
+    "A second line was added for the same payment: type its amount and choose its work, and reduce the first line by the same amount",
 }).forEach(([k, v]) => {
   if (EN[k] === undefined) EN[k] = v;
 });

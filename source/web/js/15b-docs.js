@@ -265,7 +265,7 @@ function docEditor() {
     <h3>البنود</h3>
     ${(d.lines || []).map((l, i) => `<div class="dline"><textarea data-dl="${i}" data-lf="desc" dir="ltr" rows="2" placeholder="e.g. Progress Payment 30% of 405,300">${esc(l.desc)}</textarea><input data-dl="${i}" data-lf="amount" type="number" inputmode="decimal" dir="ltr" value="${esc(l.amount)}" placeholder="0.00" aria-label="المبلغ قبل الضريبة"><button class="ghost" data-act="dlinedel" data-i="${i}" aria-label="حذف البند">✕</button></div>`).join("")}
     <button data-act="dlineadd">+ بند</button>
-    ${k === "prog" && s && n(s.total) ? `<div class="row" style="align-items:end"><label style="flex:1">نسبة الإنجاز من قيمة العقد (<span class="num">${m2(s.total)}</span>)<input id="dc-pct" type="number" inputmode="decimal" dir="ltr" placeholder="30"></label><button data-act="docpct">أضف البند</button></div>` : ""}
+    ${k === "prog" && s && siteTotal(s) ? `<div class="row" style="align-items:end"><label style="flex:1">نسبة الإنجاز من قيمة العقد (<span class="num">${m2(siteTotal(s))}</span>)<input id="dc-pct" type="number" inputmode="decimal" dir="ltr" placeholder="30"></label><button data-act="docpct">أضف البند</button></div>` : ""}
     <div class="row">${chk("deduct", "خصم المبالغ المستلمة سابقاً")}</div>${d.deduct ? `<div class="grid2">${f("received", "المستلم سابقاً شامل الضريبة (درهم)", { type: "number", num: 1 })}</div>` : ""}
     <div class="row">${chk("stamp", "الختم")}${chk("sign", "التوقيع")}${chk("paidStamp", "ختم PAID")}</div>${d.paidStamp ? `<div class="grid2">${f("paidDate", "تاريخ الدفع", { type: "date" })}</div>` : ""}
     <div class="ivsum" id="docsum"><div><span class="small muted">قبل الضريبة</span><b class="num">${m2(c.sub)}</b></div><div><span class="small muted">الضريبة <span class="num">${c.rate}%</span></span><b class="num">${m2(c.vat)}</b></div><div class="hl"><span class="small">${d.deduct ? "المطلوب" : "الإجمالي"}</span><b class="num">${m2(docTotal(d))}</b></div></div>
@@ -613,7 +613,7 @@ app.addEventListener("click", async (e) => {
       toast("اكتب النسبة");
       return;
     }
-    const row = { desc: `Progress Payment ${pct}% of ${m2(s.total)}`, amount: String(r2((n(s.total) * pct) / 100)) };
+    const row = { desc: `Progress Payment ${pct}% of ${m2(siteTotal(s))}`, amount: String(r2((siteTotal(s) * pct) / 100)) };
     const L = d.lines || (d.lines = []);
     if (L.length === 1 && !L[0].desc && !n(L[0].amount)) L[0] = row;
     else L.push(row);

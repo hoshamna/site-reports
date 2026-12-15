@@ -232,7 +232,7 @@ function tSummary(s) {
    <div class="grid2">${f("name", "اسم المشروع", s.name)}${f("location", "الموقع", s.location)}
    ${f("engineer", "اسم المهندس", s.engineer)}${f("engPhone", "هاتف المهندس", s.engPhone, "tel", 'dir="ltr" inputmode="tel"')}
    ${f("consultant", "اسم الاستشاري", s.consultant)}${f("client", "العميل / المقاول", s.client)}${f("owner", "مالك المبنى", s.owner || "")}${f("quoteNo", "رقم عرض السعر (RF. Quotation No)", s.quoteNo || "", "text", 'dir="ltr"')}${f("startDate", "تاريخ البدء", s.startDate, "date")}
-   ${isEng() ? "" : f("total", "إجمالي قيمة المشروع (درهم)", s.total, "number")}
+   ${isEng() || hasScopes(s) ? "" : f("total", "إجمالي قيمة المشروع (درهم)", s.total, "number")}
    <label>الحالة<select id="f-status" data-f="status">${["جاري", "متوقف", "منتهي"].map((o) => `<option value="${o}" ${s.status === o ? "selected" : ""}>${o}</option>`).join("")}</select></label></div>
    <label>ملاحظات تظهر في التقرير<textarea id="f-notes" data-f="notes">${esc(s.notes)}</textarea></label>
    <div class="row">${s.coverId ? `<img class="inv" src="${blobUrl(s.coverId)}" alt="صورة الموقع">` : ""}
@@ -826,6 +826,48 @@ function scheduleHtml(s) {
   ${sc.length && sum !== 100 ? `<div class="notice small"><bdi class="u">${lang === "en" ? `The percentages add up to <b class="num">${sum}%</b>; they must total 100%.` : `مجموع النسب <b class="num">${sum}%</b>، ويجب أن يكون 100%.`}</bdi></div>` : ""}
   <div class="row"><button data-act="addsc">+ دفعة</button>${sc.length ? "" : `<button class="primary" data-act="sctpl">استخدام 30% مقدم / 40% بعد التركيب / 30% بعد التسليم</button>`}</div></div>`;
 }
+/* ---------- الأعمال (Scopes) ---------- */
+function scopesHtml(s) {
+  if (!hasScopes(s))
+    return `<div class="panel"><div class="row" style="justify-content:space-between"><h2>${tr("الأعمال")}</h2><span class="chip">${tr("اختياري")}</span></div>
+   <p class="small muted" style="margin:0">${tr("إذا كان للموقع أكثر من عرض سعر (مثلاً: النوافذ، الدرابزين، اللوفر)، قسّمه إلى أعمال: لكل عمل قيمته وضريبته وحالته وجدول دفعاته، وكل دفعة تُنسب لعملها. القيمة الحالية والدفعات المسجلة تنتقل إلى العمل الأول.")}</p>
+   <div class="row"><button data-act="addscope">+ ${tr("تقسيم الموقع إلى أعمال")}</button></div></div>`;
+  const C = scopeCalc(s),
+    sel = (k, val, opts) => opts.map(([v, l]) => `<option value="${v}" ${val === v ? "selected" : ""}>${tr(l)}</option>`).join("");
+  return `<div class="panel"><div class="row" style="justify-content:space-between"><h2>${tr("الأعمال")}</h2><span class="small muted"><span class="num">${C.rows.length}</span> ${tr("أعمال")}</span></div>
+   ${C.looseSum ? `<div class="notice small">${tr("دفعات غير موزعة على عمل")}: <b class="num">${money(C.looseSum)}</b> — ${tr("اختر عملها من «الدفعات المستلمة» أدناه.")}</div>` : ""}
+   <div class="list">${C.rows
+     .map((r, i) => {
+       const sc = r.sc;
+       return `<div class="entry scope">
+    <div class="full row" style="justify-content:space-between"><b>${esc(sc.name || tr("عمل"))}</b><span class="chip ${sc.status === "done" ? "done" : sc.status === "wait" || !sc.status ? "" : "ex"}">${tr((SCOPE_ST.find((x) => x[0] === (sc.status || "wait")) || SCOPE_ST[0])[1])}${sc.status && sc.status !== "wait" && sc.status !== "done" ? ` <span class="num">${n(sc.pct)}%</span>` : ""}</span></div>
+    <div class="full stats" style="grid-template-columns:repeat(3,minmax(0,1fr))"><div class="stat"><span class="small muted">${tr("الإجمالي")}</span><b class="num">${money(r.total)}</b></div><div class="stat"><span class="small muted">${tr("المستلم")}</span><b class="num">${money(r.recv)}</b></div><div class="stat hl"><span class="small muted">${tr("الباقي")}</span><b class="num">${money(r.left)}</b></div></div>
+    <label>${tr("اسم العمل")}<input id="scp-${sc.id}-name" data-scp="${i}.name" value="${esc(sc.name || "")}" placeholder="${tr("مثلاً: النوافذ والفريم الثابت")}"></label>
+    <label>${tr("رقم عرض السعر")}<input id="scp-${sc.id}-q" data-scp="${i}.quoteNo" dir="ltr" value="${esc(sc.quoteNo || "")}"></label>
+    <label>${tr("القيمة قبل الضريبة")}<input id="scp-${sc.id}-net" data-scp="${i}.net" type="number" inputmode="decimal" value="${n(sc.net)}"></label>
+    <label class="full" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="scp-${sc.id}-vat" data-scp="${i}.vat" style="width:auto" ${sc.vat === false ? "" : "checked"}> ${tr("عليه ضريبة 5%")} <span class="num muted">${money(r.vat)}</span></label>
+    <label>${tr("الحالة")}<select id="scp-${sc.id}-st" data-scp="${i}.status">${sel("status", sc.status || "wait", SCOPE_ST)}</select></label>
+    <label>${tr("نسبة الإنجاز %")}<input id="scp-${sc.id}-pct" data-scp="${i}.pct" type="number" inputmode="numeric" min="0" max="100" value="${n(sc.pct)}"></label>
+    <div class="full"><b class="small">${tr("جدول دفعات هذا العمل")}</b>${r.ms.length && r.pctSum !== 100 ? ` <span class="chip bad">${tr("المجموع")} <span class="num">${r.pctSum}%</span></span>` : ""}</div>
+    ${r.ms
+      .map((m, j) => {
+        const [lbl, cls] = SCST[m.st];
+        return `<div class="full sms"><div class="row" style="justify-content:space-between"><span class="small"><b>${esc(m.name || tr("دفعة"))}</b> · <span class="num">${money(m.amt)}</span> · ${tr("الباقي")} <span class="num">${money(m.left)}</span></span><span class="chip ${cls === "done" ? "done" : cls === "bad" ? "bad" : cls === "muted" ? "" : "ex"}">${lbl}</span></div>
+      <div class="row" style="gap:6px;flex-wrap:wrap"><input id="sms-${sc.id}-${m.id}-n" data-sms="${i}.${j}.name" value="${esc(m.name || "")}" placeholder="${tr("اسم الدفعة")}" style="flex:2;min-width:120px">
+      <input id="sms-${sc.id}-${m.id}-p" data-sms="${i}.${j}.pct" type="number" inputmode="decimal" min="0" max="100" value="${n(m.pct)}" aria-label="${tr("النسبة %")}" style="flex:1;min-width:64px">
+      <select id="sms-${sc.id}-${m.id}-t" data-sms="${i}.${j}.trigger" style="flex:2;min-width:120px">${sel("t", m.trigger || "sign", SCOPE_TRIG)}</select>
+      ${m.trigger === "progress" ? `<input id="sms-${sc.id}-${m.id}-a" data-sms="${i}.${j}.at" type="number" inputmode="numeric" min="1" max="100" value="${n(m.at) || 50}" aria-label="${tr("عند إنجاز %")}" style="flex:1;min-width:64px">` : ""}
+      <button class="ghost danger small ${S.armed === m.id ? "armed" : ""}" data-act="delsms" data-i="${i}" data-id="${m.id}">${S.armed === m.id ? tr("تأكيد") : "✕"}</button></div></div>`;
+      })
+      .join("")}
+    <div class="full row" style="flex-wrap:wrap;gap:6px"><button class="small" data-act="addsms" data-i="${i}">+ ${tr("دفعة")}</button>${
+      r.ms.length ? "" : `<button class="small" data-act="smstpl" data-i="${i}" data-t="30,40,30">30 / 40 / 30</button><button class="small" data-act="smstpl" data-i="${i}" data-t="50,50">50 / 50</button><button class="small" data-act="smstpl" data-i="${i}" data-t="25,25,25,25">4 × 25</button>`
+    }</div>
+    <div class="full"><button class="ghost danger small ${S.armed === sc.id ? "armed" : ""}" data-act="delscope" data-id="${sc.id}">${S.armed === sc.id ? tr(r.pays.length ? "تأكيد — دفعاته تصبح غير موزعة" : "تأكيد الحذف") : tr("حذف العمل")}</button></div></div>`;
+     })
+     .join("")}</div>
+   <div class="row"><button class="primary" data-act="addscope">+ ${tr("إضافة عمل")}</button></div></div>`;
+}
 function alertBanner(s) {
   const al = dueAlerts(s);
   if (!al.length) return "";
@@ -833,7 +875,7 @@ function alertBanner(s) {
 }
 function tProfit(s) {
   const k = costs(s),
-    tot = n(s.total);
+    tot = siteTotal(s);
   const pos = k.profit >= 0;
   return `<div class="panel"><div class="row" style="justify-content:space-between"><h2>ربح المشروع</h2><span class="chip">داخلي — لا يظهر للمالك</span></div>
    <div class="stats" style="grid-template-columns:repeat(auto-fit,minmax(140px,1fr))">
@@ -900,8 +942,13 @@ function tMoney(s) {
   const c = calc(s);
   return `<div class="panel"><div class="stats"><div class="stat"><span class="small muted">إجمالي المشروع</span><b class="num">${money(c.total)}</b></div>
    <div class="stat hl"><span class="small muted">المتبقي</span><b class="num">${money(c.remaining)}</b></div></div>
-   <label>إجمالي قيمة المشروع (درهم)<input id="f-total2" data-f="total" type="number" inputmode="decimal" value="${esc(s.total)}"></label></div>
-  ${scheduleHtml(s)}
+   ${
+     hasScopes(s)
+       ? `<p class="small muted" style="margin:0">${tr("قيمة المشروع = مجموع الأعمال أدناه.")}</p>`
+       : `<label>إجمالي قيمة المشروع (درهم)<input id="f-total2" data-f="total" type="number" inputmode="decimal" value="${esc(s.total)}"></label>`
+   }</div>
+  ${scopesHtml(s)}
+  ${hasScopes(s) ? "" : scheduleHtml(s)}
   <div class="panel"><h2>الدفعات المستلمة</h2>
   ${
     s.payments.length
@@ -912,12 +959,20 @@ function tMoney(s) {
       .map(([k, [l, ic]]) => `<button aria-pressed="${pmOf(p) === k}" data-act="setpm" data-id="${p.id}" data-m="${k}">${ic} ${l}</button>`)
       .join("")}</div></div>
     ${pf(i, "date", "التاريخ", p.date, "date")}${pf(i, "amount", "المبلغ (درهم)", p.amount, "number")}
+    ${
+      hasScopes(s)
+        ? `<label class="full">${tr("هذه الدفعة لأي عمل؟")}<select id="p-${i}-scope" data-p="${i}.scope"><option value="" ${!p.scope || !s.scopes.some((x) => x.id === p.scope) ? "selected" : ""}>${tr("— غير موزعة —")}</option>${s.scopes
+            .map((x) => `<option value="${esc(x.id)}" ${p.scope === x.id ? "selected" : ""}>${esc(x.name || tr("عمل"))}</option>`)
+            .join("")}</select></label>`
+        : ""
+    }
     ${pmOf(p) === "cheque" ? pf(i, "chequeNo", "رقم الشيك", p.chequeNo || "") + pf(i, "bank", "البنك", p.bank || "") : pmOf(p) === "transfer" ? pf(i, "ref", "رقم مرجع التحويل", p.ref || "") + pf(i, "bank", "البنك", p.bank || "") : pf(i, "ref", "رقم سند القبض (اختياري)", p.ref || "") + pf(i, "receivedBy", "استلمها", p.receivedBy || "")}
     <div class="full">${pf(i, "note", "البيان / اسم الدافع", p.note)}</div>
     <div class="full row">${p.fileId ? (p.fileType === "image" ? `<button class="invbtn" data-act="viewdoc" data-k="pay" data-id="${p.id}" aria-label="فتح للمراجعة"><img class="inv" src="${blobUrl(p.fileId)}" alt="${PM[pmOf(p)][2]}"><span>🔍 فتح للمراجعة</span></button>` : `<span class="chip">ملف PDF مرفق</span>`) : ""}
       <button class="${p.rv ? "" : "primary"}" data-act="payrv" data-id="${p.id}">🧾 ${p.rv ? `Receipt Voucher <bdi class="u" dir="ltr">${esc(p.rv.no)}</bdi>` : "إصدار Receipt Voucher"}</button>
       <button class="${p.invoice ? "" : "primary"}" data-act="taxinv" data-id="${p.id}">🧾 ${p.invoice ? `فاتورة <bdi class="u" dir="ltr">${esc(p.invoice.no)}</bdi>` : "إصدار Tax Invoice"}</button>
       <button data-act="chq" data-id="${p.id}">${p.fileId ? "تغيير " : "إرفاق "}${PM[pmOf(p)][2]}</button>
+      ${hasScopes(s) ? `<button class="ghost" data-act="splitpay" data-id="${p.id}">${tr("تقسيم على عملين")}</button>` : ""}
       <button class="ghost danger ${S.armed === p.id ? "armed" : ""}" data-act="delpay" data-id="${p.id}">${S.armed === p.id ? "تأكيد الحذف" : "حذف الدفعة"}</button></div></div>`,
           )
           .join("")}</div>`

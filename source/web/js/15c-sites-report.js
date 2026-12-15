@@ -51,7 +51,7 @@ function siteReport(from, to) {
         profit: r2(total - spentAll),
         // a site split into works: what each work got in the period and what is left on it
         works: hasScopes(s)
-          ? scopeCalc(s).rows.map((w) => ({ name: w.sc.name || tr("عمل"), recvP: r2(w.pays.filter((p) => inP(p.date || "")).reduce((a, p) => a + n(p.amount), 0)), left: w.left }))
+          ? scopeCalc(s).rows.filter((w) => !w.out).map((w) => ({ name: w.sc.name || tr("عمل"), recvP: r2(w.pays.filter((p) => inP(p.date || "")).reduce((a, p) => a + n(p.amount), 0)), left: w.left }))
           : null,
       };
     })
@@ -264,6 +264,9 @@ Object.entries({
   "— الموقع كله —": "— Whole site —",
   "— العقد —": "— Contract —",
   "القيمة تشمل الإضافات المعتمدة": "The value includes approved extras",
+  "يُحسب في إجمالي المشروع": "Counted in the project total",
+  "يظهر في التقرير فقط، ولا يدخل في الإجمالي ولا المستحق": "Shown in the report only; not in the total or what is due",
+  "خارج الإجمالي": "Not in total",
   "المبلغ يشمل ضريبة 5%": "The amount includes 5% VAT",
   "قبل الضريبة": "Before VAT",
   الضريبة: "VAT",

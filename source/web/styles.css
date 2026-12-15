@@ -678,3 +678,4 @@ body.with-nav .toast{bottom:calc(88px + env(safe-area-inset-bottom,0px))!importa
 .srepsite{border-top:1px solid var(--line);padding-top:10px;margin-top:10px}
 .srepsite td{padding:2px 0;font-size:.92rem}
 #dochost .srepsum>div{background:#f3f5f4}
+.entry.scope.out{opacity:.72;border-style:dashed}

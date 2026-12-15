@@ -326,16 +326,19 @@ async function makePdf(s, kind) {
       // the works, as one table like the company's own summary sheet, then each work's schedule
       const C = scopeCalc(s),
         stl = (sc) => tr((SCOPE_ST.find((x) => x[0] === (sc.status || "wait")) || SCOPE_ST[0])[1]) + (sc.status === "make" || sc.status === "install" ? ` ${n(sc.pct)}%` : "");
-      const T = C.rows.reduce((a, r) => ({ net: a.net + r.net, vat: a.vat + r.vat, total: a.total + r.total, recv: a.recv + r.recv, left: a.left + r.left }), { net: 0, vat: 0, total: 0, recv: 0, left: 0 });
+      const IN = C.rows.filter((r) => !r.out),
+        OUT = C.rows.filter((r) => r.out);
+      const T = IN.reduce((a, r) => ({ net: a.net + r.net, vat: a.vat + r.vat, total: a.total + r.total, recv: a.recv + r.recv, left: a.left + r.left }), { net: 0, vat: 0, total: 0, recv: 0, left: 0 });
       blocks.push(`<div class="rb"><h2>الأعمال</h2><table><tr><th>العمل</th><th>عرض السعر</th><th>الحالة</th><th>قبل الضريبة</th><th>الضريبة</th><th>الإجمالي</th><th>المستلم</th><th>الباقي</th></tr>
-    ${C.rows.map((r) => `<tr><td>${U(r.sc.name || "—")}</td><td class="num"><bdi dir="ltr">${U(r.sc.quoteNo || "—")}</bdi></td><td>${stl(r.sc)}</td><td class="num">${money(r.net)}</td><td class="num">${r.vat ? money(r.vat) : "—"}</td><td class="num">${money(r.total)}</td><td class="num">${r.recv ? money(r.recv) : "—"}</td><td class="num"><b>${money(r.left)}</b></td></tr>`).join("")}
+    ${IN.concat(OUT).map((r) => `<tr${r.out ? ' style="color:#8a969c"' : ""}><td>${U(r.sc.name || "—")}${r.out ? ' <span style="font-size:.85em">(خارج الإجمالي)</span>' : ""}</td><td class="num"><bdi dir="ltr">${U(r.sc.quoteNo || "—")}</bdi></td><td>${stl(r.sc)}</td><td class="num">${money(r.net)}</td><td class="num">${r.vat ? money(r.vat) : "—"}</td><td class="num">${money(r.total)}</td><td class="num">${r.recv ? money(r.recv) : "—"}</td><td class="num">${r.out ? "—" : `<b>${money(r.left)}</b>`}</td></tr>`).join("")}
     ${C.looseSum ? `<tr><td colspan="6">دفعات غير موزعة على عمل</td><td class="num">${money(C.looseSum)}</td><td class="num">−${money(C.looseSum)}</td></tr>` : ""}
-    <tr><th colspan="3">المجموع</th><th class="num">${money(T.net)}</th><th class="num">${money(T.vat)}</th><th class="num">${money(T.total)}</th><th class="num">${money(T.recv + C.looseSum)}</th><th class="num">${money(T.left - C.looseSum)}</th></tr></table></div>`);
+    <tr><th colspan="3">المجموع</th><th class="num">${money(T.net)}</th><th class="num">${money(T.vat)}</th><th class="num">${money(T.total)}</th><th class="num">${money(T.recv + C.looseSum)}</th><th class="num">${money(T.left - C.looseSum)}</th></tr>
+    ${OUT.length ? `<tr><td colspan="5">أعمال خارج الإجمالي (للعلم — لا تدخل في قيمة المشروع ولا المستحق)</td><td class="num">${money(OUT.reduce((a, r) => a + r.total, 0))}</td><td colspan="2"></td></tr>` : ""}</table></div>`);
       const dues = dueAlerts(s);
       if (dues.length)
         blocks.push(`<div class="rb"><h2>المستحق الآن</h2><table>${dues.map((m) => `<tr><td>${U(m.name)}</td><td class="num">${money(m.left)}</td></tr>`).join("")}<tr><th>المجموع</th><th class="num">${money(dues.reduce((a, m) => a + m.left, 0))}</th></tr></table></div>`);
       C.rows
-        .filter((r) => r.ms.length)
+        .filter((r) => r.ms.length && !r.out)
         .forEach((r) =>
           blocks.push(`<div class="rb"><h2>جدول دفعات: ${U(r.sc.name || "—")}</h2><table><tr><th>#</th><th>الدفعة</th><th>النسبة</th><th>تستحق</th><th>المبلغ</th><th>المدفوع</th><th>الباقي</th><th>الحالة</th></tr>
     ${r.ms.map((m, i) => `<tr><td class="num">${i + 1}</td><td>${U(m.name || "دفعة")}</td><td class="num">${n(m.pct)}%</td><td>${tr((SCOPE_TRIG.find((t) => t[0] === m.trigger) || SCOPE_TRIG[2])[1])}${m.trigger === "progress" ? ` <span class="num">${n(m.at)}%</span>` : ""}</td><td class="num">${money(m.amt)}</td><td class="num">${money(m.paid)}</td><td class="num">${money(m.left)}</td><td><span class="chip ${m.st === "paid" ? "done" : m.st === "due" || m.st === "partdue" ? "bad" : "ex"}">${SCST[m.st][0]}</span></td></tr>`).join("")}</table></div>`),

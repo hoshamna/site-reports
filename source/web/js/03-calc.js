@@ -228,7 +228,9 @@ function extrasCalc(s) {
   const sum = (f) => r2s(rows.filter(f).reduce((a, r) => a + r.total, 0));
   return { rows, okSum: sum((r) => r.ok), waitSum: sum((r) => !r.ok) };
 }
-const baseTotal = (s) => (hasScopes(s) ? r2s(s.scopes.reduce((a, sc) => a + scopeMoney(sc).total, 0)) : n(s.total));
+// a work whose «counted» tick is removed (out: true) still shows, but its value stays out of the project total and nothing on it is due
+const scopeIn = (sc) => sc.out !== true;
+const baseTotal = (s) => (hasScopes(s) ? r2s(s.scopes.filter(scopeIn).reduce((a, sc) => a + scopeMoney(sc).total, 0)) : n(s.total));
 function siteTotal(s) {
   return r2s(baseTotal(s) + extrasCalc(s).okSum);
 }
@@ -251,13 +253,13 @@ function scopeCalc(s) {
       // when the percentages make 100%, the last payment takes what is left, so the cents add up to the total
       const amt = full && j === L.length - 1 ? r2s(m.total - before) : r2s((m.total * n(x.pct)) / 100);
       before = r2s(before + amt);
-      const due = x.trigger === "sign" || (x.trigger === "progress" ? (sc.status === "done" ? 100 : n(sc.pct)) >= (n(x.at) || 100) : sc.status === "done"),
+      const due = scopeIn(sc) && (x.trigger === "sign" || (x.trigger === "progress" ? (sc.status === "done" ? 100 : n(sc.pct)) >= (n(x.at) || 100) : sc.status === "done")),
         paid = r2s(Math.max(0, Math.min(r, amt)));
       r = r2s(r - paid);
       const st = paid >= amt && amt > 0 ? "paid" : due ? (paid > 0 ? "partdue" : "due") : paid > 0 ? "part" : "wait";
       return { ...x, amt, paid, left: r2s(amt - paid), due, st };
     });
-    return { sc, ...m, recv, left: r2s(m.total - recv), pays, ms, pctSum: (sc.sched || []).reduce((a, x) => a + n(x.pct), 0) };
+    return { sc, out: !scopeIn(sc), ...m, recv, left: r2s(m.total - recv), pays, ms, pctSum: (sc.sched || []).reduce((a, x) => a + n(x.pct), 0) };
   });
   (s.extras || []).forEach((x) => ids.add(extraKey(x)));
   const loose = (s.payments || []).filter((p) => !p.scope || !ids.has(p.scope));

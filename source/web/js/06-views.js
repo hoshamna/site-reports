@@ -872,12 +872,13 @@ function scopesHtml(s) {
    <div class="list">${C.rows
      .map((r, i) => {
        const sc = r.sc;
-       return `<div class="entry scope">
-    <div class="full row" style="justify-content:space-between"><b>${esc(sc.name || tr("عمل"))}</b><span class="chip ${sc.status === "done" ? "done" : sc.status === "wait" || !sc.status ? "" : "ex"}">${tr((SCOPE_ST.find((x) => x[0] === (sc.status || "wait")) || SCOPE_ST[0])[1])}${sc.status && sc.status !== "wait" && sc.status !== "done" ? ` <span class="num">${n(sc.pct)}%</span>` : ""}</span></div>
+       return `<div class="entry scope${r.out ? " out" : ""}">
+    <div class="full row" style="justify-content:space-between"><b>${esc(sc.name || tr("عمل"))}${r.out ? ` <span class="chip">${tr("خارج الإجمالي")}</span>` : ""}</b><span class="chip ${sc.status === "done" ? "done" : sc.status === "wait" || !sc.status ? "" : "ex"}">${tr((SCOPE_ST.find((x) => x[0] === (sc.status || "wait")) || SCOPE_ST[0])[1])}${sc.status && sc.status !== "wait" && sc.status !== "done" ? ` <span class="num">${n(sc.pct)}%</span>` : ""}</span></div>
     <div class="full stats" style="grid-template-columns:repeat(3,minmax(0,1fr))"><div class="stat"><span class="small muted">${tr("الإجمالي")}</span><b class="num">${money(r.total)}</b></div><div class="stat"><span class="small muted">${tr("المستلم")}</span><b class="num">${money(r.recv)}</b></div><div class="stat hl"><span class="small muted">${tr("الباقي")}</span><b class="num">${money(r.left)}</b></div></div>
     <label>${tr("اسم العمل")}<input id="scp-${sc.id}-name" data-scp="${i}.name" value="${esc(sc.name || "")}" placeholder="${tr("مثلاً: النوافذ والفريم الثابت")}"></label>
     <label>${tr("رقم عرض السعر")}<input id="scp-${sc.id}-q" data-scp="${i}.quoteNo" dir="ltr" value="${esc(sc.quoteNo || "")}" placeholder="26-AA-99 Rev.0"></label>
     <label class="full">${tr("قيمة عرض السعر (المطلوب من العميل)")}<input id="scp-${sc.id}-gross" data-scp="${i}.gross" type="number" inputmode="decimal" value="${r.total || ""}" placeholder="0"></label>
+    <label class="full" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="scp-${sc.id}-in" data-scp="${i}.in" style="width:auto" ${r.out ? "" : "checked"}> <b>${tr("يُحسب في إجمالي المشروع")}</b>${r.out ? ` <span class="small muted">— ${tr("يظهر في التقرير فقط، ولا يدخل في الإجمالي ولا المستحق")}</span>` : ""}</label>
     <label class="full" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="scp-${sc.id}-vat" data-scp="${i}.vat" style="width:auto" ${sc.vat === false ? "" : "checked"}> ${tr("المبلغ يشمل ضريبة 5%")}</label>
     <p class="full small muted" style="margin:0">${tr("قبل الضريبة")} <span class="num">${money(r.net)}</span> · ${tr("الضريبة")} <span class="num">${money(r.vat)}</span></p>
     <label>${tr("الحالة")}<select id="scp-${sc.id}-st" data-scp="${i}.status">${sel("status", sc.status || "wait", SCOPE_ST)}</select></label>

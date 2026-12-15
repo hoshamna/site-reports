@@ -319,7 +319,8 @@ language sql stable security definer set search_path = public as $fn$
     select s.id, s.name, s.status,
            -- a site split into works (scopes): its value is the works' totals (net + 5% unless «vat» is false), as siteTotal()
            case when jsonb_array_length(public.js_arr(s.fin -> 'scopes')) > 0
-                then (select coalesce(sum(public.scope_total(w)), 0) from jsonb_array_elements(public.js_arr(s.fin -> 'scopes')) w)
+                then (select coalesce(sum(public.scope_total(w)), 0) from jsonb_array_elements(public.js_arr(s.fin -> 'scopes')) w
+                      where coalesce(w ->> 'out', '') <> 'true')  -- a work with its «counted» tick removed stays out
                 else public.js_num(s.fin -> 'total') end
            -- plus the extras the client approved (status not «wait»), at the amount asked of the client
            + coalesce((select sum(round(public.js_num(x -> 'gross'), 2)) from jsonb_array_elements(public.js_arr(s.fin -> 'extras')) x

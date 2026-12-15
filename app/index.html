@@ -704,6 +704,7 @@ body.with-nav .toast{bottom:calc(88px + env(safe-area-inset-bottom,0px))!importa
 .srepsite{border-top:1px solid var(--line);padding-top:10px;margin-top:10px}
 .srepsite td{padding:2px 0;font-size:.92rem}
 #dochost .srepsum>div{background:#f3f5f4}
+.entry.scope.out{opacity:.72;border-style:dashed}
 </style>
 </head>
 <body>
@@ -3276,7 +3277,9 @@ function extrasCalc(s) {
   const sum = (f) => r2s(rows.filter(f).reduce((a, r) => a + r.total, 0));
   return { rows, okSum: sum((r) => r.ok), waitSum: sum((r) => !r.ok) };
 }
-const baseTotal = (s) => (hasScopes(s) ? r2s(s.scopes.reduce((a, sc) => a + scopeMoney(sc).total, 0)) : n(s.total));
+// a work whose «counted» tick is removed (out: true) still shows, but its value stays out of the project total and nothing on it is due
+const scopeIn = (sc) => sc.out !== true;
+const baseTotal = (s) => (hasScopes(s) ? r2s(s.scopes.filter(scopeIn).reduce((a, sc) => a + scopeMoney(sc).total, 0)) : n(s.total));
 function siteTotal(s) {
   return r2s(baseTotal(s) + extrasCalc(s).okSum);
 }
@@ -3299,13 +3302,13 @@ function scopeCalc(s) {
       // when the percentages make 100%, the last payment takes what is left, so the cents add up to the total
       const amt = full && j === L.length - 1 ? r2s(m.total - before) : r2s((m.total * n(x.pct)) / 100);
       before = r2s(before + amt);
-      const due = x.trigger === "sign" || (x.trigger === "progress" ? (sc.status === "done" ? 100 : n(sc.pct)) >= (n(x.at) || 100) : sc.status === "done"),
+      const due = scopeIn(sc) && (x.trigger === "sign" || (x.trigger === "progress" ? (sc.status === "done" ? 100 : n(sc.pct)) >= (n(x.at) || 100) : sc.status === "done")),
         paid = r2s(Math.max(0, Math.min(r, amt)));
       r = r2s(r - paid);
       const st = paid >= amt && amt > 0 ? "paid" : due ? (paid > 0 ? "partdue" : "due") : paid > 0 ? "part" : "wait";
       return { ...x, amt, paid, left: r2s(amt - paid), due, st };
     });
-    return { sc, ...m, recv, left: r2s(m.total - recv), pays, ms, pctSum: (sc.sched || []).reduce((a, x) => a + n(x.pct), 0) };
+    return { sc, out: !scopeIn(sc), ...m, recv, left: r2s(m.total - recv), pays, ms, pctSum: (sc.sched || []).reduce((a, x) => a + n(x.pct), 0) };
   });
   (s.extras || []).forEach((x) => ids.add(extraKey(x)));
   const loose = (s.payments || []).filter((p) => !p.scope || !ids.has(p.scope));
@@ -5132,12 +5135,13 @@ function scopesHtml(s) {
    <div class="list">${C.rows
      .map((r, i) => {
        const sc = r.sc;
-       return `<div class="entry scope">
-    <div class="full row" style="justify-content:space-between"><b>${esc(sc.name || tr("عمل"))}</b><span class="chip ${sc.status === "done" ? "done" : sc.status === "wait" || !sc.status ? "" : "ex"}">${tr((SCOPE_ST.find((x) => x[0] === (sc.status || "wait")) || SCOPE_ST[0])[1])}${sc.status && sc.status !== "wait" && sc.status !== "done" ? ` <span class="num">${n(sc.pct)}%</span>` : ""}</span></div>
+       return `<div class="entry scope${r.out ? " out" : ""}">
+    <div class="full row" style="justify-content:space-between"><b>${esc(sc.name || tr("عمل"))}${r.out ? ` <span class="chip">${tr("خارج الإجمالي")}</span>` : ""}</b><span class="chip ${sc.status === "done" ? "done" : sc.status === "wait" || !sc.status ? "" : "ex"}">${tr((SCOPE_ST.find((x) => x[0] === (sc.status || "wait")) || SCOPE_ST[0])[1])}${sc.status && sc.status !== "wait" && sc.status !== "done" ? ` <span class="num">${n(sc.pct)}%</span>` : ""}</span></div>
     <div class="full stats" style="grid-template-columns:repeat(3,minmax(0,1fr))"><div class="stat"><span class="small muted">${tr("الإجمالي")}</span><b class="num">${money(r.total)}</b></div><div class="stat"><span class="small muted">${tr("المستلم")}</span><b class="num">${money(r.recv)}</b></div><div class="stat hl"><span class="small muted">${tr("الباقي")}</span><b class="num">${money(r.left)}</b></div></div>
     <label>${tr("اسم العمل")}<input id="scp-${sc.id}-name" data-scp="${i}.name" value="${esc(sc.name || "")}" placeholder="${tr("مثلاً: النوافذ والفريم الثابت")}"></label>
     <label>${tr("رقم عرض السعر")}<input id="scp-${sc.id}-q" data-scp="${i}.quoteNo" dir="ltr" value="${esc(sc.quoteNo || "")}" placeholder="26-AA-99 Rev.0"></label>
     <label class="full">${tr("قيمة عرض السعر (المطلوب من العميل)")}<input id="scp-${sc.id}-gross" data-scp="${i}.gross" type="number" inputmode="decimal" value="${r.total || ""}" placeholder="0"></label>
+    <label class="full" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="scp-${sc.id}-in" data-scp="${i}.in" style="width:auto" ${r.out ? "" : "checked"}> <b>${tr("يُحسب في إجمالي المشروع")}</b>${r.out ? ` <span class="small muted">— ${tr("يظهر في التقرير فقط، ولا يدخل في الإجمالي ولا المستحق")}</span>` : ""}</label>
     <label class="full" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="scp-${sc.id}-vat" data-scp="${i}.vat" style="width:auto" ${sc.vat === false ? "" : "checked"}> ${tr("المبلغ يشمل ضريبة 5%")}</label>
     <p class="full small muted" style="margin:0">${tr("قبل الضريبة")} <span class="num">${money(r.net)}</span> · ${tr("الضريبة")} <span class="num">${money(r.vat)}</span></p>
     <label>${tr("الحالة")}<select id="scp-${sc.id}-st" data-scp="${i}.status">${sel("status", sc.status || "wait", SCOPE_ST)}</select></label>
@@ -5719,7 +5723,12 @@ app.addEventListener("input", (e) => {
   else if (t.dataset.ph) setPath(s.photos, t.dataset.ph, v);
   else if (t.dataset.is) setPath(s.issues, t.dataset.is, v);
   else if (t.dataset.sc) setPath(s.schedule, t.dataset.sc, t.type === "checkbox" ? t.checked : v);
-  else if (t.dataset.scp) setPath(s.scopes, t.dataset.scp, t.type === "checkbox" ? t.checked : v);
+  else if (t.dataset.scp && /\.in$/.test(t.dataset.scp)) {
+    // the «counted» tick: kept as out = true only when removed
+    const sc = s.scopes[+t.dataset.scp.split(".")[0]];
+    if (t.checked) delete sc.out;
+    else sc.out = true;
+  } else if (t.dataset.scp) setPath(s.scopes, t.dataset.scp, t.type === "checkbox" ? t.checked : v);
   else if (t.dataset.ex) setPath(s.extras, t.dataset.ex, t.type === "checkbox" ? t.checked : v);
   else if (t.dataset.sms) {
     const [i, j, k] = t.dataset.sms.split(".");
@@ -5928,7 +5937,7 @@ app.addEventListener("change", (e) => {
   ) {
     clearTimeout(S.chgT);
     S.chgT = setTimeout(() => {
-      if (!document.activeElement || !document.activeElement.matches("input,textarea")) render();
+      if (!document.activeElement || !document.activeElement.matches("input:not([type=checkbox]),textarea")) render();
     }, 350);
   }
 });
@@ -12569,16 +12578,19 @@ async function makePdf(s, kind) {
       // the works, as one table like the company's own summary sheet, then each work's schedule
       const C = scopeCalc(s),
         stl = (sc) => tr((SCOPE_ST.find((x) => x[0] === (sc.status || "wait")) || SCOPE_ST[0])[1]) + (sc.status === "make" || sc.status === "install" ? ` ${n(sc.pct)}%` : "");
-      const T = C.rows.reduce((a, r) => ({ net: a.net + r.net, vat: a.vat + r.vat, total: a.total + r.total, recv: a.recv + r.recv, left: a.left + r.left }), { net: 0, vat: 0, total: 0, recv: 0, left: 0 });
+      const IN = C.rows.filter((r) => !r.out),
+        OUT = C.rows.filter((r) => r.out);
+      const T = IN.reduce((a, r) => ({ net: a.net + r.net, vat: a.vat + r.vat, total: a.total + r.total, recv: a.recv + r.recv, left: a.left + r.left }), { net: 0, vat: 0, total: 0, recv: 0, left: 0 });
       blocks.push(`<div class="rb"><h2>الأعمال</h2><table><tr><th>العمل</th><th>عرض السعر</th><th>الحالة</th><th>قبل الضريبة</th><th>الضريبة</th><th>الإجمالي</th><th>المستلم</th><th>الباقي</th></tr>
-    ${C.rows.map((r) => `<tr><td>${U(r.sc.name || "—")}</td><td class="num"><bdi dir="ltr">${U(r.sc.quoteNo || "—")}</bdi></td><td>${stl(r.sc)}</td><td class="num">${money(r.net)}</td><td class="num">${r.vat ? money(r.vat) : "—"}</td><td class="num">${money(r.total)}</td><td class="num">${r.recv ? money(r.recv) : "—"}</td><td class="num"><b>${money(r.left)}</b></td></tr>`).join("")}
+    ${IN.concat(OUT).map((r) => `<tr${r.out ? ' style="color:#8a969c"' : ""}><td>${U(r.sc.name || "—")}${r.out ? ' <span style="font-size:.85em">(خارج الإجمالي)</span>' : ""}</td><td class="num"><bdi dir="ltr">${U(r.sc.quoteNo || "—")}</bdi></td><td>${stl(r.sc)}</td><td class="num">${money(r.net)}</td><td class="num">${r.vat ? money(r.vat) : "—"}</td><td class="num">${money(r.total)}</td><td class="num">${r.recv ? money(r.recv) : "—"}</td><td class="num">${r.out ? "—" : `<b>${money(r.left)}</b>`}</td></tr>`).join("")}
     ${C.looseSum ? `<tr><td colspan="6">دفعات غير موزعة على عمل</td><td class="num">${money(C.looseSum)}</td><td class="num">−${money(C.looseSum)}</td></tr>` : ""}
-    <tr><th colspan="3">المجموع</th><th class="num">${money(T.net)}</th><th class="num">${money(T.vat)}</th><th class="num">${money(T.total)}</th><th class="num">${money(T.recv + C.looseSum)}</th><th class="num">${money(T.left - C.looseSum)}</th></tr></table></div>`);
+    <tr><th colspan="3">المجموع</th><th class="num">${money(T.net)}</th><th class="num">${money(T.vat)}</th><th class="num">${money(T.total)}</th><th class="num">${money(T.recv + C.looseSum)}</th><th class="num">${money(T.left - C.looseSum)}</th></tr>
+    ${OUT.length ? `<tr><td colspan="5">أعمال خارج الإجمالي (للعلم — لا تدخل في قيمة المشروع ولا المستحق)</td><td class="num">${money(OUT.reduce((a, r) => a + r.total, 0))}</td><td colspan="2"></td></tr>` : ""}</table></div>`);
       const dues = dueAlerts(s);
       if (dues.length)
         blocks.push(`<div class="rb"><h2>المستحق الآن</h2><table>${dues.map((m) => `<tr><td>${U(m.name)}</td><td class="num">${money(m.left)}</td></tr>`).join("")}<tr><th>المجموع</th><th class="num">${money(dues.reduce((a, m) => a + m.left, 0))}</th></tr></table></div>`);
       C.rows
-        .filter((r) => r.ms.length)
+        .filter((r) => r.ms.length && !r.out)
         .forEach((r) =>
           blocks.push(`<div class="rb"><h2>جدول دفعات: ${U(r.sc.name || "—")}</h2><table><tr><th>#</th><th>الدفعة</th><th>النسبة</th><th>تستحق</th><th>المبلغ</th><th>المدفوع</th><th>الباقي</th><th>الحالة</th></tr>
     ${r.ms.map((m, i) => `<tr><td class="num">${i + 1}</td><td>${U(m.name || "دفعة")}</td><td class="num">${n(m.pct)}%</td><td>${tr((SCOPE_TRIG.find((t) => t[0] === m.trigger) || SCOPE_TRIG[2])[1])}${m.trigger === "progress" ? ` <span class="num">${n(m.at)}%</span>` : ""}</td><td class="num">${money(m.amt)}</td><td class="num">${money(m.paid)}</td><td class="num">${money(m.left)}</td><td><span class="chip ${m.st === "paid" ? "done" : m.st === "due" || m.st === "partdue" ? "bad" : "ex"}">${SCST[m.st][0]}</span></td></tr>`).join("")}</table></div>`),
@@ -13887,7 +13899,7 @@ function siteReport(from, to) {
         profit: r2(total - spentAll),
         // a site split into works: what each work got in the period and what is left on it
         works: hasScopes(s)
-          ? scopeCalc(s).rows.map((w) => ({ name: w.sc.name || tr("عمل"), recvP: r2(w.pays.filter((p) => inP(p.date || "")).reduce((a, p) => a + n(p.amount), 0)), left: w.left }))
+          ? scopeCalc(s).rows.filter((w) => !w.out).map((w) => ({ name: w.sc.name || tr("عمل"), recvP: r2(w.pays.filter((p) => inP(p.date || "")).reduce((a, p) => a + n(p.amount), 0)), left: w.left }))
           : null,
       };
     })
@@ -14100,6 +14112,9 @@ Object.entries({
   "— الموقع كله —": "— Whole site —",
   "— العقد —": "— Contract —",
   "القيمة تشمل الإضافات المعتمدة": "The value includes approved extras",
+  "يُحسب في إجمالي المشروع": "Counted in the project total",
+  "يظهر في التقرير فقط، ولا يدخل في الإجمالي ولا المستحق": "Shown in the report only; not in the total or what is due",
+  "خارج الإجمالي": "Not in total",
   "المبلغ يشمل ضريبة 5%": "The amount includes 5% VAT",
   "قبل الضريبة": "Before VAT",
   الضريبة: "VAT",

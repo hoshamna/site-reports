@@ -98,3 +98,21 @@ test("extras: an approved extra adds to the value and is due in full; one awaiti
   assert.equal(await app.eval(() => JSON.stringify(__T.schedule(__T.S.sites.s1))), schedBefore, "a payment on the extra does not count against the contract's schedule");
   assert.deepEqual(app.errors, []);
 });
+
+test("works: removing a work's «counted» tick takes its value out of the total and what is due; ticking it again brings it back", async (t) => {
+  const app = await openApp(); t.after(() => app.close()); const { page } = app;
+  await app.login("هشام", "1234");
+  await app.openSite("s1");
+  await app.eval(() => { const s = __T.S.sites.s1; s.scopes = [{ id: "a", name: "Windows", gross: 10500, status: "done", sched: [{ id: "m1", name: "all", pct: 100, trigger: "done" }] }, { id: "b", name: "Louvre", gross: 21000, status: "done", sched: [{ id: "m2", name: "all", pct: 100, trigger: "done" }] }]; s.payments = []; s.extras = []; __T.S.tab = "money"; __T.render(); });
+  assert.equal(await app.eval(() => __T.siteTotal(__T.S.sites.s1)), 31500);
+  assert.equal((await app.eval(() => __T.dueAlerts(__T.S.sites.s1))).length, 2);
+  await page.uncheck('[data-scp="1.in"]'); await page.waitForTimeout(500);
+  assert.equal(await app.eval(() => __T.S.sites.s1.scopes[1].out), true);
+  assert.equal(await app.eval(() => __T.siteTotal(__T.S.sites.s1)), 10500, "unticked: out of the total");
+  assert.deepEqual((await app.eval(() => __T.dueAlerts(__T.S.sites.s1))).map((d) => d.left), [10500], "unticked: nothing due on it");
+  assert.equal(await page.locator(".entry.scope.out").count(), 1, "still shown");
+  await page.check('[data-scp="1.in"]'); await page.waitForTimeout(500);
+  assert.equal(await app.eval(() => __T.S.sites.s1.scopes[1].out), undefined);
+  assert.equal(await app.eval(() => __T.siteTotal(__T.S.sites.s1)), 31500, "ticked again: back in");
+  assert.deepEqual(app.errors, []);
+});

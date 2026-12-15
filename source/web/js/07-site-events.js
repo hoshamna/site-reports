@@ -45,7 +45,12 @@ app.addEventListener("input", (e) => {
   else if (t.dataset.ph) setPath(s.photos, t.dataset.ph, v);
   else if (t.dataset.is) setPath(s.issues, t.dataset.is, v);
   else if (t.dataset.sc) setPath(s.schedule, t.dataset.sc, t.type === "checkbox" ? t.checked : v);
-  else if (t.dataset.scp) setPath(s.scopes, t.dataset.scp, t.type === "checkbox" ? t.checked : v);
+  else if (t.dataset.scp && /\.in$/.test(t.dataset.scp)) {
+    // the «counted» tick: kept as out = true only when removed
+    const sc = s.scopes[+t.dataset.scp.split(".")[0]];
+    if (t.checked) delete sc.out;
+    else sc.out = true;
+  } else if (t.dataset.scp) setPath(s.scopes, t.dataset.scp, t.type === "checkbox" ? t.checked : v);
   else if (t.dataset.ex) setPath(s.extras, t.dataset.ex, t.type === "checkbox" ? t.checked : v);
   else if (t.dataset.sms) {
     const [i, j, k] = t.dataset.sms.split(".");
@@ -254,7 +259,7 @@ app.addEventListener("change", (e) => {
   ) {
     clearTimeout(S.chgT);
     S.chgT = setTimeout(() => {
-      if (!document.activeElement || !document.activeElement.matches("input,textarea")) render();
+      if (!document.activeElement || !document.activeElement.matches("input:not([type=checkbox]),textarea")) render();
     }, 350);
   }
 });

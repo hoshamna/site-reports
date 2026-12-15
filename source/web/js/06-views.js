@@ -803,6 +803,9 @@ function scheduleHtml(s) {
       ? `<div class="list">${sc
           .map((m, i) => {
             const [lbl, cls] = SCST[m.st];
+            if (m.trigger === "ret")
+              return `<div class="entry sched ret ${cls === "bad" ? "due" : ""}"><div class="full row" style="justify-content:space-between"><b><span class="num">${i + 1}.</span> ${esc(m.name)}</b><span class="chip ${cls === "done" ? "done" : cls === "bad" ? "bad" : cls === "muted" ? "" : "ex"}">${lbl}</span></div>
+    <p class="full small" style="margin:0">المبلغ <b class="num">${money(m.amt)}</b> — المدفوع <b class="num">${money(m.paid)}</b> — الباقي <b class="num">${money(m.left)}</b> · <span class="muted">${retLabel(s)}</span></p></div>`;
             return `<div class="entry sched ${cls === "bad" ? "due" : ""}">
     <div class="full row" style="justify-content:space-between"><b><span class="num">${i + 1}.</span> ${U(m.name || "دفعة")}</b><span class="chip ${cls === "done" ? "done" : cls === "bad" ? "bad" : cls === "muted" ? "" : "ex"}">${lbl}</span></div>
     <label>اسم الدفعة<input id="sc-${m.id}-n" data-sc="${i}.name" value="${esc(m.name || "")}"></label>
@@ -825,6 +828,31 @@ function scheduleHtml(s) {
   }
   ${sc.length && sum !== 100 ? `<div class="notice small"><bdi class="u">${lang === "en" ? `The percentages add up to <b class="num">${sum}%</b>; they must total 100%.` : `مجموع النسب <b class="num">${sum}%</b>، ويجب أن يكون 100%.`}</bdi></div>` : ""}
   <div class="row"><button data-act="addsc">+ دفعة</button>${sc.length ? "" : `<button class="primary" data-act="sctpl">استخدام 30% مقدم / 40% بعد التركيب / 30% بعد التسليم</button>`}</div></div>`;
+}
+/* ---------- المحتجز والمستخلص ---------- */
+function ipcHtml(s) {
+  const I = ipcCalc(s),
+    R = I.R,
+    last = (s.ipcs || []).slice(-1)[0];
+  const line = (l, v, st) => `<div class="row" style="justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)${st ? ";" + st : ""}"><span>${l}</span><span class="num">${v}</span></div>`;
+  return `<div class="panel"><h2>${tr("المحتجز والمستخلص")}</h2>
+   <p class="small muted" style="margin:0">${tr("إذا كان العميل يحتجز نسبة من كل دفعة حتى نهاية الصيانة، اكتبها هنا: تُخصم من كل دفعة وتظهر دفعة أخيرة باسم «المحتجز» تستحق بعد انتهاء الصيانة. اتركها 0 إذا لا يوجد محتجز.")}</p>
+   <div class="grid2" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+    <label>${tr("نسبة المحتجز %")}<input id="f-retPct" data-f="retPct" type="number" inputmode="decimal" min="0" max="20" value="${esc(s.retPct ?? "")}" placeholder="0"></label>
+    <label>${tr("مدة الصيانة (شهور)")}<input id="f-maintMonths" data-f="maintMonths" type="number" inputmode="numeric" min="0" max="60" value="${esc(s.maintMonths ?? "")}" placeholder="12"></label>
+    <label>${tr("تاريخ التسليم")}<input id="f-handoverDate" data-f="handoverDate" type="date" value="${esc(s.handoverDate || "")}"></label>
+   </div>
+   ${R ? `<div class="notice small">${tr("المحتجز حتى الآن")} <b class="num">${money(I.ret)}</b> · ${tr("يُسترد")} ${retLabel(s)}${retIsDue(s) ? ` — <b>${tr("حان موعده")}</b>` : ""}</div>` : ""}
+   <div class="small">
+    <b>${tr("المستخلص رقم")} <span class="num">${I.no}</span></b>
+    ${line(tr("المنجز حتى الآن (حسب نسبة إنجاز كل عمل)"), money(I.cum))}
+    ${R ? line(`− ${tr("المحتجز")} <span class="num">${r2s(R * 100)}%</span>`, `<bdi dir="ltr">−${money(I.ret)}</bdi>`) : ""}
+    ${line(`− ${tr("المستلم حتى الآن")}`, `<bdi dir="ltr">−${money(I.recv)}</bdi>`)}
+    ${line(`<b>${tr("المستحق في هذا المستخلص")}</b>`, `<b>${money(I.amount)}</b>`, "border:0")}
+    <span class="muted">${tr("قبل الضريبة")} <span class="num">${money(I.net)}</span> · ${tr("الضريبة")} <span class="num">${money(I.vat)}</span></span>
+   </div>
+   ${last ? `<p class="small muted" style="margin:0">${tr("آخر مستخلص صدر")}: <span class="num">${last.no}</span> · <span class="num">${esc(last.date)}</span> · <span class="num">${money(last.amount)}</span></p>` : ""}
+   <div class="row"><button class="primary ${S.busy === "ipc" ? "busy" : ""}" data-act="pdf" data-kind="ipc" ${S.busy ? "disabled" : ""}>📄 ${S.busy === "ipc" ? tr("جارٍ تجهيز المستخلص…") : `${tr("إصدار المستخلص")} <span class="num">${I.no}</span> PDF`}</button></div></div>`;
 }
 /* ---------- الإضافات (variations) ---------- */
 function extrasHtml(s) {
@@ -887,6 +915,8 @@ function scopesHtml(s) {
     ${r.ms
       .map((m, j) => {
         const [lbl, cls] = SCST[m.st];
+        if (m.trigger === "ret")
+          return `<div class="full sms ret"><div class="row" style="justify-content:space-between"><span class="small"><b>${esc(m.name)}</b> · <span class="num">${money(m.amt)}</span> · ${tr("الباقي")} <span class="num">${money(m.left)}</span> · <span class="muted">${retLabel(s)}</span></span><span class="chip ${cls === "done" ? "done" : cls === "bad" ? "bad" : cls === "muted" ? "" : "ex"}">${lbl}</span></div></div>`;
         return `<div class="full sms"><div class="row" style="justify-content:space-between"><span class="small"><b>${esc(m.name || tr("دفعة"))}</b> · <span class="num">${money(m.amt)}</span> · ${tr("الباقي")} <span class="num">${money(m.left)}</span></span><span class="chip ${cls === "done" ? "done" : cls === "bad" ? "bad" : cls === "muted" ? "" : "ex"}">${lbl}</span></div>
       <div class="row" style="gap:6px;flex-wrap:wrap"><input id="sms-${sc.id}-${m.id}-n" data-sms="${i}.${j}.name" value="${esc(m.name || "")}" placeholder="${tr("اسم الدفعة")}" style="flex:2;min-width:120px">
       <input id="sms-${sc.id}-${m.id}-p" data-sms="${i}.${j}.pct" type="number" inputmode="decimal" min="0" max="100" value="${n(m.pct)}" aria-label="${tr("النسبة %")}" style="flex:1;min-width:64px">
@@ -986,6 +1016,7 @@ function tMoney(s) {
   ${hasScopes(s) && fixScopeAmounts(s) ? (save(s), "") : ""}${scopesHtml(s)}
   ${hasScopes(s) ? "" : scheduleHtml(s)}
   ${extrasHtml(s)}
+  ${ipcHtml(s)}
   <div class="panel"><h2>الدفعات المستلمة</h2>
   ${
     s.payments.length

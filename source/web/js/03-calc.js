@@ -239,6 +239,36 @@ const payTargets = (s) => [
   ...(s.scopes || []).map((x) => [x.id, x.name || tr("عمل")]),
   ...(s.extras || []).filter(extraOk).map((x) => [extraKey(x), tr("إضافة") + ": " + (x.desc || "")]),
 ];
+/* ---------- retention (المحتجز) ----------
+   the client holds back a share of every instalment until the maintenance period after handover ends;
+   the held share becomes one last instalment, due on that date */
+const retRate = (s) => Math.max(0, Math.min(20, n(s.retPct))) / 100;
+function retEnd(s) {
+  if (!s.handoverDate) return "";
+  const d = new Date(s.handoverDate + "T12:00:00");
+  if (isNaN(d)) return "";
+  d.setMonth(d.getMonth() + (s.maintMonths === "" || s.maintMonths == null ? 12 : n(s.maintMonths)));
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+const retIsDue = (s) => {
+  const e = retEnd(s);
+  return !!e && e <= today();
+};
+const retLabel = (s) => (retEnd(s) ? `${tr("بعد انتهاء الصيانة")} ${retEnd(s)}` : tr("بعد التسليم وانتهاء الصيانة"));
+function retSplit(s, items) {
+  const R = retRate(s);
+  if (!R || !items.length) return items;
+  // the held amount is the rate on the whole; the last instalment takes the cents, so certificate and schedule agree
+  const held = r2s(items.reduce((a, it) => a + it.amt, 0) * R);
+  let kept = 0;
+  const out = items.map((it, j) => {
+    const keep = j === items.length - 1 ? r2s(held - kept) : r2s(it.amt * R);
+    kept = r2s(kept + keep);
+    return { ...it, amt: r2s(it.amt - keep) };
+  });
+  out.push({ id: "ret", name: `${tr("المحتجز")} ${r2s(R * 100)}%`, pct: "", trigger: "ret", amt: held });
+  return out;
+}
 function scopeCalc(s) {
   const ids = new Set((s.scopes || []).map((x) => x.id));
   const rows = (s.scopes || []).map((sc) => {
@@ -249,11 +279,15 @@ function scopeCalc(s) {
       before = 0;
     const L = sc.sched || [],
       full = L.reduce((a, x) => a + n(x.pct), 0) === 100;
-    const ms = L.map((x, j) => {
+    const base = L.map((x, j) => {
       // when the percentages make 100%, the last payment takes what is left, so the cents add up to the total
       const amt = full && j === L.length - 1 ? r2s(m.total - before) : r2s((m.total * n(x.pct)) / 100);
       before = r2s(before + amt);
-      const due = scopeIn(sc) && (x.trigger === "sign" || (x.trigger === "progress" ? (sc.status === "done" ? 100 : n(sc.pct)) >= (n(x.at) || 100) : sc.status === "done")),
+      return { ...x, amt };
+    });
+    const ms = retSplit(s, base).map((x) => {
+      const amt = x.amt;
+      const due = scopeIn(sc) && (x.trigger === "ret" ? retIsDue(s) : x.trigger === "sign" || (x.trigger === "progress" ? (sc.status === "done" ? 100 : n(sc.pct)) >= (n(x.at) || 100) : sc.status === "done")),
         paid = r2s(Math.max(0, Math.min(r, amt)));
       r = r2s(r - paid);
       const st = paid >= amt && amt > 0 ? "paid" : due ? (paid > 0 ? "partdue" : "due") : paid > 0 ? "part" : "wait";
@@ -265,6 +299,34 @@ function scopeCalc(s) {
   const loose = (s.payments || []).filter((p) => !p.scope || !ids.has(p.scope));
   return { rows, loose, looseSum: r2s(loose.reduce((a, p) => a + n(p.amount), 0)) };
 }
+/* ---------- interim payment certificate (المستخلص) ----------
+   work done to date by progress, less retention, less what was received to date */
+function ipcCalc(s) {
+  const R = retRate(s),
+    rows = [];
+  if (hasScopes(s))
+    scopeCalc(s)
+      .rows.filter((r) => !r.out)
+      .forEach((r) => {
+        const p = r.sc.status === "done" ? 100 : !r.sc.status || r.sc.status === "wait" ? 0 : Math.min(100, n(r.sc.pct));
+        rows.push({ name: r.sc.name || tr("عمل"), total: r.total, pct: p, done: r2s((r.total * p) / 100), vatIn: r.sc.vat !== false });
+      });
+  else {
+    const t = baseTotal(s),
+      p = Math.min(100, calcBase(s).pct);
+    rows.push({ name: tr("العقد"), total: t, pct: p, done: r2s((t * p) / 100), vatIn: true });
+  }
+  extrasCalc(s)
+    .rows.filter((x) => x.ok)
+    .forEach((x) => rows.push({ name: `${tr("إضافة")} — ${x.x.desc || ""}`, total: x.total, pct: 100, done: x.total, vatIn: x.x.vat !== false }));
+  const cum = r2s(rows.reduce((a, r) => a + r.done, 0)),
+    ret = r2s(cum * R),
+    recv = r2s((s.payments || []).reduce((a, p) => a + n(p.amount), 0)),
+    amount = r2s(Math.max(0, cum - ret - recv)),
+    vatPart = cum ? rows.reduce((a, r) => a + (r.vatIn ? (r.done * 5) / 105 : 0), 0) / cum : 0,
+    vat = r2s(amount * vatPart);
+  return { rows, cum, R, ret, recv, amount, vat, net: r2s(amount - vat), no: (s.ipcs || []).length + 1, end: retEnd(s) };
+}
 function schedule(s) {
   if (hasScopes(s)) return [];
   const c0 = calcBase(s);
@@ -272,8 +334,15 @@ function schedule(s) {
   const exIds = new Set((s.extras || []).map(extraKey));
   let r = c0.received - (s.payments || []).filter((p) => exIds.has(p.scope)).reduce((a, p) => a + n(p.amount), 0);
   const tot = baseTotal(s);
-  return (s.schedule || []).map((m, i) => {
-    const amt = Math.round((tot * n(m.pct)) / 100);
+  const base = (s.schedule || []).map((m, i) => ({ ...m, i, amt: Math.round((tot * n(m.pct)) / 100) }));
+  return retSplit(s, base).map((m, i) => {
+    const amt = m.amt;
+    if (m.trigger === "ret") {
+      const due = retIsDue(s),
+        paid = Math.max(0, Math.min(r, amt));
+      r -= paid;
+      return { ...m, i, paid, left: r2s(amt - paid), due, prog: due ? 100 : 0, st: paid >= amt && amt > 0 ? "paid" : due ? (paid > 0 ? "partdue" : "due") : paid > 0 ? "part" : "wait" };
+    }
     const prog =
       m.trigger === "sign"
         ? 100
@@ -290,7 +359,7 @@ function schedule(s) {
     const paid = Math.max(0, Math.min(r, amt));
     r -= paid;
     const st = paid >= amt && amt > 0 ? "paid" : due ? (paid > 0 ? "partdue" : "due") : paid > 0 ? "part" : "wait";
-    return { ...m, i, amt, paid, left: amt - paid, due, prog, st };
+    return { ...m, i, amt, paid, left: r2s(amt - paid), due, prog, st };
   });
 }
 function dueAlerts(s) {

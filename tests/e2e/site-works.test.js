@@ -116,3 +116,22 @@ test("works: removing a work's «counted» tick takes its value out of the total
   assert.equal(await app.eval(() => __T.siteTotal(__T.S.sites.s1)), 31500, "ticked again: back in");
   assert.deepEqual(app.errors, []);
 });
+
+test("retention and certificate: the held share comes off each instalment and is due after maintenance; the certificate is done less retention less received", async (t) => {
+  const app = await openApp(); t.after(() => app.close()); const { page } = app;
+  await app.login("هشام", "1234");
+  await app.openSite("s1");
+  await app.eval(() => { const s = __T.S.sites.s1; s.scopes = [{ id: "a", name: "Windows", gross: 10500, status: "done", sched: [{ id: "m1", name: "all", pct: 100, trigger: "done" }] }, { id: "b", name: "Louvre", gross: 21000, status: "make", pct: 50, sched: [] }]; s.payments = [{ id: "p1", amount: 3000, date: "2026-12-01", scope: "a" }]; s.extras = []; s.ipcs = []; __T.S.tab = "money"; __T.render(); });
+  await page.fill("#f-retPct", "10"); await page.waitForTimeout(500);
+  const ms = await app.eval(() => __T.scopeCalc(__T.S.sites.s1).rows[0].ms.map((m) => [m.trigger, m.amt, m.due, m.left]));
+  assert.deepEqual(ms, [["done", 9450, true, 6450], ["ret", 1050, false, 1050]], "10% held back from the instalment, as one last instalment not yet due");
+  assert.deepEqual((await app.eval(() => __T.dueAlerts(__T.S.sites.s1))).map((d) => d.left), [6450]);
+  await page.fill("#f-handoverDate", "2020-01-10"); await page.waitForTimeout(500);
+  assert.equal(await app.eval(() => __T.retEnd(__T.S.sites.s1)), "2021-01-10", "12 months by default");
+  assert.deepEqual((await app.eval(() => __T.dueAlerts(__T.S.sites.s1))).map((d) => d.left), [6450, 1050], "after maintenance the retention is due");
+  const I = await app.eval(() => __T.ipcCalc(__T.S.sites.s1));
+  assert.deepEqual([I.cum, I.ret, I.recv, I.amount, I.vat, I.no], [21000, 2100, 3000, 15900, 757.14, 1], "done 10,500 + 50% of 21,000, less 10%, less 3,000");
+  await page.fill("#f-retPct", "0"); await page.waitForTimeout(500);
+  assert.equal(await app.eval(() => __T.scopeCalc(__T.S.sites.s1).rows[0].ms.length), 1, "no retention: the schedule is as before");
+  assert.deepEqual(app.errors, []);
+});

@@ -274,7 +274,8 @@ async function footBand(rep) {
 const money2 = (v) => n(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const moneyApp = money;
 async function makePdf(s, kind) {
-  const money = kind === "fin" || kind === "pur" ? money2 : moneyApp;
+  const money = kind === "fin" || kind === "pur" || kind === "ipc" ? money2 : moneyApp;
+  const I = kind === "ipc" ? ipcCalc(s) : null;
   attachMarks(s);
   syncPlans(s);
   if (!window.html2canvas || !window.jspdf) throw new Error(tr("مكتبة التقرير لم تُحمّل"));
@@ -304,7 +305,7 @@ async function makePdf(s, kind) {
       ${logo ? `<img class="lhlogo" src="${logo}">` : `<div class="lhmono">${esc([...String(co.companyEn || co.company || "A")][0])}</div>`}</div>`
   }
     <div class="lhband"></div>
-    <div class="lhtitle"><h1>${kind === "fin" ? "التقرير المالي" : kind === "pur" ? "التقرير الداخلي" : "تقرير الأعمال"}: ${U(s.name)}</h1><div class="lhdate">تاريخ التقرير <b class="num">${today()}</b></div></div></div>`);
+    <div class="lhtitle"><h1>${kind === "ipc" ? `مستخلص رقم <span class="num">${I.no}</span>` : kind === "fin" ? "التقرير المالي" : kind === "pur" ? "التقرير الداخلي" : "تقرير الأعمال"}: ${U(s.name)}</h1><div class="lhdate">تاريخ التقرير <b class="num">${today()}</b></div></div></div>`);
   {
     // one row each for client, consultant and engineer (name with phone): long English names keep a whole line and read left to right
     const ph = String(s.engPhone || "").replace(/\s+/g, ""),
@@ -316,7 +317,25 @@ async function makePdf(s, kind) {
     ${wide("العميل", U(s.client || "—"))}${wide("الاستشاري", U(s.consultant || "—"))}
     <div class="wide"><span>المهندس</span><bdi dir="auto">${U(s.engineer || "—")}</bdi>${phone ? ` <span class="sep">·</span> <bdi dir="ltr" class="num">${U(phone)}</bdi>` : ""}</div></div></div>`);
   }
-  if (kind === "fin") {
+  if (kind === "ipc") {
+    // interim payment certificate: work done by progress, less retention, less what was received
+    blocks.push(`<div class="rb"><h2>الأعمال المنجزة حتى تاريخه</h2><table><tr><th>العمل</th><th>القيمة</th><th>نسبة الإنجاز</th><th>قيمة المنجز</th></tr>
+    ${I.rows.map((r) => `<tr><td>${U(r.name)}</td><td class="num">${money(r.total)}</td><td class="num">${r.pct}%</td><td class="num">${money(r.done)}</td></tr>`).join("")}
+    <tr><th colspan="3">إجمالي المنجز</th><th class="num">${money(I.cum)}</th></tr></table></div>`);
+    blocks.push(`<div class="rb"><h2>حساب المستخلص</h2><table>
+    <tr><td>إجمالي المنجز حتى تاريخه</td><td class="num">${money(I.cum)}</td></tr>
+    ${I.R ? `<tr><td>− المحتجز <span class="num">${r2s(I.R * 100)}%</span></td><td class="num"><bdi dir="ltr">−${money(I.ret)}</bdi></td></tr>` : ""}
+    <tr><td>− المستلم حتى تاريخه</td><td class="num"><bdi dir="ltr">−${money(I.recv)}</bdi></td></tr>
+    <tr><th>المستحق بهذا المستخلص</th><th class="num">${money(I.amount)}</th></tr>
+    <tr><td>منها قبل الضريبة</td><td class="num">${money(I.net)}</td></tr>
+    <tr><td>منها ضريبة القيمة المضافة 5%</td><td class="num">${money(I.vat)}</td></tr></table>
+    ${I.R ? `<p style="margin:8px 0 0;font-size:13px">المحتجزات المتراكمة حتى تاريخه <b class="num">${money(I.ret)}</b> درهم، تُسترد ${retLabel(s)}.</p>` : ""}</div>`);
+    if ((s.ipcs || []).length)
+      blocks.push(`<div class="rb"><h2>المستخلصات السابقة</h2><table><tr><th>رقم</th><th>التاريخ</th><th>المنجز</th><th>المستحق</th></tr>
+    ${s.ipcs.map((x) => `<tr><td class="num">${x.no}</td><td class="num">${U(x.date)}</td><td class="num">${money(x.cum)}</td><td class="num">${money(x.amount)}</td></tr>`).join("")}</table></div>`);
+    blocks.push(`<div class="rb"><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:10px;font-size:13px">
+    ${["إعداد: أصيل للألمنيوم والزجاج", "اعتماد الاستشاري", "اعتماد العميل"].map((t) => `<div style="border:1px solid #d6e9dc;border-radius:8px;padding:10px;height:70px">${t}<br><span style="color:#5d6b73">التوقيع والتاريخ</span></div>`).join("")}</div></div>`);
+  } else if (kind === "fin") {
     const coll = c.total ? Math.round((c.received / c.total) * 100) : 0;
     blocks.push(`<div class="rb"><h2>ملخص الحساب</h2><div class="kv" style="grid-template-columns:repeat(3,1fr)">
     <div>إجمالي قيمة المشروع<b class="num">${money(c.total)}</b></div><div>المبلغ المستلم<b class="num">${money(c.received)}</b></div>
@@ -348,7 +367,7 @@ async function makePdf(s, kind) {
         .filter((r) => r.ms.length && !r.out)
         .forEach((r) =>
           blocks.push(`<div class="rb"><h2>جدول دفعات: ${U(r.sc.name || "—")}</h2><table><tr><th>#</th><th>الدفعة</th><th>النسبة</th><th>تستحق</th><th>المبلغ</th><th>المدفوع</th><th>الباقي</th><th>الحالة</th></tr>
-    ${r.ms.map((m, i) => `<tr><td class="num">${i + 1}</td><td>${U(m.name || "دفعة")}</td><td class="num">${n(m.pct)}%</td><td>${tr((SCOPE_TRIG.find((t) => t[0] === m.trigger) || SCOPE_TRIG[2])[1])}${m.trigger === "progress" ? ` <span class="num">${n(m.at)}%</span>` : ""}</td><td class="num">${money(m.amt)}</td><td class="num">${money(m.paid)}</td><td class="num">${money(m.left)}</td><td><span class="chip ${m.st === "paid" ? "done" : m.st === "due" || m.st === "partdue" ? "bad" : "ex"}">${SCST[m.st][0]}</span></td></tr>`).join("")}</table></div>`),
+    ${r.ms.map((m, i) => `<tr><td class="num">${i + 1}</td><td>${U(m.name || "دفعة")}</td><td class="num">${n(m.pct)}%</td><td>${m.trigger === "ret" ? retLabel(s) : tr((SCOPE_TRIG.find((t) => t[0] === m.trigger) || SCOPE_TRIG[2])[1])}${m.trigger === "progress" ? ` <span class="num">${n(m.at)}%</span>` : ""}</td><td class="num">${money(m.amt)}</td><td class="num">${money(m.paid)}</td><td class="num">${money(m.left)}</td><td><span class="chip ${m.st === "paid" ? "done" : m.st === "due" || m.st === "partdue" ? "bad" : "ex"}">${SCST[m.st][0]}</span></td></tr>`).join("")}</table></div>`),
         );
     }
     if ((s.extras || []).length) {
@@ -365,7 +384,7 @@ async function makePdf(s, kind) {
       const sc = schedule(s);
       if (sc.length)
         blocks.push(`<div class="rb"><h2>جدول الدفعات المتفق عليها</h2><table><tr><th>#</th><th>الدفعة</th><th>النسبة</th><th>تستحق</th><th>المبلغ</th><th>المدفوع</th><th>الباقي</th><th>الحالة</th></tr>
-    ${sc.map((m, i) => `<tr><td class="num">${i + 1}</td><td>${U(m.name || "دفعة")}</td><td class="num">${n(m.pct)}%</td><td>${(TRIG.find((t) => t[0] === m.trigger) || [])[1] || ""}${m.trigger === "progress" ? ` <span class="num">${n(m.at)}%</span>` : ""}</td><td class="num">${money(m.amt)}</td><td class="num">${money(m.paid)}</td><td class="num">${money(m.left)}</td><td><span class="chip ${m.st === "paid" ? "done" : m.st === "due" || m.st === "partdue" ? "bad" : "ex"}">${SCST[m.st][0]}</span></td></tr>`).join("")}</table></div>`);
+    ${sc.map((m, i) => `<tr><td class="num">${i + 1}</td><td>${U(m.name || "دفعة")}</td><td class="num">${n(m.pct)}%</td><td>${m.trigger === "ret" ? retLabel(s) : (TRIG.find((t) => t[0] === m.trigger) || [])[1] || ""}${m.trigger === "progress" ? ` <span class="num">${n(m.at)}%</span>` : ""}</td><td class="num">${money(m.amt)}</td><td class="num">${money(m.paid)}</td><td class="num">${money(m.left)}</td><td><span class="chip ${m.st === "paid" ? "done" : m.st === "due" || m.st === "partdue" ? "bad" : "ex"}">${SCST[m.st][0]}</span></td></tr>`).join("")}</table></div>`);
     }
     if (s.payments.length)
       blocks.push(`<div class="rb"><h2>الدفعات المستلمة</h2><table><tr><th>#</th><th>التاريخ</th><th>طريقة الدفع</th><th>رقم الشيك / المرجع</th><th>البنك</th><th>${payTargets(s).length ? "العمل" : "البيان"}</th><th>المبلغ</th></tr>
@@ -626,7 +645,7 @@ async function makePdf(s, kind) {
   }
   rep.innerHTML = "";
   const fname =
-    `${tr(kind === "fin" ? "التقرير المالي" : kind === "pur" ? "التقرير الداخلي" : "تقرير الأعمال")} ${s.name} ${today()}.pdf`.replace(
+    `${kind === "ipc" ? `${tr("مستخلص")} ${I.no}` : tr(kind === "fin" ? "التقرير المالي" : kind === "pur" ? "التقرير الداخلي" : "تقرير الأعمال")} ${s.name} ${today()}.pdf`.replace(
       /[\\/:*?"<>|]/g,
       "-",
     );
@@ -635,6 +654,12 @@ async function makePdf(s, kind) {
   try {
     await downloads.save({ filename: fname, data: blob });
     S.lastPdf = s.id;
+    if (kind === "ipc") {
+      // keep each issued certificate, so the next one takes the next number
+      s.ipcs = (s.ipcs || []).concat({ no: I.no, date: today(), cum: I.cum, ret: I.ret, recv: I.recv, amount: I.amount });
+      save(s);
+      toast(`✓ ${tr("صدر المستخلص")} ${I.no}`);
+    }
   } catch (err) {
     if (err && err.code === "declined") toast("لم يُحفظ الملف");
     else throw new Error((err && err.message) || "تعذر الحفظ");

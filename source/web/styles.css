@@ -684,3 +684,4 @@ body.with-nav .toast{bottom:calc(88px + env(safe-area-inset-bottom,0px))!importa
 #report .info .wide>span:first-child{min-width:72px}
 #report .info .wide bdi{color:#1d2b33;font-weight:600}
 #report .info .wide .sep{color:#9aa7ad;min-width:0}
+.sms.ret,.entry.sched.ret{border-style:dashed}

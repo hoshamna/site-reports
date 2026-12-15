@@ -710,6 +710,7 @@ body.with-nav .toast{bottom:calc(88px + env(safe-area-inset-bottom,0px))!importa
 #report .info .wide>span:first-child{min-width:72px}
 #report .info .wide bdi{color:#1d2b33;font-weight:600}
 #report .info .wide .sep{color:#9aa7ad;min-width:0}
+.sms.ret,.entry.sched.ret{border-style:dashed}
 </style>
 </head>
 <body>
@@ -3293,6 +3294,36 @@ const payTargets = (s) => [
   ...(s.scopes || []).map((x) => [x.id, x.name || tr("عمل")]),
   ...(s.extras || []).filter(extraOk).map((x) => [extraKey(x), tr("إضافة") + ": " + (x.desc || "")]),
 ];
+/* ---------- retention (المحتجز) ----------
+   the client holds back a share of every instalment until the maintenance period after handover ends;
+   the held share becomes one last instalment, due on that date */
+const retRate = (s) => Math.max(0, Math.min(20, n(s.retPct))) / 100;
+function retEnd(s) {
+  if (!s.handoverDate) return "";
+  const d = new Date(s.handoverDate + "T12:00:00");
+  if (isNaN(d)) return "";
+  d.setMonth(d.getMonth() + (s.maintMonths === "" || s.maintMonths == null ? 12 : n(s.maintMonths)));
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+const retIsDue = (s) => {
+  const e = retEnd(s);
+  return !!e && e <= today();
+};
+const retLabel = (s) => (retEnd(s) ? `${tr("بعد انتهاء الصيانة")} ${retEnd(s)}` : tr("بعد التسليم وانتهاء الصيانة"));
+function retSplit(s, items) {
+  const R = retRate(s);
+  if (!R || !items.length) return items;
+  // the held amount is the rate on the whole; the last instalment takes the cents, so certificate and schedule agree
+  const held = r2s(items.reduce((a, it) => a + it.amt, 0) * R);
+  let kept = 0;
+  const out = items.map((it, j) => {
+    const keep = j === items.length - 1 ? r2s(held - kept) : r2s(it.amt * R);
+    kept = r2s(kept + keep);
+    return { ...it, amt: r2s(it.amt - keep) };
+  });
+  out.push({ id: "ret", name: `${tr("المحتجز")} ${r2s(R * 100)}%`, pct: "", trigger: "ret", amt: held });
+  return out;
+}
 function scopeCalc(s) {
   const ids = new Set((s.scopes || []).map((x) => x.id));
   const rows = (s.scopes || []).map((sc) => {
@@ -3303,11 +3334,15 @@ function scopeCalc(s) {
       before = 0;
     const L = sc.sched || [],
       full = L.reduce((a, x) => a + n(x.pct), 0) === 100;
-    const ms = L.map((x, j) => {
+    const base = L.map((x, j) => {
       // when the percentages make 100%, the last payment takes what is left, so the cents add up to the total
       const amt = full && j === L.length - 1 ? r2s(m.total - before) : r2s((m.total * n(x.pct)) / 100);
       before = r2s(before + amt);
-      const due = scopeIn(sc) && (x.trigger === "sign" || (x.trigger === "progress" ? (sc.status === "done" ? 100 : n(sc.pct)) >= (n(x.at) || 100) : sc.status === "done")),
+      return { ...x, amt };
+    });
+    const ms = retSplit(s, base).map((x) => {
+      const amt = x.amt;
+      const due = scopeIn(sc) && (x.trigger === "ret" ? retIsDue(s) : x.trigger === "sign" || (x.trigger === "progress" ? (sc.status === "done" ? 100 : n(sc.pct)) >= (n(x.at) || 100) : sc.status === "done")),
         paid = r2s(Math.max(0, Math.min(r, amt)));
       r = r2s(r - paid);
       const st = paid >= amt && amt > 0 ? "paid" : due ? (paid > 0 ? "partdue" : "due") : paid > 0 ? "part" : "wait";
@@ -3319,6 +3354,34 @@ function scopeCalc(s) {
   const loose = (s.payments || []).filter((p) => !p.scope || !ids.has(p.scope));
   return { rows, loose, looseSum: r2s(loose.reduce((a, p) => a + n(p.amount), 0)) };
 }
+/* ---------- interim payment certificate (المستخلص) ----------
+   work done to date by progress, less retention, less what was received to date */
+function ipcCalc(s) {
+  const R = retRate(s),
+    rows = [];
+  if (hasScopes(s))
+    scopeCalc(s)
+      .rows.filter((r) => !r.out)
+      .forEach((r) => {
+        const p = r.sc.status === "done" ? 100 : !r.sc.status || r.sc.status === "wait" ? 0 : Math.min(100, n(r.sc.pct));
+        rows.push({ name: r.sc.name || tr("عمل"), total: r.total, pct: p, done: r2s((r.total * p) / 100), vatIn: r.sc.vat !== false });
+      });
+  else {
+    const t = baseTotal(s),
+      p = Math.min(100, calcBase(s).pct);
+    rows.push({ name: tr("العقد"), total: t, pct: p, done: r2s((t * p) / 100), vatIn: true });
+  }
+  extrasCalc(s)
+    .rows.filter((x) => x.ok)
+    .forEach((x) => rows.push({ name: `${tr("إضافة")} — ${x.x.desc || ""}`, total: x.total, pct: 100, done: x.total, vatIn: x.x.vat !== false }));
+  const cum = r2s(rows.reduce((a, r) => a + r.done, 0)),
+    ret = r2s(cum * R),
+    recv = r2s((s.payments || []).reduce((a, p) => a + n(p.amount), 0)),
+    amount = r2s(Math.max(0, cum - ret - recv)),
+    vatPart = cum ? rows.reduce((a, r) => a + (r.vatIn ? (r.done * 5) / 105 : 0), 0) / cum : 0,
+    vat = r2s(amount * vatPart);
+  return { rows, cum, R, ret, recv, amount, vat, net: r2s(amount - vat), no: (s.ipcs || []).length + 1, end: retEnd(s) };
+}
 function schedule(s) {
   if (hasScopes(s)) return [];
   const c0 = calcBase(s);
@@ -3326,8 +3389,15 @@ function schedule(s) {
   const exIds = new Set((s.extras || []).map(extraKey));
   let r = c0.received - (s.payments || []).filter((p) => exIds.has(p.scope)).reduce((a, p) => a + n(p.amount), 0);
   const tot = baseTotal(s);
-  return (s.schedule || []).map((m, i) => {
-    const amt = Math.round((tot * n(m.pct)) / 100);
+  const base = (s.schedule || []).map((m, i) => ({ ...m, i, amt: Math.round((tot * n(m.pct)) / 100) }));
+  return retSplit(s, base).map((m, i) => {
+    const amt = m.amt;
+    if (m.trigger === "ret") {
+      const due = retIsDue(s),
+        paid = Math.max(0, Math.min(r, amt));
+      r -= paid;
+      return { ...m, i, paid, left: r2s(amt - paid), due, prog: due ? 100 : 0, st: paid >= amt && amt > 0 ? "paid" : due ? (paid > 0 ? "partdue" : "due") : paid > 0 ? "part" : "wait" };
+    }
     const prog =
       m.trigger === "sign"
         ? 100
@@ -3344,7 +3414,7 @@ function schedule(s) {
     const paid = Math.max(0, Math.min(r, amt));
     r -= paid;
     const st = paid >= amt && amt > 0 ? "paid" : due ? (paid > 0 ? "partdue" : "due") : paid > 0 ? "part" : "wait";
-    return { ...m, i, amt, paid, left: amt - paid, due, prog, st };
+    return { ...m, i, amt, paid, left: r2s(amt - paid), due, prog, st };
   });
 }
 function dueAlerts(s) {
@@ -5071,6 +5141,9 @@ function scheduleHtml(s) {
       ? `<div class="list">${sc
           .map((m, i) => {
             const [lbl, cls] = SCST[m.st];
+            if (m.trigger === "ret")
+              return `<div class="entry sched ret ${cls === "bad" ? "due" : ""}"><div class="full row" style="justify-content:space-between"><b><span class="num">${i + 1}.</span> ${esc(m.name)}</b><span class="chip ${cls === "done" ? "done" : cls === "bad" ? "bad" : cls === "muted" ? "" : "ex"}">${lbl}</span></div>
+    <p class="full small" style="margin:0">المبلغ <b class="num">${money(m.amt)}</b> — المدفوع <b class="num">${money(m.paid)}</b> — الباقي <b class="num">${money(m.left)}</b> · <span class="muted">${retLabel(s)}</span></p></div>`;
             return `<div class="entry sched ${cls === "bad" ? "due" : ""}">
     <div class="full row" style="justify-content:space-between"><b><span class="num">${i + 1}.</span> ${U(m.name || "دفعة")}</b><span class="chip ${cls === "done" ? "done" : cls === "bad" ? "bad" : cls === "muted" ? "" : "ex"}">${lbl}</span></div>
     <label>اسم الدفعة<input id="sc-${m.id}-n" data-sc="${i}.name" value="${esc(m.name || "")}"></label>
@@ -5093,6 +5166,31 @@ function scheduleHtml(s) {
   }
   ${sc.length && sum !== 100 ? `<div class="notice small"><bdi class="u">${lang === "en" ? `The percentages add up to <b class="num">${sum}%</b>; they must total 100%.` : `مجموع النسب <b class="num">${sum}%</b>، ويجب أن يكون 100%.`}</bdi></div>` : ""}
   <div class="row"><button data-act="addsc">+ دفعة</button>${sc.length ? "" : `<button class="primary" data-act="sctpl">استخدام 30% مقدم / 40% بعد التركيب / 30% بعد التسليم</button>`}</div></div>`;
+}
+/* ---------- المحتجز والمستخلص ---------- */
+function ipcHtml(s) {
+  const I = ipcCalc(s),
+    R = I.R,
+    last = (s.ipcs || []).slice(-1)[0];
+  const line = (l, v, st) => `<div class="row" style="justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)${st ? ";" + st : ""}"><span>${l}</span><span class="num">${v}</span></div>`;
+  return `<div class="panel"><h2>${tr("المحتجز والمستخلص")}</h2>
+   <p class="small muted" style="margin:0">${tr("إذا كان العميل يحتجز نسبة من كل دفعة حتى نهاية الصيانة، اكتبها هنا: تُخصم من كل دفعة وتظهر دفعة أخيرة باسم «المحتجز» تستحق بعد انتهاء الصيانة. اتركها 0 إذا لا يوجد محتجز.")}</p>
+   <div class="grid2" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+    <label>${tr("نسبة المحتجز %")}<input id="f-retPct" data-f="retPct" type="number" inputmode="decimal" min="0" max="20" value="${esc(s.retPct ?? "")}" placeholder="0"></label>
+    <label>${tr("مدة الصيانة (شهور)")}<input id="f-maintMonths" data-f="maintMonths" type="number" inputmode="numeric" min="0" max="60" value="${esc(s.maintMonths ?? "")}" placeholder="12"></label>
+    <label>${tr("تاريخ التسليم")}<input id="f-handoverDate" data-f="handoverDate" type="date" value="${esc(s.handoverDate || "")}"></label>
+   </div>
+   ${R ? `<div class="notice small">${tr("المحتجز حتى الآن")} <b class="num">${money(I.ret)}</b> · ${tr("يُسترد")} ${retLabel(s)}${retIsDue(s) ? ` — <b>${tr("حان موعده")}</b>` : ""}</div>` : ""}
+   <div class="small">
+    <b>${tr("المستخلص رقم")} <span class="num">${I.no}</span></b>
+    ${line(tr("المنجز حتى الآن (حسب نسبة إنجاز كل عمل)"), money(I.cum))}
+    ${R ? line(`− ${tr("المحتجز")} <span class="num">${r2s(R * 100)}%</span>`, `<bdi dir="ltr">−${money(I.ret)}</bdi>`) : ""}
+    ${line(`− ${tr("المستلم حتى الآن")}`, `<bdi dir="ltr">−${money(I.recv)}</bdi>`)}
+    ${line(`<b>${tr("المستحق في هذا المستخلص")}</b>`, `<b>${money(I.amount)}</b>`, "border:0")}
+    <span class="muted">${tr("قبل الضريبة")} <span class="num">${money(I.net)}</span> · ${tr("الضريبة")} <span class="num">${money(I.vat)}</span></span>
+   </div>
+   ${last ? `<p class="small muted" style="margin:0">${tr("آخر مستخلص صدر")}: <span class="num">${last.no}</span> · <span class="num">${esc(last.date)}</span> · <span class="num">${money(last.amount)}</span></p>` : ""}
+   <div class="row"><button class="primary ${S.busy === "ipc" ? "busy" : ""}" data-act="pdf" data-kind="ipc" ${S.busy ? "disabled" : ""}>📄 ${S.busy === "ipc" ? tr("جارٍ تجهيز المستخلص…") : `${tr("إصدار المستخلص")} <span class="num">${I.no}</span> PDF`}</button></div></div>`;
 }
 /* ---------- الإضافات (variations) ---------- */
 function extrasHtml(s) {
@@ -5155,6 +5253,8 @@ function scopesHtml(s) {
     ${r.ms
       .map((m, j) => {
         const [lbl, cls] = SCST[m.st];
+        if (m.trigger === "ret")
+          return `<div class="full sms ret"><div class="row" style="justify-content:space-between"><span class="small"><b>${esc(m.name)}</b> · <span class="num">${money(m.amt)}</span> · ${tr("الباقي")} <span class="num">${money(m.left)}</span> · <span class="muted">${retLabel(s)}</span></span><span class="chip ${cls === "done" ? "done" : cls === "bad" ? "bad" : cls === "muted" ? "" : "ex"}">${lbl}</span></div></div>`;
         return `<div class="full sms"><div class="row" style="justify-content:space-between"><span class="small"><b>${esc(m.name || tr("دفعة"))}</b> · <span class="num">${money(m.amt)}</span> · ${tr("الباقي")} <span class="num">${money(m.left)}</span></span><span class="chip ${cls === "done" ? "done" : cls === "bad" ? "bad" : cls === "muted" ? "" : "ex"}">${lbl}</span></div>
       <div class="row" style="gap:6px;flex-wrap:wrap"><input id="sms-${sc.id}-${m.id}-n" data-sms="${i}.${j}.name" value="${esc(m.name || "")}" placeholder="${tr("اسم الدفعة")}" style="flex:2;min-width:120px">
       <input id="sms-${sc.id}-${m.id}-p" data-sms="${i}.${j}.pct" type="number" inputmode="decimal" min="0" max="100" value="${n(m.pct)}" aria-label="${tr("النسبة %")}" style="flex:1;min-width:64px">
@@ -5254,6 +5354,7 @@ function tMoney(s) {
   ${hasScopes(s) && fixScopeAmounts(s) ? (save(s), "") : ""}${scopesHtml(s)}
   ${hasScopes(s) ? "" : scheduleHtml(s)}
   ${extrasHtml(s)}
+  ${ipcHtml(s)}
   <div class="panel"><h2>الدفعات المستلمة</h2>
   ${
     s.payments.length
@@ -12531,7 +12632,8 @@ async function footBand(rep) {
 const money2 = (v) => n(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const moneyApp = money;
 async function makePdf(s, kind) {
-  const money = kind === "fin" || kind === "pur" ? money2 : moneyApp;
+  const money = kind === "fin" || kind === "pur" || kind === "ipc" ? money2 : moneyApp;
+  const I = kind === "ipc" ? ipcCalc(s) : null;
   attachMarks(s);
   syncPlans(s);
   if (!window.html2canvas || !window.jspdf) throw new Error(tr("مكتبة التقرير لم تُحمّل"));
@@ -12561,7 +12663,7 @@ async function makePdf(s, kind) {
       ${logo ? `<img class="lhlogo" src="${logo}">` : `<div class="lhmono">${esc([...String(co.companyEn || co.company || "A")][0])}</div>`}</div>`
   }
     <div class="lhband"></div>
-    <div class="lhtitle"><h1>${kind === "fin" ? "التقرير المالي" : kind === "pur" ? "التقرير الداخلي" : "تقرير الأعمال"}: ${U(s.name)}</h1><div class="lhdate">تاريخ التقرير <b class="num">${today()}</b></div></div></div>`);
+    <div class="lhtitle"><h1>${kind === "ipc" ? `مستخلص رقم <span class="num">${I.no}</span>` : kind === "fin" ? "التقرير المالي" : kind === "pur" ? "التقرير الداخلي" : "تقرير الأعمال"}: ${U(s.name)}</h1><div class="lhdate">تاريخ التقرير <b class="num">${today()}</b></div></div></div>`);
   {
     // one row each for client, consultant and engineer (name with phone): long English names keep a whole line and read left to right
     const ph = String(s.engPhone || "").replace(/\s+/g, ""),
@@ -12573,7 +12675,25 @@ async function makePdf(s, kind) {
     ${wide("العميل", U(s.client || "—"))}${wide("الاستشاري", U(s.consultant || "—"))}
     <div class="wide"><span>المهندس</span><bdi dir="auto">${U(s.engineer || "—")}</bdi>${phone ? ` <span class="sep">·</span> <bdi dir="ltr" class="num">${U(phone)}</bdi>` : ""}</div></div></div>`);
   }
-  if (kind === "fin") {
+  if (kind === "ipc") {
+    // interim payment certificate: work done by progress, less retention, less what was received
+    blocks.push(`<div class="rb"><h2>الأعمال المنجزة حتى تاريخه</h2><table><tr><th>العمل</th><th>القيمة</th><th>نسبة الإنجاز</th><th>قيمة المنجز</th></tr>
+    ${I.rows.map((r) => `<tr><td>${U(r.name)}</td><td class="num">${money(r.total)}</td><td class="num">${r.pct}%</td><td class="num">${money(r.done)}</td></tr>`).join("")}
+    <tr><th colspan="3">إجمالي المنجز</th><th class="num">${money(I.cum)}</th></tr></table></div>`);
+    blocks.push(`<div class="rb"><h2>حساب المستخلص</h2><table>
+    <tr><td>إجمالي المنجز حتى تاريخه</td><td class="num">${money(I.cum)}</td></tr>
+    ${I.R ? `<tr><td>− المحتجز <span class="num">${r2s(I.R * 100)}%</span></td><td class="num"><bdi dir="ltr">−${money(I.ret)}</bdi></td></tr>` : ""}
+    <tr><td>− المستلم حتى تاريخه</td><td class="num"><bdi dir="ltr">−${money(I.recv)}</bdi></td></tr>
+    <tr><th>المستحق بهذا المستخلص</th><th class="num">${money(I.amount)}</th></tr>
+    <tr><td>منها قبل الضريبة</td><td class="num">${money(I.net)}</td></tr>
+    <tr><td>منها ضريبة القيمة المضافة 5%</td><td class="num">${money(I.vat)}</td></tr></table>
+    ${I.R ? `<p style="margin:8px 0 0;font-size:13px">المحتجزات المتراكمة حتى تاريخه <b class="num">${money(I.ret)}</b> درهم، تُسترد ${retLabel(s)}.</p>` : ""}</div>`);
+    if ((s.ipcs || []).length)
+      blocks.push(`<div class="rb"><h2>المستخلصات السابقة</h2><table><tr><th>رقم</th><th>التاريخ</th><th>المنجز</th><th>المستحق</th></tr>
+    ${s.ipcs.map((x) => `<tr><td class="num">${x.no}</td><td class="num">${U(x.date)}</td><td class="num">${money(x.cum)}</td><td class="num">${money(x.amount)}</td></tr>`).join("")}</table></div>`);
+    blocks.push(`<div class="rb"><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:10px;font-size:13px">
+    ${["إعداد: أصيل للألمنيوم والزجاج", "اعتماد الاستشاري", "اعتماد العميل"].map((t) => `<div style="border:1px solid #d6e9dc;border-radius:8px;padding:10px;height:70px">${t}<br><span style="color:#5d6b73">التوقيع والتاريخ</span></div>`).join("")}</div></div>`);
+  } else if (kind === "fin") {
     const coll = c.total ? Math.round((c.received / c.total) * 100) : 0;
     blocks.push(`<div class="rb"><h2>ملخص الحساب</h2><div class="kv" style="grid-template-columns:repeat(3,1fr)">
     <div>إجمالي قيمة المشروع<b class="num">${money(c.total)}</b></div><div>المبلغ المستلم<b class="num">${money(c.received)}</b></div>
@@ -12605,7 +12725,7 @@ async function makePdf(s, kind) {
         .filter((r) => r.ms.length && !r.out)
         .forEach((r) =>
           blocks.push(`<div class="rb"><h2>جدول دفعات: ${U(r.sc.name || "—")}</h2><table><tr><th>#</th><th>الدفعة</th><th>النسبة</th><th>تستحق</th><th>المبلغ</th><th>المدفوع</th><th>الباقي</th><th>الحالة</th></tr>
-    ${r.ms.map((m, i) => `<tr><td class="num">${i + 1}</td><td>${U(m.name || "دفعة")}</td><td class="num">${n(m.pct)}%</td><td>${tr((SCOPE_TRIG.find((t) => t[0] === m.trigger) || SCOPE_TRIG[2])[1])}${m.trigger === "progress" ? ` <span class="num">${n(m.at)}%</span>` : ""}</td><td class="num">${money(m.amt)}</td><td class="num">${money(m.paid)}</td><td class="num">${money(m.left)}</td><td><span class="chip ${m.st === "paid" ? "done" : m.st === "due" || m.st === "partdue" ? "bad" : "ex"}">${SCST[m.st][0]}</span></td></tr>`).join("")}</table></div>`),
+    ${r.ms.map((m, i) => `<tr><td class="num">${i + 1}</td><td>${U(m.name || "دفعة")}</td><td class="num">${n(m.pct)}%</td><td>${m.trigger === "ret" ? retLabel(s) : tr((SCOPE_TRIG.find((t) => t[0] === m.trigger) || SCOPE_TRIG[2])[1])}${m.trigger === "progress" ? ` <span class="num">${n(m.at)}%</span>` : ""}</td><td class="num">${money(m.amt)}</td><td class="num">${money(m.paid)}</td><td class="num">${money(m.left)}</td><td><span class="chip ${m.st === "paid" ? "done" : m.st === "due" || m.st === "partdue" ? "bad" : "ex"}">${SCST[m.st][0]}</span></td></tr>`).join("")}</table></div>`),
         );
     }
     if ((s.extras || []).length) {
@@ -12622,7 +12742,7 @@ async function makePdf(s, kind) {
       const sc = schedule(s);
       if (sc.length)
         blocks.push(`<div class="rb"><h2>جدول الدفعات المتفق عليها</h2><table><tr><th>#</th><th>الدفعة</th><th>النسبة</th><th>تستحق</th><th>المبلغ</th><th>المدفوع</th><th>الباقي</th><th>الحالة</th></tr>
-    ${sc.map((m, i) => `<tr><td class="num">${i + 1}</td><td>${U(m.name || "دفعة")}</td><td class="num">${n(m.pct)}%</td><td>${(TRIG.find((t) => t[0] === m.trigger) || [])[1] || ""}${m.trigger === "progress" ? ` <span class="num">${n(m.at)}%</span>` : ""}</td><td class="num">${money(m.amt)}</td><td class="num">${money(m.paid)}</td><td class="num">${money(m.left)}</td><td><span class="chip ${m.st === "paid" ? "done" : m.st === "due" || m.st === "partdue" ? "bad" : "ex"}">${SCST[m.st][0]}</span></td></tr>`).join("")}</table></div>`);
+    ${sc.map((m, i) => `<tr><td class="num">${i + 1}</td><td>${U(m.name || "دفعة")}</td><td class="num">${n(m.pct)}%</td><td>${m.trigger === "ret" ? retLabel(s) : (TRIG.find((t) => t[0] === m.trigger) || [])[1] || ""}${m.trigger === "progress" ? ` <span class="num">${n(m.at)}%</span>` : ""}</td><td class="num">${money(m.amt)}</td><td class="num">${money(m.paid)}</td><td class="num">${money(m.left)}</td><td><span class="chip ${m.st === "paid" ? "done" : m.st === "due" || m.st === "partdue" ? "bad" : "ex"}">${SCST[m.st][0]}</span></td></tr>`).join("")}</table></div>`);
     }
     if (s.payments.length)
       blocks.push(`<div class="rb"><h2>الدفعات المستلمة</h2><table><tr><th>#</th><th>التاريخ</th><th>طريقة الدفع</th><th>رقم الشيك / المرجع</th><th>البنك</th><th>${payTargets(s).length ? "العمل" : "البيان"}</th><th>المبلغ</th></tr>
@@ -12883,7 +13003,7 @@ async function makePdf(s, kind) {
   }
   rep.innerHTML = "";
   const fname =
-    `${tr(kind === "fin" ? "التقرير المالي" : kind === "pur" ? "التقرير الداخلي" : "تقرير الأعمال")} ${s.name} ${today()}.pdf`.replace(
+    `${kind === "ipc" ? `${tr("مستخلص")} ${I.no}` : tr(kind === "fin" ? "التقرير المالي" : kind === "pur" ? "التقرير الداخلي" : "تقرير الأعمال")} ${s.name} ${today()}.pdf`.replace(
       /[\\/:*?"<>|]/g,
       "-",
     );
@@ -12892,6 +13012,12 @@ async function makePdf(s, kind) {
   try {
     await downloads.save({ filename: fname, data: blob });
     S.lastPdf = s.id;
+    if (kind === "ipc") {
+      // keep each issued certificate, so the next one takes the next number
+      s.ipcs = (s.ipcs || []).concat({ no: I.no, date: today(), cum: I.cum, ret: I.ret, recv: I.recv, amount: I.amount });
+      save(s);
+      toast(`✓ ${tr("صدر المستخلص")} ${I.no}`);
+    }
   } catch (err) {
     if (err && err.code === "declined") toast("لم يُحفظ الملف");
     else throw new Error((err && err.message) || "تعذر الحفظ");

@@ -679,3 +679,8 @@ body.with-nav .toast{bottom:calc(88px + env(safe-area-inset-bottom,0px))!importa
 .srepsite td{padding:2px 0;font-size:.92rem}
 #dochost .srepsum>div{background:#f3f5f4}
 .entry.scope.out{opacity:.72;border-style:dashed}
+#report .info{grid-template-columns:1.5fr 1fr 1.1fr .8fr}
+#report .info .wide{grid-column:1/-1;display:flex;gap:10px;align-items:baseline;border-top:1px dashed #d6e9dc;padding-top:6px}
+#report .info .wide>span:first-child{min-width:72px}
+#report .info .wide bdi{color:#1d2b33;font-weight:600}
+#report .info .wide .sep{color:#9aa7ad;min-width:0}

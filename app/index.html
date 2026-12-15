@@ -705,6 +705,11 @@ body.with-nav .toast{bottom:calc(88px + env(safe-area-inset-bottom,0px))!importa
 .srepsite td{padding:2px 0;font-size:.92rem}
 #dochost .srepsum>div{background:#f3f5f4}
 .entry.scope.out{opacity:.72;border-style:dashed}
+#report .info{grid-template-columns:1.5fr 1fr 1.1fr .8fr}
+#report .info .wide{grid-column:1/-1;display:flex;gap:10px;align-items:baseline;border-top:1px dashed #d6e9dc;padding-top:6px}
+#report .info .wide>span:first-child{min-width:72px}
+#report .info .wide bdi{color:#1d2b33;font-weight:600}
+#report .info .wide .sep{color:#9aa7ad;min-width:0}
 </style>
 </head>
 <body>
@@ -12557,9 +12562,17 @@ async function makePdf(s, kind) {
   }
     <div class="lhband"></div>
     <div class="lhtitle"><h1>${kind === "fin" ? "التقرير المالي" : kind === "pur" ? "التقرير الداخلي" : "تقرير الأعمال"}: ${U(s.name)}</h1><div class="lhdate">تاريخ التقرير <b class="num">${today()}</b></div></div></div>`);
-  blocks.push(`<div class="rb"><div class="info"><div><span>اسم المشروع: </span>${U(s.name)}</div><div><span>الموقع: </span>${U(s.location || "—")}</div><div><span>العميل: </span>${U(s.client || "—")}</div>
-    <div><span>المهندس: </span>${U(s.engineer || "—")}</div><div><span>هاتف المهندس: </span><span class="num">${U(s.engPhone || "—")}</span></div><div><span>الاستشاري: </span>${U(s.consultant || "—")}</div>
-    <div><span>تاريخ البدء: </span><span class="num">${U(s.startDate || "—")}</span></div><div><span>الحالة: </span>${esc(s.status)}</div></div></div>`);
+  {
+    // one row each for client, consultant and engineer (name with phone): long English names keep a whole line and read left to right
+    const ph = String(s.engPhone || "").replace(/\s+/g, ""),
+      m = ph.match(/^(\+?971|0)(5\d)(\d{3})(\d{4})$/),
+      phone = m ? `${m[1] === "0" ? "0" : "+971 "}${m[2]} ${m[3]} ${m[4]}` : s.engPhone || "";
+    const wide = (l, v) => `<div class="wide"><span>${l}</span><bdi dir="auto">${v}</bdi></div>`;
+    blocks.push(`<div class="rb"><div class="info">
+    <div><span>اسم المشروع: </span>${U(s.name)}</div><div><span>الموقع: </span>${U(s.location || "—")}</div><div><span>تاريخ البدء: </span><span class="num">${U(s.startDate || "—")}</span></div><div><span>الحالة: </span>${esc(s.status)}</div>
+    ${wide("العميل", U(s.client || "—"))}${wide("الاستشاري", U(s.consultant || "—"))}
+    <div class="wide"><span>المهندس</span><bdi dir="auto">${U(s.engineer || "—")}</bdi>${phone ? ` <span class="sep">·</span> <bdi dir="ltr" class="num">${U(phone)}</bdi>` : ""}</div></div></div>`);
+  }
   if (kind === "fin") {
     const coll = c.total ? Math.round((c.received / c.total) * 100) : 0;
     blocks.push(`<div class="rb"><h2>ملخص الحساب</h2><div class="kv" style="grid-template-columns:repeat(3,1fr)">

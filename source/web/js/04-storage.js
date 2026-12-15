@@ -620,6 +620,7 @@ async function boot() {
     db.collection("sites").onSnapshot(
       (q) => {
         S.sitesLoaded = true;
+        setTimeout(() => linkSync(), 3000);
         q.docs.forEach((d) => {
           if (!dirty[d.id] && !held[d.id]) S.sites[d.id] = { ...JSON.parse(JSON.stringify(d.data() || {})), id: d.id };
         });

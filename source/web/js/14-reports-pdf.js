@@ -276,6 +276,9 @@ const moneyApp = money;
 async function makePdf(s, kind) {
   const money = kind === "fin" || kind === "pur" || kind === "ipc" ? money2 : moneyApp;
   const I = kind === "ipc" ? ipcCalc(s) : null;
+  const TR = kind === "trn" ? (s.subs || []).find((x) => x.id === S.trnSub) : null;
+  if (kind === "trn" && !TR) throw new Error("no submittal");
+  const trnNo = TR ? `TR-${(TR.code || "").replace(/[^A-Za-z0-9-]/g, "") || "X"}-R${n(TR.rev)}` : "";
   attachMarks(s);
   syncPlans(s);
   if (!window.html2canvas || !window.jspdf) throw new Error(tr("مكتبة التقرير لم تُحمّل"));
@@ -305,7 +308,7 @@ async function makePdf(s, kind) {
       ${logo ? `<img class="lhlogo" src="${logo}">` : `<div class="lhmono">${esc([...String(co.companyEn || co.company || "A")][0])}</div>`}</div>`
   }
     <div class="lhband"></div>
-    <div class="lhtitle"><h1>${kind === "ipc" ? `مستخلص رقم <span class="num">${I.no}</span>` : kind === "fin" ? "التقرير المالي" : kind === "pur" ? "التقرير الداخلي" : "تقرير الأعمال"}: ${U(s.name)}</h1><div class="lhdate">تاريخ التقرير <b class="num">${today()}</b></div></div></div>`);
+    <div class="lhtitle"><h1>${kind === "trn" ? `خطاب تسليم <bdi dir="ltr">${trnNo}</bdi>` : kind === "ipc" ? `مستخلص رقم <span class="num">${I.no}</span>` : kind === "fin" ? "التقرير المالي" : kind === "pur" ? "التقرير الداخلي" : "تقرير الأعمال"}: ${U(s.name)}</h1><div class="lhdate">تاريخ التقرير <b class="num">${today()}</b></div></div></div>`);
   {
     // one row each for client, consultant and engineer (name with phone): long English names keep a whole line and read left to right
     const ph = String(s.engPhone || "").replace(/\s+/g, ""),
@@ -317,7 +320,21 @@ async function makePdf(s, kind) {
     ${wide("العميل", U(s.client || "—"))}${wide("الاستشاري", U(s.consultant || "—"))}
     <div class="wide"><span>المهندس</span><bdi dir="auto">${U(s.engineer || "—")}</bdi>${phone ? ` <span class="sep">·</span> <bdi dir="ltr" class="num">${U(phone)}</bdi>` : ""}</div></div></div>`);
   }
-  if (kind === "ipc") {
+  if (kind === "trn") {
+    // transmittal letter sent with a submittal: what is sent, for what, and a receipt to sign
+    const KN = { sd: "Shop Drawing — شوب درويننق", ms: "Sample — عينة", mat: "Material Submittal — اعتماد مادة", other: "Other — أخرى" };
+    blocks.push(`<div class="rb"><table>
+    <tr><td style="width:30%">إلى / To</td><td><b>${U(s.consultant || "—")}</b></td></tr>
+    <tr><td>المشروع / Project</td><td>${U(s.name)}${s.client ? ` — ${U(s.client)}` : ""}</td></tr>
+    <tr><td>رقم الخطاب / Transmittal No.</td><td class="num"><bdi dir="ltr">${trnNo}</bdi></td></tr>
+    <tr><td>التاريخ / Date</td><td class="num">${today()}</td></tr></table></div>`);
+    blocks.push(`<div class="rb"><h2>المرسل / Items sent</h2><table><tr><th>الرقم / Ref.</th><th>الموضوع / Description</th><th>النوع / Type</th><th>Rev.</th><th>النسخ / Copies</th></tr>
+    <tr><td class="num"><bdi dir="ltr">${U(TR.code || "—")}</bdi></td><td>${U(TR.title || "—")}</td><td>${KN[TR.kind || "sd"]}</td><td class="num">${n(TR.rev)}</td><td class="num">1</td></tr></table>
+    <p style="margin:10px 0 0;font-size:13px">الغرض / Purpose: ☑ للاعتماد / For approval &nbsp; ☐ للعلم / For information &nbsp; ☐ للتنفيذ / For construction</p>
+    ${(TR.hist || []).length ? `<p style="margin:8px 0 0;font-size:13px">المراجعة السابقة / Previous: Rev.<span class="num">${U(String(TR.hist[TR.hist.length - 1].rev ?? ""))}</span> — ${U(TR.hist[TR.hist.length - 1].note || "")}</p>` : ""}</div>`);
+    blocks.push(`<div class="rb"><div style="display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin-top:10px;font-size:13px">
+    ${["المرسل / Sent by: أصيل للألمنيوم والزجاج", "المستلم / Received by: الاسم والتوقيع والتاريخ"].map((t) => `<div style="border:1px solid #d6e9dc;border-radius:8px;padding:10px;height:80px">${t}</div>`).join("")}</div></div>`);
+  } else if (kind === "ipc") {
     // interim payment certificate: work done by progress, less retention, less what was received
     blocks.push(`<div class="rb"><h2>الأعمال المنجزة حتى تاريخه</h2><table><tr><th>العمل</th><th>القيمة</th><th>نسبة الإنجاز</th><th>قيمة المنجز</th></tr>
     ${I.rows.map((r) => `<tr><td>${U(r.name)}</td><td class="num">${money(r.total)}</td><td class="num">${r.pct}%</td><td class="num">${money(r.done)}</td></tr>`).join("")}
@@ -649,7 +666,7 @@ async function makePdf(s, kind) {
   }
   rep.innerHTML = "";
   const fname =
-    `${kind === "ipc" ? `${tr("مستخلص")} ${I.no}` : tr(kind === "fin" ? "التقرير المالي" : kind === "pur" ? "التقرير الداخلي" : "تقرير الأعمال")} ${s.name} ${today()}.pdf`.replace(
+    `${kind === "trn" ? `Transmittal ${trnNo}` : kind === "ipc" ? `${tr("مستخلص")} ${I.no}` : tr(kind === "fin" ? "التقرير المالي" : kind === "pur" ? "التقرير الداخلي" : "تقرير الأعمال")} ${s.name} ${today()}.pdf`.replace(
       /[\\/:*?"<>|]/g,
       "-",
     );

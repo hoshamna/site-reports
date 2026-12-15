@@ -79,6 +79,8 @@ function render() {
     app.innerHTML = payView();
   } else if (S.view === "srep" && isAdmin()) {
     app.innerHTML = srepView();
+  } else if (S.view === "dues" && isAdmin()) {
+    app.innerHTML = duesView();
   } else if (S.view === "settings") {
     app.innerHTML = settingsView();
   } else {
@@ -154,6 +156,7 @@ function listView() {
     stats +
     homeAlerts() +
     (isAdmin() ? salaryBanner() : "") +
+    (isAdmin() && list.length ? homeDuesStrip() : "") +
     (list.length ? `<h2 class="hsec">إضافة سريعة</h2>${quickStrip()}<h2 class="hsec">المواقع</h2>` : "") +
     homeList(list) +
     (isAdmin() && list.length ? `<button class="fab" data-act="new">${ico("plus")}<span>موقع جديد</span></button>` : "") +
@@ -161,7 +164,7 @@ function listView() {
   );
 }
 function siteView(s) {
-  const TB = isEng() ? TABS.filter((t) => ["summary", "plan", "items", "photos", "issues"].includes(t[0])) : TABS;
+  const TB = isEng() ? TABS.filter((t) => ["summary", "plan", "items", "photos", "issues", "subs"].includes(t[0])) : TABS;
   if (!TB.some((t) => t[0] === S.tab)) S.tab = "summary";
   const openN = (s.issues || []).filter((x) => x.status !== "done").length;
   const tab = TB.map(
@@ -764,6 +767,7 @@ function tSubs(s) {
      ${x.fileId ? `<button class="small" data-act="subopen" data-fid="${esc(x.fileId)}">📄 ${tr("فتح الرسم")}</button>` : ""}
      <button class="small" data-act="subfile" data-id="${x.id}">📎 ${tr(x.fileId ? "تغيير الرسم" : "إرفاق الرسم (PDF أو صورة)")}</button>
      ${x.replyFileId ? `<button class="small" data-act="subopen" data-fid="${esc(x.replyFileId)}">📝 ${tr("ملف الاستشاري")}</button>` : ""}
+     <button class="small" data-act="subtrn" data-id="${x.id}" ${S.busy ? "disabled" : ""}>🧾 ${tr("خطاب تسليم PDF")}</button>
      ${(x.status === "prep" || x.status === "sub" || !x.status) && S.mode === "db" ? `<button class="small primary" data-act="sublink" data-id="${x.id}">📤 ${tr("إرسال للاستشاري")}</button>` : ""}
     </div>
     ${x.reviewer ? `<p class="full small" style="margin:0">${tr("رد الاستشاري")}${x.revCode ? ` (<b>${esc(x.revCode)}</b>)` : ""}: <b>${esc(x.reviewer)}</b> · <span class="num">${esc(x.replyDate || "")}</span>${x.viaLink ? ` · ${tr("من الرابط")}` : ""}</p>` : ""}
@@ -1049,7 +1053,7 @@ function tProfit(s) {
            .join("")}</div>`
        : `<div class="empty">لا توجد مصاريف أخرى.</div>`
    }
-   <div class="row"><button data-act="addoc">+ مصروف</button></div></div>`;
+   <div class="row"><button data-act="addoc">+ مصروف</button></div></div>${budgetHtml(s)}`;
 }
 function tMoney(s) {
   const c = calc(s);
@@ -1082,6 +1086,7 @@ function tMoney(s) {
             .join("")}</select></label>`
         : ""
     }
+    ${pmOf(p) === "cheque" ? `<label>${tr("حالة الشيك")}<select id="p-${i}-chqSt" data-p="${i}.chqSt"><option value="" ${chqState(p) === "" ? "selected" : ""}>${tr("— لم تُحدد —")}</option>${CHQ_ST.map(([k, l]) => `<option value="${k}" ${chqState(p) === k ? "selected" : ""}>${tr(l)}</option>`).join("")}</select></label>${chqState(p) === "bnc" ? `<p class="full small" style="margin:0;color:var(--bad)">${tr("الشيك المرتجع لا يُحسب مستلماً، ويرجع مبلغه إلى المستحق.")}</p>` : chqState(p) === "held" ? `<p class="full small muted" style="margin:0">${tr("شيك مؤجل: يصلك تنبيه في «المستحقات والشيكات» قبل تاريخه بيومين لإيداعه.")}</p>` : ""}` : ""}
     ${pmOf(p) === "cheque" ? pf(i, "chequeNo", "رقم الشيك", p.chequeNo || "") + pf(i, "bank", "البنك", p.bank || "") : pmOf(p) === "transfer" ? pf(i, "ref", "رقم مرجع التحويل", p.ref || "") + pf(i, "bank", "البنك", p.bank || "") : pf(i, "ref", "رقم سند القبض (اختياري)", p.ref || "") + pf(i, "receivedBy", "استلمها", p.receivedBy || "")}
     <div class="full">${pf(i, "note", "البيان / اسم الدافع", p.note)}</div>
     <div class="full row">${p.fileId ? (p.fileType === "image" ? `<button class="invbtn" data-act="viewdoc" data-k="pay" data-id="${p.id}" aria-label="فتح للمراجعة"><img class="inv" src="${blobUrl(p.fileId)}" alt="${PM[pmOf(p)][2]}"><span>🔍 فتح للمراجعة</span></button>` : `<span class="chip">ملف PDF مرفق</span>`) : ""}

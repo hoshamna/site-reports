@@ -52,7 +52,9 @@ test("push starts and refuses a salary reminder without the right key", () => {
     const pre = await call("OPTIONS", {});
     const bad = await call("POST", {}, { action: "salary-reminder", key: "wrong" });
     const badRep = await call("POST", {}, { action: "sites-report", key: "wrong" });
-    console.log(JSON.stringify({ pre, bad, badRep }));`);
+    const badLink = await call("POST", {}, { action: "link-answer", key: "wrong", title: "x", body: "y" });
+    console.log(JSON.stringify({ pre, bad, badRep, badLink }));`);
+  assert.equal(r.badLink.status, 403, "a link-answer notice only from the database, with its key");
   assert.equal(r.pre.cors, "*");
   assert.equal(r.bad.status, 403);
   assert.equal(r.badRep.status, 403, "the sites report is sent only by the database's scheduler, with its key");

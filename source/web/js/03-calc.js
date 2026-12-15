@@ -219,10 +219,17 @@ function extraMoney(x) {
     net = x.vat === false ? total : r2s(total / 1.05);
   return { net, vat: r2s(total - net), total };
 }
+/* a returned (bounced) cheque was never received: it stays listed, but counts nowhere */
+function payOk(p) {
+  return p.chqSt !== "bnc";
+}
+function payList(s) {
+  return (s.payments || []).filter(payOk);
+}
 function extrasCalc(s) {
   const rows = (s.extras || []).map((x) => {
     const m = extraMoney(x),
-      recv = r2s((s.payments || []).filter((p) => p.scope === extraKey(x)).reduce((a, p) => a + n(p.amount), 0));
+      recv = r2s(payList(s).filter((p) => p.scope === extraKey(x)).reduce((a, p) => a + n(p.amount), 0));
     return { x, ...m, ok: extraOk(x), recv, left: r2s(m.total - recv) };
   });
   const sum = (f) => r2s(rows.filter(f).reduce((a, r) => a + r.total, 0));
@@ -290,7 +297,7 @@ function scopeCalc(s) {
   const ids = new Set((s.scopes || []).map((x) => x.id));
   const rows = (s.scopes || []).map((sc) => {
     const m = scopeMoney(sc),
-      pays = (s.payments || []).filter((p) => p.scope === sc.id),
+      pays = payList(s).filter((p) => p.scope === sc.id),
       recv = r2s(pays.reduce((a, p) => a + n(p.amount), 0));
     let r = recv,
       before = 0;
@@ -313,7 +320,7 @@ function scopeCalc(s) {
     return { sc, out: !scopeIn(sc), ...m, recv, left: r2s(m.total - recv), pays, ms, pctSum: (sc.sched || []).reduce((a, x) => a + n(x.pct), 0) };
   });
   (s.extras || []).forEach((x) => ids.add(extraKey(x)));
-  const loose = (s.payments || []).filter((p) => !p.scope || !ids.has(p.scope));
+  const loose = payList(s).filter((p) => !p.scope || !ids.has(p.scope));
   return { rows, loose, looseSum: r2s(loose.reduce((a, p) => a + n(p.amount), 0)) };
 }
 /* ---------- interim payment certificate (المستخلص) ----------
@@ -338,7 +345,7 @@ function ipcCalc(s) {
     .forEach((x) => rows.push({ name: `${tr("إضافة")} — ${x.x.desc || ""}`, total: x.total, pct: 100, done: x.total, vatIn: x.x.vat !== false }));
   const cum = r2s(rows.reduce((a, r) => a + r.done, 0)),
     ret = r2s(cum * R),
-    recv = r2s((s.payments || []).reduce((a, p) => a + n(p.amount), 0)),
+    recv = r2s(payList(s).reduce((a, p) => a + n(p.amount), 0)),
     amount = r2s(Math.max(0, cum - ret - recv)),
     vatPart = cum ? rows.reduce((a, r) => a + (r.vatIn ? (r.done * 5) / 105 : 0), 0) / cum : 0,
     vat = r2s(amount * vatPart);
@@ -349,7 +356,7 @@ function schedule(s) {
   const c0 = calcBase(s);
   // the agreed schedule covers the contract, not the extras: their value and the payments put on them stay apart
   const exIds = new Set((s.extras || []).map(extraKey));
-  let r = c0.received - (s.payments || []).filter((p) => exIds.has(p.scope)).reduce((a, p) => a + n(p.amount), 0);
+  let r = c0.received - payList(s).filter((p) => exIds.has(p.scope)).reduce((a, p) => a + n(p.amount), 0);
   const tot = baseTotal(s);
   const base = (s.schedule || []).map((m, i) => ({ ...m, i, amt: Math.round((tot * n(m.pct)) / 100) }));
   return retSplit(s, base).map((m, i) => {
@@ -406,7 +413,7 @@ function costs(s) {
     cost,
     profit: total - cost,
     margin: total ? Math.round(((total - cost) / total) * 100) : 0,
-    cash: (s.payments || []).reduce((a, p) => a + n(p.amount), 0) - cost,
+    cash: payList(s).reduce((a, p) => a + n(p.amount), 0) - cost,
   };
 }
 function laborAmt(l) {
@@ -414,7 +421,7 @@ function laborAmt(l) {
 }
 const calcBase = (s) => calc(s);
 function calc(s) {
-  const received = (s.payments || []).reduce((a, p) => a + n(p.amount), 0);
+  const received = payList(s).reduce((a, p) => a + n(p.amount), 0);
   const spent = (s.purchases || []).reduce((a, p) => a + n(p.amount), 0);
   let need = 0,
     done = 0;

@@ -70,6 +70,19 @@ end $fn$;
 revoke all on function public.vo_get(text) from public;
 grant execute on function public.vo_get(text) to anon, authenticated;
 
+-- a phone notification to Hesham and GM when a link is answered (the push function checks the scheduler's key);
+-- never stops the answer itself
+create or replace function public.link_notify(p_title text, p_body text) returns void
+language plpgsql security definer set search_path = public as $fn$
+begin
+  perform net.http_post(
+    url     := 'https://stbwyyhttjzfhdwsnrws.supabase.co/functions/v1/push',
+    headers := '{"content-type":"application/json"}'::jsonb,
+    body    := jsonb_build_object('action', 'link-answer', 'key', (select value from public.app_secrets where id = 'cron'), 'title', p_title, 'body', p_body));
+exception when others then null;
+end $fn$;
+revoke all on function public.link_notify(text, text) from public, anon, authenticated;
+
 -- the client's answer: once only; an approval makes the extra «approved» in the site's money record
 create or replace function public.vo_answer(p_token text, p_ok boolean, p_name text) returns jsonb
 language plpgsql security definer set search_path = public as $fn$
@@ -95,6 +108,8 @@ begin
         'clientAns', case when p_ok then 'ok' else 'no' end, 'clientBy', v_name, 'clientAt', v_at)),
     updated_at = now()
     where f.id = l.site_id;
+  perform public.link_notify(case when p_ok then '✓ اعتمد العميل إضافة' else '✕ رفض العميل إضافة' end,
+    coalesce((select data ->> 'name' from public.sites where id = l.site_id), '') || ': ' || coalesce(public.vo_extra(l.site_id, l.extra_id) ->> 'desc', '') || ' — ' || v_name);
   return public.vo_get(p_token);
 end $fn$;
 revoke all on function public.vo_answer(text, boolean, text) from public;
@@ -198,6 +213,8 @@ begin
         'viaLink', true)),
     updated_at = now()
     where s.id = l.site_id;
+  perform public.link_notify('📐 رد الاستشاري: ' || p_code || ' — ' || case p_code when 'A' then 'معتمد' when 'B' then 'معتمد بملاحظات' when 'C' then 'أعد التقديم' else 'مرفوض' end,
+    coalesce((select data ->> 'name' from public.sites where id = l.site_id), '') || ': ' || coalesce(public.sub_item(l.site_id, l.sub_id) ->> 'code', '') || ' ' || coalesce(public.sub_item(l.site_id, l.sub_id) ->> 'title', '') || ' — ' || v_name);
   return public.sub_get(p_token);
 end $fn$;
 revoke all on function public.sub_answer(text, text, text, text, text) from public, anon, authenticated;

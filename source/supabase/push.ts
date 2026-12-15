@@ -148,6 +148,19 @@ Deno.serve(async (req) => {
       await Promise.all(subs.map(async (t) => { try { const res = await sendPush(t.data.sub, payload, v, SUBJECT); if (res.ok) sent++; else if (res.status === 404 || res.status === 410) await rest(`push_subs?id=eq.${t.id}`, { method: "DELETE" }); } catch (_) {} }));
       return json({ ok: true, sent, from, to });
     }
+    // a client approved an extra or a consultant answered a submittal (from a link): the database sends this, with its key,
+    // to the full-access accounts
+    if (action === "link-answer") {
+      const r = await rest("app_secrets?id=eq.cron&select=value"); const rows = r.ok ? await r.json() : [];
+      if (!key || !rows[0] || rows[0].value !== key) return json({ error: "forbidden" }, 403);
+      const e = await rest("cu_editors?select=profile_id"); const ids = (e.ok ? await e.json() : []).map((x) => x.profile_id);
+      const v = await getVapid();
+      const s2 = await rest("push_subs?select=id,data"); const subs = (s2.ok ? await s2.json() : []).filter((x) => ids.includes(x.data?.userId));
+      const payload = { title: String(title || "").slice(0, 120), body: String(body || "").slice(0, 240), tag: "link-" + Date.now(), url: "./" };
+      let sent = 0;
+      await Promise.all(subs.map(async (t) => { try { const res = await sendPush(t.data.sub, payload, v, SUBJECT); if (res.ok) sent++; else if (res.status === 404 || res.status === 410) await rest(`push_subs?id=eq.${t.id}`, { method: "DELETE" }); } catch (_) {} }));
+      return json({ ok: true, sent });
+    }
     if (!(await signedIn(req))) return json({ error: "sign in" }, 401);
     // who is calling (Dec 2026 review): a phone is subscribed under its own account, never one named in the request,
     // and an account without full access may only notify the full-access accounts (the new-invoice alert)

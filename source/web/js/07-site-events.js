@@ -38,6 +38,19 @@ app.addEventListener("input", (e) => {
   if (t.dataset.f) s[t.dataset.f] = t.type === "checkbox" ? t.checked : v;
   else if (t.dataset.i) setPath(s.items, t.dataset.i, v);
   else if (t.dataset.p) setPath(s.payments, t.dataset.p, v);
+  else if (t.dataset.bud) {
+    // a work's budget line
+    const [wid, k] = t.dataset.bud.split(".");
+    const w = (s.scopes || []).find((x) => x.id === wid);
+    if (w) w.bud = { ...(w.bud || {}), [k]: v };
+  } else if (t.dataset.pm) {
+    const [pid, k] = t.dataset.pm.split(".");
+    s.purMap = { ...(s.purMap || {}) };
+    s.purMap[pid] = { ...(s.purMap[pid] || {}), [k]: v };
+  } else if (t.dataset.lw) {
+    const l = (s.labor || []).find((x) => x.id === t.dataset.lw);
+    if (l) l.scope = v;
+  }
   else if (t.dataset.ud) {
     if (S.purDraft) S.purDraft[t.dataset.ud] = v;
     return;
@@ -263,7 +276,7 @@ app.addEventListener("change", (e) => {
   }
   if (
     e.target.matches(
-      "[data-f],[data-i],[data-p],[data-u],[data-rq],[data-un],[data-fl],[data-iv],[data-sc],[data-lb],[data-oc],[data-is],select[data-ph],[data-scp],[data-sms],[data-ex],[data-sb]",
+      "[data-f],[data-i],[data-p],[data-u],[data-rq],[data-un],[data-fl],[data-iv],[data-sc],[data-lb],[data-oc],[data-is],select[data-ph],[data-scp],[data-sms],[data-ex],[data-sb],[data-bud],[data-pm],[data-lw],select[data-p]",
     )
   ) {
     clearTimeout(S.chgT);
@@ -1165,6 +1178,17 @@ app.addEventListener("click", async (e) => {
       toast(tr("تعذر إنشاء الرابط") + ": " + ((e && e.message) || ""));
     }
     b.disabled = false;
+  } else if (a === "subtrn") {
+    if (S.busy) return;
+    S.trnSub = id;
+    S.busy = "trn";
+    try {
+      await makePdf(s, "trn");
+    } catch (err) {
+      toast("تعذر إنشاء الخطاب: " + ((err && err.message) || ""));
+    }
+    S.busy = false;
+    render();
   } else if (a === "subrev") {
     // the consultant rejected it or asked for changes: the next revision goes back to him
     const x = (s.subs || []).find((e) => e.id === id);

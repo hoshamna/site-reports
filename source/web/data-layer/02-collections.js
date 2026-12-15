@@ -1,5 +1,5 @@
 // ---- collections: cache + realtime (sites = sites + site_fin) ----
-const FIN = ["total", "payments", "purchases", "labor", "otherCosts", "quotes", "quoteNo", "schedule", "scopes", "extras", "retPct", "maintMonths", "handoverDate", "ipcs"];
+const FIN = ["total", "payments", "purchases", "labor", "otherCosts", "quotes", "quoteNo", "schedule", "scopes", "extras", "retPct", "maintMonths", "handoverDate", "ipcs", "dueSeen", "purMap"];
 const tables = {};
 /* Every row of a table, page after page (Dec 2026 review): the server answers at most 1000 rows to one request and does
    not say when there are more, so a single request would silently drop rows past the thousandth (wrong balances). Pages
@@ -291,6 +291,15 @@ window.__vo = {
     const { data, error } = await sb.rpc("vo_create", { p_site: site, p_extra: extra });
     if (error) throw err(error);
     return data;
+  },
+  // answers given from links, kept on the server: the app puts back any it does not show (an answer saved over)
+  answers: async () => {
+    const since = new Date(Date.now() - 120 * 864e5).toISOString();
+    const [v, u] = await Promise.all([
+      sb.from("vo_links").select("site_id,extra_id,answer,answered_by,answered_at").not("answer", "is", null).gte("answered_at", since),
+      sb.from("sub_links").select("site_id,sub_id,rev,code,answered_by,answered_at,note,file_id").not("code", "is", null).gte("answered_at", since),
+    ]);
+    return { vo: v.error ? [] : v.data || [], sub: u.error ? [] : u.data || [] };
   },
   // the consultant's review page for a submittal (admins and engineers)
   sub: async (site, sub) => {

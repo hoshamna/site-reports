@@ -305,6 +305,7 @@ language sql stable security definer set search_path = public as $fn$
   mv as (
     select s.id, 'in' as k, public.js_num(p -> 'amount') as a, coalesce(p ->> 'date', '') as d
       from s, jsonb_array_elements(public.js_arr(s.fin -> 'payments')) p
+     where coalesce(p ->> 'chqSt', '') <> 'bnc'   -- a returned cheque was never received
     union all
     select s.id, 'out', public.js_num(p -> 'amount'), coalesce(p ->> 'date', '')
       from s, jsonb_array_elements(public.js_arr(s.fin -> 'purchases')) p

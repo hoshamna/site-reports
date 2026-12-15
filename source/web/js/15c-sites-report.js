@@ -28,7 +28,7 @@ function siteReport(from, to) {
     r2 = (v) => Math.round(v * 100) / 100;
   const rows = Object.values(S.sites)
     .map((s) => {
-      const ins = (s.payments || []).map((p) => [n(p.amount), p.date]),
+      const ins = payList(s).map((p) => [n(p.amount), p.date]),
         outs = [
           ...(s.purchases || []).map((p) => [n(p.amount), p.date]),
           ...(s.labor || []).map((l) => [laborAmt(l), l.date]),
@@ -185,7 +185,19 @@ app.addEventListener("click", async (e) => {
   const b = e.target.closest("[data-act]");
   if (!b) return;
   const a = b.dataset.act;
-  if (a === "srepopen") {
+  if (a === "duesopen") {
+    S.view = "dues";
+    render();
+    window.scrollTo(0, 0);
+  } else if (a === "duesback") {
+    S.view = "list";
+    render();
+  } else if (a === "duesgo") {
+    goSite(b.dataset.id);
+    S.tab = "money";
+    render();
+    window.scrollTo(0, 0);
+  } else if (a === "srepopen") {
     S.pick = null;
     S.srep = S.srep || srepDefault();
     S.view = "srep";

@@ -82,3 +82,35 @@ test("accounts function compiles", () => {
   fs.writeFileSync(path.join(dir, "run.mjs"), `globalThis.Deno = { serve: () => {}, env: { get: () => "x" } }; await import("./a.ts"); console.log("{}");`);
   execFileSync(process.execPath, ["--experimental-strip-types", "--no-warnings", path.join(dir, "run.mjs")], { encoding: "utf8" });
 });
+
+test("sub-link: a bad token gets nothing; get signs the drawing; answer uploads the file and records the code", () => {
+  const r = run("sub-link.ts", `
+    const T = "ab".repeat(32); const seen = [];
+    let answered = null;
+    globalThis.fetch = async (url, init) => { const u = String(url); seen.push({ u, body: init && init.body && typeof init.body === "string" ? init.body : "(bin)", ct: init && init.headers && init.headers["content-type"] });
+      const d = () => ({ code: "SD-01", title: "W", rev: "0", fileId: "abc123", hist: [], answer: answered });
+      if (u.endsWith("/rpc/sub_get")) return new Response(JSON.stringify(JSON.parse(init.body).p_token === T ? d() : null), { status: 200 });
+      if (u.endsWith("/rpc/sub_answer")) { answered = JSON.parse(init.body).p_code; return new Response(JSON.stringify(d()), { status: 200 }); }
+      if (u.includes("/object/sign/media/")) return new Response(JSON.stringify({ signedURL: "/object/sign/media/abc123?token=s" }), { status: 200 });
+      if (u.includes("/storage/v1/object/media/")) return new Response("{}", { status: 200 });
+      return new Response("null", { status: 200 }); };
+    const pre = await call("OPTIONS", {});
+    const bad = await call("POST", {}, { action: "get", token: "zz" });
+    const get = await call("POST", {}, { action: "get", token: T });
+    const noName = await call("POST", {}, { action: "answer", token: T, code: "A", name: " " });
+    const badCode = await call("POST", {}, { action: "answer", token: T, code: "Z", name: "Omar" });
+    const badType = await call("POST", {}, { action: "answer", token: T, code: "B", name: "Omar", file: { type: "text/html", data: "PGgxPg==" } });
+    const ans = await call("POST", {}, { action: "answer", token: T, code: "B", name: "Omar", note: "ok", file: { type: "application/pdf", data: "JVBERg==" } });
+    console.log(JSON.stringify({ pre, bad, get, noName, badCode, badType, ans, seen }));`);
+  assert.equal(r.pre.cors, "*");
+  assert.equal(r.bad.body, "null", "a wrong token: nothing, and no database call");
+  const g = JSON.parse(r.get.body);
+  assert.equal(g.fileUrl, "https://x.supabase.co/storage/v1/object/sign/media/abc123?token=s"); assert.equal(g.fileId, undefined, "the page never gets storage ids");
+  assert.equal(r.noName.status, 400); assert.equal(r.badCode.status, 400); assert.equal(r.badType.status, 400);
+  assert.equal(JSON.parse(r.ans.body).answer, "B");
+  const up = r.seen.find((x) => x.u.includes("/storage/v1/object/media/sub"));
+  assert.ok(up && up.ct === "application/pdf", "the marked-up file is stored under a new name");
+  const a = JSON.parse(r.seen.find((x) => x.u.endsWith("/rpc/sub_answer")).body);
+  assert.equal(a.p_code, "B"); assert.equal(a.p_name, "Omar"); assert.ok(/^sub/.test(a.p_file));
+  assert.ok(!r.seen.some((x) => x.u.endsWith("/rpc/sub_get") && JSON.parse(x.body).p_token === "zz"));
+});

@@ -1057,6 +1057,12 @@ window.__vo = {
     if (error) throw err(error);
     return data;
   },
+  // the consultant's review page for a submittal (admins and engineers)
+  sub: async (site, sub) => {
+    const { data, error } = await sb.rpc("sub_create", { p_site: site, p_sub: sub });
+    if (error) throw err(error);
+    return data;
+  },
 };
 
 // document numbers come from the database (one counter, locked while taken), never from the phone
@@ -5128,7 +5134,8 @@ function tSubs(s) {
    ${
      L.length
        ? `<div class="stats" style="grid-template-columns:repeat(3,minmax(0,1fr))"><div class="stat"><span class="small muted">${tr("معتمد")}</span><b class="num">${cnt((x) => x.status === "ok" || x.status === "okc")}</b></div><div class="stat"><span class="small muted">${tr("عند الاستشاري")}</span><b class="num">${cnt((x) => x.status === "sub")}</b></div><div class="stat"><span class="small muted">${tr("مرفوض — يُعاد")}</span><b class="num">${cnt((x) => x.status === "rej")}</b></div></div>`
-       : `<p class="small muted" style="margin:0">${tr("سجّل كل تقديم للاستشاري: رقمه، والمراجعة، وتاريخ التقديم، والحالة. يظهر تنبيه إذا تأخر الرد أكثر من 7 أيام.")}</p>`
+       : `<p class="small muted" style="margin:0">${tr("سجّل كل تقديم للاستشاري: رقمه، والمراجعة، وتاريخ التقديم، والحالة. يظهر تنبيه إذا تأخر الرد أكثر من 7 أيام.")}</p>
+       <p class="small muted" style="margin:0">${tr("أرفق الرسم واضغط «إرسال للاستشاري» ليرد من رابط بدون تسجيل دخول، أو غيّر الحالة بنفسك عندما يصلك رده.")}</p>`
    }
    ${late.length ? `<div class="notice small" style="border:1px solid var(--bad)">⚠️ ${tr("تأخر رد الاستشاري أكثر من 7 أيام")}: ${late.map((x) => `<b>${esc(x.code || x.title || "")}</b> (<span class="num">${daysSince(x.subDate)}</span> ${tr("يوماً")})`).join(" · ")}</div>` : ""}
    <div class="list">${L.map(
@@ -5142,6 +5149,13 @@ function tSubs(s) {
     <label>${tr("تاريخ التقديم")}<input id="sb-${x.id}-d" data-sb="${i}.subDate" type="date" value="${esc(x.subDate || "")}"></label>
     <label>${tr("تاريخ الرد")}<input id="sb-${x.id}-a" data-sb="${i}.replyDate" type="date" value="${esc(x.replyDate || "")}"></label>
     <label class="full">${tr("ملاحظات الاستشاري / المطلوب")}<input id="sb-${x.id}-n" data-sb="${i}.note" value="${esc(x.note || "")}"></label>
+    <div class="full row" style="flex-wrap:wrap;gap:6px">
+     ${x.fileId ? `<button class="small" data-act="subopen" data-fid="${esc(x.fileId)}">📄 ${tr("فتح الرسم")}</button>` : ""}
+     <button class="small" data-act="subfile" data-id="${x.id}">📎 ${tr(x.fileId ? "تغيير الرسم" : "إرفاق الرسم (PDF أو صورة)")}</button>
+     ${x.replyFileId ? `<button class="small" data-act="subopen" data-fid="${esc(x.replyFileId)}">📝 ${tr("ملف الاستشاري")}</button>` : ""}
+     ${(x.status === "prep" || x.status === "sub" || !x.status) && S.mode === "db" ? `<button class="small primary" data-act="sublink" data-id="${x.id}">📤 ${tr("إرسال للاستشاري")}</button>` : ""}
+    </div>
+    ${x.reviewer ? `<p class="full small" style="margin:0">${tr("رد الاستشاري")}${x.revCode ? ` (<b>${esc(x.revCode)}</b>)` : ""}: <b>${esc(x.reviewer)}</b> · <span class="num">${esc(x.replyDate || "")}</span>${x.viaLink ? ` · ${tr("من الرابط")}` : ""}</p>` : ""}
     ${x.status === "rej" || x.status === "okc" ? `<div class="full"><button class="small" data-act="subrev" data-id="${x.id}">↻ ${tr("تقديم مراجعة جديدة")} Rev.<span class="num">${n(x.rev) + 1}</span></button></div>` : ""}
     <div class="full"><button class="ghost danger small ${S.armed === x.id ? "armed" : ""}" data-act="delsub" data-id="${x.id}">${S.armed === x.id ? tr("تأكيد الحذف") : tr("حذف")}</button></div></div>`,
    ).join("")}</div>
@@ -6986,12 +7000,60 @@ app.addEventListener("click", async (e) => {
     s.subs.push({ id: uid(), code: "SD-" + String(k).padStart(2, "0"), title: "", kind: "sd", rev: 0, subDate: "", status: "prep", replyDate: "", note: "" });
     save(s);
     render();
+  } else if (a === "subfile") {
+    const x = (s.subs || []).find((e) => e.id === id);
+    const files = await pickFiles("application/pdf,image/*", false);
+    if (!x || !files.length) return;
+    try {
+      const r = await upload(files[0]);
+      if (!r) return;
+      Object.assign(x, { fileId: r.id, fileType: r.type });
+      save(s);
+      render();
+      toast("✓ أُرفق الرسم");
+    } catch (e) {
+      if (!e.shown) toast("تعذر رفع الملف");
+    }
+  } else if (a === "subopen") {
+    const fid = b.dataset.fid;
+    try {
+      const blob = await window.__mediaBlob(fid);
+      const u = URL.createObjectURL(blob);
+      const w = window.open(u, "_blank");
+      if (!w) location.href = u;
+    } catch (e) {
+      toast("تعذر فتح الملف");
+    }
+  } else if (a === "sublink") {
+    const x = (s.subs || []).find((e) => e.id === id);
+    if (!x || !window.__vo) return;
+    if (!String(x.title || x.code || "").trim()) return toast("اكتب رقم التقديم أو موضوعه أولاً");
+    b.disabled = true;
+    try {
+      if (x.status !== "sub") Object.assign(x, { status: "sub", subDate: x.subDate || today() });
+      save(s);
+      flushAll();
+      const t0 = Date.now();
+      while (saveState.pending > 0 && Date.now() - t0 < 10000) await new Promise((r) => setTimeout(r, 150));
+      const tok = await window.__vo.sub(s.id, x.id);
+      const url = location.origin + location.pathname.replace(/[^/]*$/, "") + "sub.html#t=" + tok;
+      const text = `${s.name || ""} — ${x.code || ""} ${x.title || ""} Rev.${n(x.rev)}: ${tr("للمراجعة والاعتماد")} / for review`;
+      if (navigator.share) await navigator.share({ title: `${x.code || ""} ${x.title || ""}`.trim(), text, url }).catch(() => {});
+      else {
+        await navigator.clipboard.writeText(text + "\n" + url);
+        toast("✓ نُسخ الرابط — أرسله للاستشاري");
+      }
+      render();
+    } catch (e) {
+      toast(tr("تعذر إنشاء الرابط") + ": " + ((e && e.message) || ""));
+    }
+    b.disabled = false;
   } else if (a === "subrev") {
     // the consultant rejected it or asked for changes: the next revision goes back to him
     const x = (s.subs || []).find((e) => e.id === id);
     if (!x) return;
-    x.hist = (x.hist || []).concat({ rev: x.rev, subDate: x.subDate, status: x.status, replyDate: x.replyDate, note: x.note });
-    Object.assign(x, { rev: n(x.rev) + 1, status: "sub", subDate: today(), replyDate: "", note: "" });
+    x.hist = (x.hist || []).concat({ rev: x.rev, subDate: x.subDate, status: x.status, replyDate: x.replyDate, note: x.note, fileId: x.fileId || "", replyFileId: x.replyFileId || "", reviewer: x.reviewer || "", revCode: x.revCode || "" });
+    Object.assign(x, { rev: n(x.rev) + 1, status: "prep", subDate: "", replyDate: "", note: "", fileId: "", replyFileId: "", reviewer: "", revCode: "", viaLink: false });
     save(s);
     render();
   } else if (a === "delsub")

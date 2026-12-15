@@ -292,6 +292,12 @@ window.__vo = {
     if (error) throw err(error);
     return data;
   },
+  // the consultant's review page for a submittal (admins and engineers)
+  sub: async (site, sub) => {
+    const { data, error } = await sb.rpc("sub_create", { p_site: site, p_sub: sub });
+    if (error) throw err(error);
+    return data;
+  },
 };
 
 // document numbers come from the database (one counter, locked while taken), never from the phone

@@ -99,3 +99,106 @@ begin
 end $fn$;
 revoke all on function public.vo_answer(text, boolean, text) from public;
 grant execute on function public.vo_answer(text, boolean, text) to anon, authenticated;
+
+-- ---------- the consultant's review of a submittal (shop drawing, sample) from a link ----------
+-- The page calls the sub-link Edge Function only; these functions are for that function (service role)
+-- and, for making a link, for admins and engineers.
+create table if not exists public.sub_links (
+  token       text primary key,
+  site_id     text not null,
+  sub_id      text not null,
+  rev         text,
+  created_at  timestamptz not null default now(),
+  created_by  uuid default auth.uid(),
+  code        text check (code in ('A', 'B', 'C', 'D')),
+  answered_by text,
+  answered_at timestamptz,
+  note        text,
+  file_id     text
+);
+alter table public.sub_links enable row level security;
+drop policy if exists sub_staff on public.sub_links;
+create policy sub_staff on public.sub_links for all to authenticated
+  using (public.my_role() in ('admin', 'eng')) with check (public.my_role() in ('admin', 'eng'));
+revoke all on public.sub_links from anon;
+
+create or replace function public.sub_item(p_site text, p_sub text) returns jsonb
+language sql stable security definer set search_path = public as $fn$
+  select x from public.sites s,
+    jsonb_array_elements(case when jsonb_typeof(s.data -> 'subs') = 'array' then s.data -> 'subs' else '[]' end) x
+  where s.id = p_site and x ->> 'id' = p_sub limit 1
+$fn$;
+revoke all on function public.sub_item(text, text) from public, anon, authenticated;
+
+create or replace function public.sub_create(p_site text, p_sub text) returns text
+language plpgsql security definer set search_path = public as $fn$
+declare v_tok text; v_rev text;
+begin
+  if coalesce(public.my_role(), '') not in ('admin', 'eng') then raise exception 'not allowed'; end if;
+  v_rev := public.sub_item(p_site, p_sub) ->> 'rev';
+  if public.sub_item(p_site, p_sub) is null then raise exception 'no such submittal'; end if;
+  select token into v_tok from public.sub_links
+    where site_id = p_site and sub_id = p_sub and coalesce(rev, '') = coalesce(v_rev, '') and code is null
+    order by created_at desc limit 1;
+  if v_tok is null then
+    v_tok := replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', '');
+    insert into public.sub_links (token, site_id, sub_id, rev) values (v_tok, p_site, p_sub, v_rev);
+  end if;
+  return v_tok;
+end $fn$;
+revoke all on function public.sub_create(text, text) from public, anon;
+grant execute on function public.sub_create(text, text) to authenticated;
+
+create or replace function public.sub_get(p_token text) returns jsonb
+language plpgsql stable security definer set search_path = public as $fn$
+declare l public.sub_links; x jsonb; s jsonb;
+begin
+  if p_token is null or length(p_token) < 40 then return null; end if;
+  select * into l from public.sub_links where token = p_token;
+  if not found then return null; end if;
+  x := public.sub_item(l.site_id, l.sub_id);
+  if x is null then return jsonb_build_object('gone', true); end if;
+  select data into s from public.sites where id = l.site_id;
+  return jsonb_build_object(
+    'site', coalesce(s ->> 'name', ''), 'client', coalesce(s ->> 'client', s ->> 'owner', ''), 'consultant', coalesce(s ->> 'consultant', ''),
+    'code', coalesce(x ->> 'code', ''), 'title', coalesce(x ->> 'title', ''), 'kind', coalesce(x ->> 'kind', ''),
+    'rev', coalesce(l.rev, x ->> 'rev', ''), 'subDate', coalesce(x ->> 'subDate', ''), 'fileId', x ->> 'fileId',
+    'stale', coalesce(x ->> 'rev', '') <> coalesce(l.rev, ''),
+    'hist', coalesce((select jsonb_agg(jsonb_build_object('rev', h ->> 'rev', 'status', h ->> 'status', 'note', h ->> 'note', 'replyDate', h ->> 'replyDate', 'fileId', h ->> 'fileId'))
+                      from jsonb_array_elements(case when jsonb_typeof(x -> 'hist') = 'array' then x -> 'hist' else '[]' end) h), '[]'),
+    'answer', l.code, 'by', l.answered_by, 'note', l.note,
+    'at', to_char(l.answered_at at time zone 'Asia/Dubai', 'YYYY-MM-DD HH24:MI'));
+end $fn$;
+revoke all on function public.sub_get(text) from public, anon, authenticated;
+grant execute on function public.sub_get(text) to service_role;
+
+-- the consultant's answer, once: A approved, B approved with comments, C revise and resubmit, D rejected
+create or replace function public.sub_answer(p_token text, p_code text, p_note text, p_name text, p_file text) returns jsonb
+language plpgsql security definer set search_path = public as $fn$
+declare l public.sub_links; v_name text := btrim(coalesce(p_name, '')); v_note text := left(btrim(coalesce(p_note, '')), 2000); v_i int; v_day text;
+begin
+  if p_token is null or length(p_token) < 40 then return null; end if;
+  select * into l from public.sub_links where token = p_token for update;
+  if not found then return null; end if;
+  if l.code is not null then return public.sub_get(p_token); end if;
+  if p_code not in ('A', 'B', 'C', 'D') then raise exception 'code'; end if;
+  if length(v_name) < 2 or length(v_name) > 80 then raise exception 'name required'; end if;
+  if public.sub_item(l.site_id, l.sub_id) is null then return jsonb_build_object('gone', true); end if;
+  if coalesce(public.sub_item(l.site_id, l.sub_id) ->> 'rev', '') <> coalesce(l.rev, '') then return public.sub_get(p_token); end if;
+  v_day := to_char(now() at time zone 'Asia/Dubai', 'YYYY-MM-DD');
+  update public.sub_links set code = p_code, answered_by = v_name, answered_at = now(), note = v_note, file_id = nullif(p_file, '')
+    where token = p_token;
+  select (e.ord - 1)::int into v_i from public.sites s, jsonb_array_elements(s.data -> 'subs') with ordinality e(x, ord)
+    where s.id = l.site_id and e.x ->> 'id' = l.sub_id limit 1;
+  update public.sites s set
+    data = jsonb_set(s.data, array['subs', v_i::text],
+      (s.data -> 'subs' -> v_i) || jsonb_build_object(
+        'status', case p_code when 'A' then 'ok' when 'B' then 'okc' else 'rej' end,
+        'revCode', p_code, 'replyDate', v_day, 'note', v_note, 'reviewer', v_name, 'replyFileId', coalesce(nullif(p_file, ''), ''),
+        'viaLink', true)),
+    updated_at = now()
+    where s.id = l.site_id;
+  return public.sub_get(p_token);
+end $fn$;
+revoke all on function public.sub_answer(text, text, text, text, text) from public, anon, authenticated;
+grant execute on function public.sub_answer(text, text, text, text, text) to service_role;

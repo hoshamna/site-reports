@@ -19,7 +19,7 @@ ROOT = os.path.join(os.path.dirname(__file__), "..", "..")
 SB = os.path.join(ROOT, "source", "supabase")
 SQL_ORDER = ["security-setup", "backup-setup", "reminders-setup", "docs-setup", "custody-guard",
              "audit-setup", "payroll-setup", "limits-setup", "stability-setup", "ledger-setup", "security2-setup", "vo-setup"]
-FUNCTIONS = ["accounts", "read-doc", "push"]
+FUNCTIONS = ["accounts", "read-doc", "push", "sub-link"]
 DRY = "--dry-run" in sys.argv
 
 

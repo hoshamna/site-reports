@@ -460,3 +460,34 @@ select pg_temp.expect((select data -> 'extras' -> 0 ->> 'status' from site_fin w
   and (select data -> 'extras' -> 1 ->> 'status' from site_fin where id = 'vo1') = 'wait', 'extras link: approval makes that extra approved, with the name; the other is untouched');
 select pg_temp.expect((select v::jsonb ->> 'answer' from r where k = 'vo_again') = 'ok' and (select answered_by from vo_links where token = (select v from r where k = 'vo_tok')) = 'Ali Hassan'
   and (select amount from vo_links where token = (select v from r where k = 'vo_tok')) = 2100, 'extras link: answered once only, with the amount shown');
+
+-- the consultant's review of a submittal from a link
+reset role; reset request.jwt.claim.sub;
+grant all on r to service_role;
+update sites set data = data || '{"consultant":"Golden Square","subs":[{"id":"u1","code":"SD-01","title":"Windows","rev":1,"status":"sub","fileId":"f1","hist":[{"rev":0,"status":"rej","note":"fix","fileId":"f0"}]},{"id":"u2","code":"SD-02","rev":0}]}'::jsonb where id = 'vo1';
+set role authenticated; set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
+do $$ begin perform sub_create('vo1', 'u1'); insert into r values ('sub_b', 'allowed'); exception when others then insert into r values ('sub_b', 'denied'); end $$;
+set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+insert into r select 'sub_tok', sub_create('vo1', 'u1');
+do $$ begin perform sub_get((select v from r where k = 'sub_tok')); insert into r values ('sub_get_user', 'allowed'); exception when others then insert into r values ('sub_get_user', 'denied'); end $$;
+reset request.jwt.claim.sub; set role anon;
+do $$ begin perform sub_get((select v from r where k = 'sub_tok')); insert into r values ('sub_get_anon', 'allowed'); exception when others then insert into r values ('sub_get_anon', 'denied'); end $$;
+do $$ begin perform sub_answer((select v from r where k = 'sub_tok'), 'A', '', 'X Y', ''); insert into r values ('sub_ans_anon', 'allowed'); exception when others then insert into r values ('sub_ans_anon', 'denied'); end $$;
+set role service_role;
+insert into r select 'sub_get', sub_get((select v from r where k = 'sub_tok'))::text;
+do $$ begin perform sub_answer((select v from r where k = 'sub_tok'), 'E', '', 'Omar', ''); insert into r values ('sub_badcode', 'allowed'); exception when others then insert into r values ('sub_badcode', 'denied'); end $$;
+insert into r select 'sub_ans', sub_answer((select v from r where k = 'sub_tok'), 'B', 'use 80mm', 'Eng. Omar', 'subfile1')::text;
+insert into r select 'sub_again', sub_answer((select v from r where k = 'sub_tok'), 'A', '', 'Other', '')::text;
+reset role;
+select pg_temp.expect((select v from r where k = 'sub_b') = 'denied', 'submittal link: a buyer cannot make one');
+select pg_temp.expect((select v from r where k = 'sub_get_user') = 'denied' and (select v from r where k = 'sub_get_anon') = 'denied' and (select v from r where k = 'sub_ans_anon') = 'denied',
+  'submittal link: read and answered only through the server function');
+select pg_temp.expect((select v::jsonb ->> 'title' from r where k = 'sub_get') = 'Windows' and (select v::jsonb ->> 'rev' from r where k = 'sub_get') = '1'
+  and (select v::jsonb ->> 'fileId' from r where k = 'sub_get') = 'f1' and (select v::jsonb -> 'hist' -> 0 ->> 'note' from r where k = 'sub_get') = 'fix', 'submittal link: the drawing, its revision and earlier comments');
+select pg_temp.expect((select v from r where k = 'sub_badcode') = 'denied', 'submittal link: only codes A to D');
+select pg_temp.expect((select x ->> 'status' from sites s, jsonb_array_elements(s.data -> 'subs') x where s.id = 'vo1' and x ->> 'id' = 'u1') = 'okc'
+  and (select x ->> 'reviewer' from sites s, jsonb_array_elements(s.data -> 'subs') x where s.id = 'vo1' and x ->> 'id' = 'u1') = 'Eng. Omar'
+  and (select x ->> 'replyFileId' from sites s, jsonb_array_elements(s.data -> 'subs') x where s.id = 'vo1' and x ->> 'id' = 'u1') = 'subfile1'
+  and (select x ->> 'status' from sites s, jsonb_array_elements(s.data -> 'subs') x where s.id = 'vo1' and x ->> 'id' = 'u2') is null,
+  'submittal link: B makes it «approved with comments», with the reviewer and his file; the other untouched');
+select pg_temp.expect((select v::jsonb ->> 'answer' from r where k = 'sub_again') = 'B', 'submittal link: answered once only');

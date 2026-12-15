@@ -745,7 +745,8 @@ function tSubs(s) {
    ${
      L.length
        ? `<div class="stats" style="grid-template-columns:repeat(3,minmax(0,1fr))"><div class="stat"><span class="small muted">${tr("معتمد")}</span><b class="num">${cnt((x) => x.status === "ok" || x.status === "okc")}</b></div><div class="stat"><span class="small muted">${tr("عند الاستشاري")}</span><b class="num">${cnt((x) => x.status === "sub")}</b></div><div class="stat"><span class="small muted">${tr("مرفوض — يُعاد")}</span><b class="num">${cnt((x) => x.status === "rej")}</b></div></div>`
-       : `<p class="small muted" style="margin:0">${tr("سجّل كل تقديم للاستشاري: رقمه، والمراجعة، وتاريخ التقديم، والحالة. يظهر تنبيه إذا تأخر الرد أكثر من 7 أيام.")}</p>`
+       : `<p class="small muted" style="margin:0">${tr("سجّل كل تقديم للاستشاري: رقمه، والمراجعة، وتاريخ التقديم، والحالة. يظهر تنبيه إذا تأخر الرد أكثر من 7 أيام.")}</p>
+       <p class="small muted" style="margin:0">${tr("أرفق الرسم واضغط «إرسال للاستشاري» ليرد من رابط بدون تسجيل دخول، أو غيّر الحالة بنفسك عندما يصلك رده.")}</p>`
    }
    ${late.length ? `<div class="notice small" style="border:1px solid var(--bad)">⚠️ ${tr("تأخر رد الاستشاري أكثر من 7 أيام")}: ${late.map((x) => `<b>${esc(x.code || x.title || "")}</b> (<span class="num">${daysSince(x.subDate)}</span> ${tr("يوماً")})`).join(" · ")}</div>` : ""}
    <div class="list">${L.map(
@@ -759,6 +760,13 @@ function tSubs(s) {
     <label>${tr("تاريخ التقديم")}<input id="sb-${x.id}-d" data-sb="${i}.subDate" type="date" value="${esc(x.subDate || "")}"></label>
     <label>${tr("تاريخ الرد")}<input id="sb-${x.id}-a" data-sb="${i}.replyDate" type="date" value="${esc(x.replyDate || "")}"></label>
     <label class="full">${tr("ملاحظات الاستشاري / المطلوب")}<input id="sb-${x.id}-n" data-sb="${i}.note" value="${esc(x.note || "")}"></label>
+    <div class="full row" style="flex-wrap:wrap;gap:6px">
+     ${x.fileId ? `<button class="small" data-act="subopen" data-fid="${esc(x.fileId)}">📄 ${tr("فتح الرسم")}</button>` : ""}
+     <button class="small" data-act="subfile" data-id="${x.id}">📎 ${tr(x.fileId ? "تغيير الرسم" : "إرفاق الرسم (PDF أو صورة)")}</button>
+     ${x.replyFileId ? `<button class="small" data-act="subopen" data-fid="${esc(x.replyFileId)}">📝 ${tr("ملف الاستشاري")}</button>` : ""}
+     ${(x.status === "prep" || x.status === "sub" || !x.status) && S.mode === "db" ? `<button class="small primary" data-act="sublink" data-id="${x.id}">📤 ${tr("إرسال للاستشاري")}</button>` : ""}
+    </div>
+    ${x.reviewer ? `<p class="full small" style="margin:0">${tr("رد الاستشاري")}${x.revCode ? ` (<b>${esc(x.revCode)}</b>)` : ""}: <b>${esc(x.reviewer)}</b> · <span class="num">${esc(x.replyDate || "")}</span>${x.viaLink ? ` · ${tr("من الرابط")}` : ""}</p>` : ""}
     ${x.status === "rej" || x.status === "okc" ? `<div class="full"><button class="small" data-act="subrev" data-id="${x.id}">↻ ${tr("تقديم مراجعة جديدة")} Rev.<span class="num">${n(x.rev) + 1}</span></button></div>` : ""}
     <div class="full"><button class="ghost danger small ${S.armed === x.id ? "armed" : ""}" data-act="delsub" data-id="${x.id}">${S.armed === x.id ? tr("تأكيد الحذف") : tr("حذف")}</button></div></div>`,
    ).join("")}</div>

@@ -1117,12 +1117,60 @@ app.addEventListener("click", async (e) => {
     s.subs.push({ id: uid(), code: "SD-" + String(k).padStart(2, "0"), title: "", kind: "sd", rev: 0, subDate: "", status: "prep", replyDate: "", note: "" });
     save(s);
     render();
+  } else if (a === "subfile") {
+    const x = (s.subs || []).find((e) => e.id === id);
+    const files = await pickFiles("application/pdf,image/*", false);
+    if (!x || !files.length) return;
+    try {
+      const r = await upload(files[0]);
+      if (!r) return;
+      Object.assign(x, { fileId: r.id, fileType: r.type });
+      save(s);
+      render();
+      toast("✓ أُرفق الرسم");
+    } catch (e) {
+      if (!e.shown) toast("تعذر رفع الملف");
+    }
+  } else if (a === "subopen") {
+    const fid = b.dataset.fid;
+    try {
+      const blob = await window.__mediaBlob(fid);
+      const u = URL.createObjectURL(blob);
+      const w = window.open(u, "_blank");
+      if (!w) location.href = u;
+    } catch (e) {
+      toast("تعذر فتح الملف");
+    }
+  } else if (a === "sublink") {
+    const x = (s.subs || []).find((e) => e.id === id);
+    if (!x || !window.__vo) return;
+    if (!String(x.title || x.code || "").trim()) return toast("اكتب رقم التقديم أو موضوعه أولاً");
+    b.disabled = true;
+    try {
+      if (x.status !== "sub") Object.assign(x, { status: "sub", subDate: x.subDate || today() });
+      save(s);
+      flushAll();
+      const t0 = Date.now();
+      while (saveState.pending > 0 && Date.now() - t0 < 10000) await new Promise((r) => setTimeout(r, 150));
+      const tok = await window.__vo.sub(s.id, x.id);
+      const url = location.origin + location.pathname.replace(/[^/]*$/, "") + "sub.html#t=" + tok;
+      const text = `${s.name || ""} — ${x.code || ""} ${x.title || ""} Rev.${n(x.rev)}: ${tr("للمراجعة والاعتماد")} / for review`;
+      if (navigator.share) await navigator.share({ title: `${x.code || ""} ${x.title || ""}`.trim(), text, url }).catch(() => {});
+      else {
+        await navigator.clipboard.writeText(text + "\n" + url);
+        toast("✓ نُسخ الرابط — أرسله للاستشاري");
+      }
+      render();
+    } catch (e) {
+      toast(tr("تعذر إنشاء الرابط") + ": " + ((e && e.message) || ""));
+    }
+    b.disabled = false;
   } else if (a === "subrev") {
     // the consultant rejected it or asked for changes: the next revision goes back to him
     const x = (s.subs || []).find((e) => e.id === id);
     if (!x) return;
-    x.hist = (x.hist || []).concat({ rev: x.rev, subDate: x.subDate, status: x.status, replyDate: x.replyDate, note: x.note });
-    Object.assign(x, { rev: n(x.rev) + 1, status: "sub", subDate: today(), replyDate: "", note: "" });
+    x.hist = (x.hist || []).concat({ rev: x.rev, subDate: x.subDate, status: x.status, replyDate: x.replyDate, note: x.note, fileId: x.fileId || "", replyFileId: x.replyFileId || "", reviewer: x.reviewer || "", revCode: x.revCode || "" });
+    Object.assign(x, { rev: n(x.rev) + 1, status: "prep", subDate: "", replyDate: "", note: "", fileId: "", replyFileId: "", reviewer: "", revCode: "", viaLink: false });
     save(s);
     render();
   } else if (a === "delsub")

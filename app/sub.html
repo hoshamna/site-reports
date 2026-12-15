@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Submittal review — Aseel Aluminium &amp; Glass</title>
+<style>
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;background:#f6f7f6;color:#17201b}
+.top{background:#fff;border-bottom:3px solid #0f5c34;padding:14px 18px;display:flex;align-items:center;gap:12px}
+.top img{height:44px}
+.top b{display:block;color:#0f5c34;font-size:16px}
+.top span{font-size:12px;color:#56635c}
+main{max-width:640px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:12px}
+h1{margin:0;font-size:20px}
+.en{direction:ltr;text-align:left;font-size:13px;color:#56635c}
+.muted{font-size:13px;color:#46524b}
+.card{background:#fff;border:1px solid #dde3e0;border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:8px}
+.row{display:flex;justify-content:space-between;gap:12px;font-size:14px;color:#46524b}
+a.file{display:flex;align-items:center;justify-content:center;min-height:50px;border-radius:12px;background:#0f5c34;color:#fff;text-decoration:none;font-weight:600}
+a.small{color:#0f5c34;font-size:13px}
+.codes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.codes label{display:flex;gap:8px;align-items:flex-start;border:1px solid #c9d1cd;border-radius:12px;padding:10px;background:#fff;cursor:pointer;font-size:14px;min-height:44px}
+.codes input{margin-top:3px}
+.codes small{display:block;color:#56635c;direction:ltr;text-align:right}
+label.f{display:flex;flex-direction:column;gap:6px;font-size:14px;color:#46524b}
+input[type=text],textarea{border-radius:12px;border:1px solid #c9d1cd;padding:10px 12px;font:inherit;font-size:16px}
+input[type=text]{min-height:28px}
+textarea{min-height:90px}
+button{min-height:52px;border-radius:12px;font:inherit;font-size:16px;font-weight:600;cursor:pointer;background:#0f5c34;color:#fff;border:0}
+button:disabled{opacity:.6}
+.done{border-radius:14px;padding:14px;font-size:15px;line-height:1.7;background:#dff3e6;color:#0f5c34}
+.done.c{background:#fff1d6;color:#7a4a00}
+.done.d{background:#fbe9e7;color:#8c1d15}
+.err{color:#b3261e;font-size:14px}
+</style>
+</head>
+<body>
+<div class="top"><img src="logo.png" alt=""><div><b>أصيل للألمنيوم والزجاج</b><span>Aseel Aluminium &amp; Glass LLC · مراجعة الاستشاري / Consultant review</span></div></div>
+<main id="m"><p class="muted">جارٍ التحميل… / Loading…</p></main>
+<script>
+(function () {
+  var FN = "https://stbwyyhttjzfhdwsnrws.supabase.co/functions/v1/sub-link", KEY = "sb_publishable_pVBxhRoxsnMPfzQ1LxMgtw_8zwIPwi7";
+  var tok = (location.hash.match(/t=([a-f0-9]+)/) || [])[1] || "";
+  var m = document.getElementById("m");
+  var CODES = [["A", "معتمد", "Approved"], ["B", "معتمد بملاحظات", "Approved as noted"], ["C", "أعد التقديم بعد التعديل", "Revise and resubmit"], ["D", "مرفوض", "Rejected"]];
+  var KINDS = { sd: "شوب درويننق / Shop drawing", ms: "عينة / Sample", mat: "اعتماد مادة / Material", other: "" };
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function call(body) {
+    body.token = tok;
+    return fetch(FN, { method: "POST", headers: { apikey: KEY, "Content-Type": "application/json" }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error((j && j.error) || "error"); return j; }); });
+  }
+  function line(l, v) { var r = el("div", "row"); r.appendChild(el("span", "", l)); var b = el("b", "", v); b.dir = "auto"; r.appendChild(b); return r; }
+  function codeName(c) { var x = CODES.filter(function (k) { return k[0] === c; })[0]; return x ? c + " — " + x[1] + " / " + x[2] : c; }
+  function show(d) {
+    m.textContent = "";
+    if (!d) { m.appendChild(el("p", "err", "الرابط غير صحيح. اطلب رابطاً جديداً من أصيل. / This link is not valid.")); return; }
+    if (d.gone) { m.appendChild(el("p", "err", "هذا التقديم لم يعد موجوداً. / This submittal no longer exists.")); return; }
+    var h = el("h1", "", (d.code ? d.code + " · " : "") + (d.title || "")); h.dir = "auto"; m.appendChild(h);
+    m.appendChild(el("p", "muted", [d.site, d.client].filter(Boolean).join(" · ")));
+    var c = el("div", "card");
+    if (KINDS[d.kind]) c.appendChild(line("النوع / Type", KINDS[d.kind]));
+    c.appendChild(line("المراجعة / Revision", "Rev." + (d.rev || "0")));
+    if (d.subDate) c.appendChild(line("تاريخ التقديم / Submitted", d.subDate));
+    if (d.consultant) c.appendChild(line("الاستشاري / Consultant", d.consultant));
+    m.appendChild(c);
+    if (d.fileUrl) { var a = el("a", "file", "📄 فتح الرسم / Open the drawing"); a.href = d.fileUrl; a.target = "_blank"; a.rel = "noopener"; m.appendChild(a); }
+    else m.appendChild(el("p", "muted", "الرسم أُرسل بالبريد أو الواتساب. / The drawing was sent separately."));
+    if ((d.hist || []).length) {
+      var hc = el("div", "card"); hc.appendChild(el("b", "", "المراجعات السابقة / Earlier revisions"));
+      d.hist.forEach(function (x) {
+        var r = el("div", "muted"); r.textContent = "Rev." + (x.rev || "0") + (x.replyDate ? " · " + x.replyDate : "") + (x.note ? " — " + x.note : "");
+        if (x.fileUrl) { var a2 = el("a", "small", " (PDF)"); a2.href = x.fileUrl; a2.target = "_blank"; a2.rel = "noopener"; r.appendChild(a2); }
+        hc.appendChild(r);
+      });
+      m.appendChild(hc);
+    }
+    if (d.answer) {
+      var box = el("div", "done" + (d.answer === "C" ? " c" : d.answer === "D" ? " d" : ""));
+      box.appendChild(el("b", "", "✓ " + codeName(d.answer)));
+      box.appendChild(el("div", "", (d.by || "") + " — " + (d.at || "")));
+      if (d.note) { var nn = el("div", "", d.note); nn.dir = "auto"; box.appendChild(nn); }
+      m.appendChild(box);
+      return;
+    }
+    if (d.stale) { m.appendChild(el("p", "err", "صدرت مراجعة أحدث من هذه؛ اطلب الرابط الجديد. / A newer revision was issued.")); return; }
+    var codes = el("div", "codes");
+    CODES.forEach(function (k) {
+      var lb = el("label"), r = el("input"); r.type = "radio"; r.name = "code"; r.value = k[0];
+      var t = el("span"); t.appendChild(el("b", "", k[0] + " — " + k[1])); t.appendChild(el("small", "", k[2]));
+      lb.appendChild(r); lb.appendChild(t); codes.appendChild(lb);
+    });
+    m.appendChild(el("b", "", "الكود / Code")); m.appendChild(codes);
+    var nl = el("label", "f", "الملاحظات / Comments"), note = el("textarea"); note.dir = "auto"; nl.appendChild(note); m.appendChild(nl);
+    var fl = el("label", "f", "ملف التعليقات (اختياري، PDF أو صورة، حتى 10MB) / Marked-up file (optional)"), file = el("input"); file.type = "file"; file.accept = "application/pdf,image/jpeg,image/png,image/webp"; fl.appendChild(file); m.appendChild(fl);
+    var ml = el("label", "f", "الاسم / Name"), nm = el("input"); nm.type = "text"; nm.autocomplete = "name"; nm.dir = "auto"; ml.appendChild(nm); m.appendChild(ml);
+    var err = el("p", "err"); err.hidden = true;
+    var send = el("button", "", "إرسال الرد / Send");
+    send.onclick = function () {
+      var sel = codes.querySelector("input:checked"), n = nm.value.trim();
+      var bad = !sel ? "اختر الكود. / Choose a code." : n.length < 2 ? "اكتب اسمك. / Write your name." : "";
+      var f = file.files && file.files[0];
+      if (!bad && f && f.size > 10 * 1024 * 1024) bad = "الملف أكبر من 10MB. / The file is over 10MB.";
+      if (bad) { err.textContent = bad; err.hidden = false; return; }
+      send.disabled = true; err.hidden = true;
+      var go = function (fileBody) {
+        call({ action: "answer", code: sel.value, note: note.value, name: n, file: fileBody }).then(show, function () {
+          send.disabled = false; err.textContent = "تعذر الإرسال، حاول مرة أخرى. / Could not send, please try again."; err.hidden = false;
+        });
+      };
+      if (!f) return go(null);
+      var rd = new FileReader();
+      rd.onload = function () { go({ type: f.type, data: String(rd.result).split(",")[1] || "" }); };
+      rd.onerror = function () { send.disabled = false; err.textContent = "تعذر قراءة الملف. / Could not read the file."; err.hidden = false; };
+      rd.readAsDataURL(f);
+    };
+    m.appendChild(send); m.appendChild(err);
+  }
+  if (!tok) return show(null);
+  call({ action: "get" }).then(show, function () { show(null); });
+})();
+</script>
+</body>
+</html>

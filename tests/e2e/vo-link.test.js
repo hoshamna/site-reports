@@ -77,6 +77,60 @@ test("submittals: a late reply is flagged; a rejected one goes back as the next 
   await page.selectOption('[data-sb="0.status"]', "rej"); await page.waitForTimeout(500);
   await page.click('[data-act="subrev"]'); await page.waitForTimeout(300);
   const x = await app.eval(() => __T.S.sites.s1.subs[0]);
-  assert.equal(x.rev, 1); assert.equal(x.status, "sub"); assert.equal(x.hist.length, 1); assert.equal(x.hist[0].status, "rej");
+  assert.equal(x.rev, 1); assert.equal(x.status, "prep", "the new revision waits to be sent"); assert.equal(x.hist.length, 1); assert.equal(x.hist[0].status, "rej");
   assert.deepEqual(app.errors, []);
+});
+
+test("submittals: sent to the consultant by link; marked as with the consultant", async (t) => {
+  const app = await openApp(); t.after(() => app.close()); const { page } = app;
+  await app.login("هشام", "1234");
+  await app.openSite("s1");
+  await page.evaluate(() => { navigator.share = async (d) => { window.__shared = d; }; });
+  await app.eval(() => { const s = __T.S.sites.s1; s.subs = [{ id: "u1", code: "SD-02", title: "Handrail", rev: 1, status: "prep" }]; __T.S.tab = "subs"; __T.render(); });
+  await page.click('[data-act="sublink"]');
+  await page.waitForFunction(() => window.__shared, null, { timeout: 15000 });
+  const sh = await page.evaluate(() => window.__shared);
+  assert.match(sh.url, /\/sub\.html#t=(c3d4){16}$/);
+  assert.deepEqual(await page.evaluate(() => window.__subCreated), { p_site: "s1", p_sub: "u1" });
+  const x = await app.eval(() => __T.S.sites.s1.subs[0]);
+  assert.equal(x.status, "sub"); assert.ok(x.subDate);
+  await app.eval(() => { Object.assign(__T.S.sites.s1.subs[0], { status: "okc", revCode: "B", reviewer: "Eng. Omar", replyDate: "2026-12-16", replyFileId: "f9", viaLink: true }); __T.render(); });
+  const txt = await page.locator(".entry.sub").innerText();
+  assert.match(txt, /رد الاستشاري \(B\): Eng\. Omar/); assert.match(txt, /ملف الاستشاري/);
+  assert.equal(await page.locator('[data-act="sublink"]').count(), 0, "answered: no link to send");
+  assert.deepEqual(app.errors, []);
+});
+
+test("consultant page: shows the submittal and drawing, needs a code and a name, sends the answer with a file", async (t) => {
+  const b = await chromium.launch(); t.after(() => b.close());
+  const page = await b.newPage();
+  const errors = []; page.on("pageerror", (e) => errors.push(String(e)));
+  const calls = []; let ans = null;
+  const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "POST, OPTIONS" };
+  await page.route("**/functions/v1/sub-link", async (r) => {
+    if (r.request().method() === "OPTIONS") return r.fulfill({ status: 204, headers: cors });
+    const body = JSON.parse(r.request().postData()); calls.push(body);
+    if (body.action === "answer") ans = body;
+    const d = { site: "فيلا جبل علي", client: "ACME", consultant: "Golden Square", code: "SD-02", title: "Handrail", kind: "sd", rev: "1", subDate: "2026-12-10", fileUrl: "https://x/f.pdf",
+      hist: [{ rev: "0", replyDate: "2026-12-05", note: "fix spacing", fileUrl: "https://x/h.pdf" }], answer: ans ? ans.code : null, by: ans ? ans.name : null, at: ans ? "2026-12-16 10:00" : null, note: ans ? ans.note : null };
+    await r.fulfill({ status: 200, headers: cors, contentType: "application/json", body: JSON.stringify(body.token === "ab".repeat(32) ? d : null) });
+  });
+  await page.goto("file://" + path.resolve(__dirname, "../../app/sub.html") + "#t=" + "ab".repeat(32));
+  await page.waitForSelector("h1");
+  const txt = await page.locator("main").innerText();
+  assert.match(txt, /SD-02 · Handrail/); assert.match(txt, /Rev\.1/); assert.match(txt, /fix spacing/);
+  assert.equal(await page.locator("a.file").getAttribute("href"), "https://x/f.pdf");
+  await page.click("main button");
+  assert.match(await page.locator(".err").innerText(), /اختر الكود/);
+  await page.check('input[value="B"]');
+  await page.fill("textarea", "Use 80mm spacing");
+  const f = path.join(require("os").tmpdir(), "mark.pdf"); require("fs").writeFileSync(f, "%PDF-1.4 test");
+  await page.setInputFiles('input[type="file"]', f);
+  await page.fill('input[type="text"]', "Eng. Omar");
+  await page.click("main button");
+  await page.waitForSelector(".done");
+  assert.match(await page.locator(".done").innerText(), /B — معتمد بملاحظات[\s\S]*Eng\. Omar/);
+  assert.equal(ans.code, "B"); assert.equal(ans.name, "Eng. Omar"); assert.equal(ans.note, "Use 80mm spacing");
+  assert.equal(ans.file.type, "application/pdf"); assert.equal(Buffer.from(ans.file.data, "base64").toString(), "%PDF-1.4 test");
+  assert.deepEqual(errors, []);
 });

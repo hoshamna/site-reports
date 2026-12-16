@@ -711,6 +711,17 @@ body.with-nav .toast{bottom:calc(88px + env(safe-area-inset-bottom,0px))!importa
 #report .info .wide bdi{color:#1d2b33;font-weight:600}
 #report .info .wide .sep{color:#9aa7ad;min-width:0}
 .sms.ret,.entry.sched.ret{border-style:dashed}
+
+.duealert.duewarn{background:color-mix(in srgb,var(--warn) 12%,var(--surface));border-color:var(--warn)}
+.pplgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:12px}
+.ppltile{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;padding:18px 10px 14px;border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--fg);cursor:pointer;min-height:170px;text-align:center}
+.ppltile .pt-ic{width:66px;height:66px;border-radius:20px;display:flex;align-items:center;justify-content:center;margin-bottom:6px}
+.ppltile .pt-ic svg{width:36px;height:36px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.pt-pay{background:#E1F5EE;color:#0F6E56}.pt-docs{background:#EEEDFE;color:#534AB7}
+@media (prefers-color-scheme:dark){.pt-pay{background:#085041;color:#9FE1CB}.pt-docs{background:#3C3489;color:#CECBF6}}
+.ppltile .pt-t{font-size:16px}
+.pt-badge{position:absolute;top:10px;inset-inline-start:10px;background:var(--bad);color:#fff;border-radius:10px;padding:1px 8px;font-size:12px}
+.pt-badge.warn{background:var(--warn)}
 </style>
 </head>
 <body>
@@ -2703,6 +2714,17 @@ Object.entries({
   "انتهت — ابدأ التجديد وارفع الصورة الجديدة": "Ended — start the renewal and upload the new picture",
   "هذه الصورة للوجه الخلفي، ستُحفظ في خانة الخلفي.": "This picture is the back side; it goes in the back slot.",
   "ملف PDF واحد": "One PDF file",
+  "د.إ": "AED",
+  "و": "and ",
+  "ملف": "file",
+  الموظفين: "Employees",
+  "وثائق العاملين": "Employee documents",
+  "هوية، جواز، إقامة": "ID, passport, residence",
+  "تنتهي قريباً": "expiring soon",
+  "ملف التجديد": "Renewal file",
+  "ملف التجديد جاهز": "Renewal file ready",
+  غيرها: "more",
+  "«ملف التجديد»: الوثائق في ملف PDF، والصورة الشخصية ملف منفصل بجودتها الأصلية، يُرسلان معاً. صور الوثائق مضغوطة بدقة عالية تبقى فيها الكتابة واضحة.": "“Renewal file”: the documents in one PDF and the personal photo as a separate file at its original quality, sent together. Document pictures are compressed at high resolution so the writing stays sharp.",
   محفوظة: "Saved",
   "الملفات الأصلية": "Original files",
   "الصور بدقتها الأصلية بلا ضغط. «الملفات الأصلية» يرسل كل صورة بامتدادها وحجمها كما رُفعت.": "Pictures at full resolution, uncompressed. «Original files» sends each picture with its own type and size, as uploaded.",
@@ -4662,6 +4684,8 @@ function render() {
     app.innerHTML = payView();
   } else if (S.view === "srep" && isAdmin()) {
     app.innerHTML = srepView();
+  } else if (S.view === "ppl" && pplCan()) {
+    app.innerHTML = pplView();
   } else if (S.view === "empdocs" && hasPerm("docs")) {
     app.innerHTML = empDocsView();
   } else if (S.view === "dues" && isAdmin()) {
@@ -5939,8 +5963,8 @@ function bottomNav() {
       ? "cust"
       : S.view === "docs"
         ? "docs"
-        : S.view === "pay"
-          ? "pay"
+        : S.view === "pay" || S.view === "ppl" || S.view === "empdocs"
+          ? "ppl"
           : S.view === "settings"
             ? "settings"
             : S.view === "site"
@@ -5955,7 +5979,7 @@ function bottomNav() {
     })();
   const it = (k, act, icon, l, extra = "") =>
     `<button class="${v === k ? "on" : ""}" data-act="${act}" ${v === k ? 'aria-current="page"' : ""}>${ico(icon)}<span>${l}</span>${extra}</button>`;
-  return `<nav class="bnav" aria-label="الأقسام">${it("list", "navlist", "sites", "المواقع")}${isAdmin() ? it("cust", "cuopen", "wallet", "العهدة", dot ? `<i class="tdot"></i>` : "") : ""}${isAdmin() ? it("docs", "docsopen", "receipt", "المستندات") : ""}${payCan() ? it("pay", "payopen", "users", "المرتبات") : ""}${it("rep", "navrep", "report", "التقارير")}${it("settings", "navset", "gear", "الإعدادات")}</nav>`;
+  return `<nav class="bnav" aria-label="الأقسام">${it("list", "navlist", "sites", "المواقع")}${isAdmin() ? it("cust", "cuopen", "wallet", "العهدة", dot ? `<i class="tdot"></i>` : "") : ""}${isAdmin() ? it("docs", "docsopen", "receipt", "المستندات") : ""}${pplCan() ? it("ppl", "pplopen", "users", "الموظفين") : ""}${it("rep", "navrep", "report", "التقارير")}${it("settings", "navset", "gear", "الإعدادات")}</nav>`;
 }
 /* ---- theme ---- */
 function themePref() {
@@ -15263,11 +15287,12 @@ function edMerge(docs) {
 }
 function homeDocsStrip() {
   if (!hasPerm("docs") || !S.edLoaded) return "";
-  const D = edDue(),
-    red = D.filter((x) => x.days < 30).length;
-  return `<button class="duealert" data-act="edopen" style="width:100%;text-align:start">🪪 <b>${tr("وثائق الموظفين")}</b>${
-    red ? ` · <span style="color:var(--bad)">${tr("تحتاج تجديداً")} <b class="num">${red}</b></span>` : D.length ? ` · ${tr("خلال شهرين")} <b class="num">${D.length}</b>` : ` · ${tr("كلها سليمة")}`
-  }</button>`;
+  const D = edDue();
+  if (!D.length) return ""; // nothing near: the home screen stays clean
+  const f = D[0],
+    red = f.days < 30,
+    more = D.length - 1;
+  return `<button class="duealert ${red ? "" : "duewarn"}" data-act="edopen" data-id="${esc(f.e.id)}" style="width:100%;text-align:start">🪪 <b>${tr(docLabel(f.k, f.d))} <bdi>${esc(f.e.name || "")}</bdi></b> · <span>${dayTxt(f.days)}</span>${more ? ` · ${tr("و")}<b class="num">${more}</b> ${tr("غيرها")}` : ""}</button>`;
 }
 const chipC = (c) => (c === "r" ? "bad" : c === "y" ? "ex" : c === "g" ? "done" : "");
 
@@ -15398,10 +15423,10 @@ function edDlSheet() {
          (k) => `<label style="flex-direction:row;align-items:center;gap:10px;min-height:44px"><input type="checkbox" data-edsel="${k}" ${D.sel[k] ? "checked" : ""} style="width:22px;height:22px">${tr(docLabel(k, e.docs[k]))}${k === "eid" ? ` <span class="small muted">(${tr("الأمامي والخلفي في صفحة واحدة")})</span>` : ""}</label>`,
        )
        .join("")}
-     <div class="row"><button class="primary big ${S.busy === "edb" ? "busy" : ""}" data-act="edbundle" ${S.busy || !have.some((k) => D.sel[k]) ? "disabled" : ""}>📄 ${S.busy === "edb" ? tr("جارٍ التجهيز…") : tr("ملف PDF واحد")}</button><button class="big ${S.busy === "edo" ? "busy" : ""}" data-act="edorig" ${S.busy || !have.some((k) => D.sel[k]) ? "disabled" : ""}>🖼️ ${tr("الملفات الأصلية")}</button></div>
-     <p class="small muted" style="margin:0">${tr("الصور بدقتها الأصلية بلا ضغط. «الملفات الأصلية» يرسل كل صورة بامتدادها وحجمها كما رُفعت.")}</p>
+     <div class="row"><button class="primary big ${S.busy === "edb" ? "busy" : ""}" data-act="edbundle" ${S.busy || !have.some((k) => D.sel[k]) ? "disabled" : ""}>📄 ${S.busy === "edb" ? tr("جارٍ التجهيز…") : tr("ملف PDF واحد")}</button><button class="big ${S.busy === "edr" ? "busy" : ""}" data-act="edrnw" ${S.busy || !have.some((k) => D.sel[k]) ? "disabled" : ""}>🔄 ${S.busy === "edr" ? tr("جارٍ التجهيز…") : tr("ملف التجديد")}</button></div>
+     <p class="small muted" style="margin:0">${tr("«ملف التجديد»: الوثائق في ملف PDF، والصورة الشخصية ملف منفصل بجودتها الأصلية، يُرسلان معاً. صور الوثائق مضغوطة بدقة عالية تبقى فيها الكتابة واضحة.")}</p>
      ${S.lastPdf === "edb:" + D.id && window.__lastFile ? `<div class="notice small"><span>✓ ${tr("ملف PDF جاهز.")}</span></div><div class="row">${navigator.canShare ? `<button class="primary big" data-act="sharefile">📤 ${tr("مشاركة (واتساب…)")}</button>` : ""}<button class="big" data-act="dlagain">⬇️ ${tr("تحميل مرة أخرى")}</button></div>` : ""}
-     ${S.lastPdf === "edo:" + D.id && window.__lastFiles ? `<div class="notice small"><span>✓ ${tr("الملفات الأصلية جاهزة")}: <span class="num">${window.__lastFiles.length}</span></span></div><div class="row">${navigator.canShare ? `<button class="primary big" data-act="edshareall">📤 ${tr("مشاركة (واتساب…)")}</button>` : ""}</div>` : ""}`
+     ${S.lastPdf === "edr:" + D.id && window.__lastFiles ? `<div class="notice small"><span>✓ ${tr("ملف التجديد جاهز")}: <span class="num">${window.__lastFiles.length}</span> ${tr("ملف")}</span></div><div class="row">${navigator.canShare ? `<button class="primary big" data-act="edshareall">📤 ${tr("مشاركة (واتساب…)")}</button>` : ""}</div>` : ""}`
        : `<p class="small">${tr("لا توجد صور وثائق لهذا الموظف بعد.")}</p>`
    }</div>`;
 }
@@ -15583,7 +15608,34 @@ const imgSize = (src) =>
   });
 // one PDF of the chosen documents, each picture placed at its full resolution (a JPEG goes in untouched);
 // the ID's front and back share one page. A document kept as PDF is drawn from its first page at high detail.
-async function edBundle(id, keys) {
+// a personal photo: a document of the user's own kind named as such
+const edIsPhoto = (k, d) => !DOC_T.some((x) => x[0] === k) && /صورة\s*شخصية|personal\s*photo|^photo$/i.test(String((d && d.label) || ""));
+// a document picture made lighter for the PDF: at most 2500 px on its long side (300 dpi on A4) as a high-quality JPEG,
+// so the writing, numbers and stamps stay sharp; kept as it is when that would not make it smaller
+const ED_MAX = 2500;
+async function edSqueeze(src, fmt, size) {
+  const [w0, h0] = size,
+    sc = Math.min(1, ED_MAX / Math.max(w0, h0));
+  try {
+    const im = await new Promise((res, rej) => {
+      const i = new Image();
+      i.onload = () => res(i);
+      i.onerror = rej;
+      i.src = src;
+    });
+    const c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(w0 * sc));
+    c.height = Math.max(1, Math.round(h0 * sc));
+    const g = c.getContext("2d");
+    g.fillStyle = "#fff";
+    g.fillRect(0, 0, c.width, c.height);
+    g.drawImage(im, 0, 0, c.width, c.height);
+    const out = c.toDataURL("image/jpeg", 0.9);
+    if (out && out.length > 100 && out.length < src.length) return { src: out, fmt: "JPEG", size: [c.width, c.height] };
+  } catch (e) {}
+  return { src, fmt, size };
+}
+async function edBundle(id, keys, keep) {
   if (!window.jspdf) throw new Error(tr("مكتبة التقرير لم تُحمّل"));
   const e = S.ed[id],
     { jsPDF } = window.jspdf,
@@ -15607,14 +15659,15 @@ async function edBundle(id, keys) {
         src = await blobData(p.blob);
         fmt = /png/i.test(p.mime) ? "PNG" : /webp/i.test(p.mime) ? "WEBP" : "JPEG";
       }
-      imgs.push({ src, fmt, size: await imgSize(src) });
+      const size = await imgSize(src);
+      imgs.push(edIsPhoto(k, d) ? { src, fmt, size, photo: true } : await edSqueeze(src, fmt, size));
     }
     if (!imgs.length) continue;
     if (pages++) pdf.addPage();
     const slotH = (H - M * 2 - (imgs.length - 1) * 8) / imgs.length;
     imgs.forEach((im, i) => {
       const [w0, h0] = im.size,
-        sc = Math.min((W - M * 2) / w0, slotH / h0),
+        sc = Math.min((W - M * 2) / w0, slotH / h0, im.photo ? 90 / w0 : 1e9), // a personal photo at a passport-like size, never blown up
         w = w0 * sc,
         h = h0 * sc,
         x = (W - w) / 2,
@@ -15625,24 +15678,25 @@ async function edBundle(id, keys) {
   if (!pages) throw new Error(tr("لا توجد صور وثائق لهذا الموظف"));
   const name = `${tr("وثائق")} ${e.name || ""} ${today()}.pdf`.replace(/[\\/:*?"<>|]/g, "-");
   const blob = pdf.output("blob");
+  if (keep) return new File([blob], name, { type: "application/pdf" });
   await downloads.save({ filename: name, data: blob });
   S.lastPdf = "edb:" + id;
 }
-// the chosen documents as the original files, same type and size, one file per picture
-async function edOriginals(id, keys) {
+// the renewal file: the documents in one PDF, and the personal photo as its own file, untouched, sent together
+async function edRenewal(id, keys) {
   const e = S.ed[id],
+    photos = keys.filter((k) => edIsPhoto(k, (e.docs || {})[k])),
+    rest = keys.filter((k) => !photos.includes(k)),
     files = [];
-  for (const k of keys) {
+  if (rest.some((k) => edFiles(k, (e.docs || {})[k]).length)) files.push(await edBundle(id, rest, true));
+  for (const k of photos) {
     const d = (e.docs || {})[k];
-    if (!d || !edFiles(k, d).length) continue;
-    for (const p of await edParts(k, d)) {
-      const nm = `${e.name || ""} - ${docLabel(k, d)}${p.side === "front" ? " - " + tr("أمامي") : p.side === "back" ? " - " + tr("خلفي") : ""}.${p.ext}`.replace(/[\\/:*?"<>|]/g, "-");
-      files.push(new File([p.blob], nm, { type: p.mime }));
-    }
+    if (!d || !d.fileId) continue;
+    for (const p of await edParts(k, d)) files.push(new File([p.blob], `${e.name || ""} - ${docLabel(k, d)}.${p.ext}`.replace(/[\\/:*?"<>|]/g, "-"), { type: p.mime }));
   }
   if (!files.length) throw new Error(tr("لا توجد صور وثائق لهذا الموظف"));
   window.__lastFiles = files;
-  S.lastPdf = "edo:" + id;
+  S.lastPdf = "edr:" + id;
   if (!(navigator.canShare && navigator.canShare({ files }))) for (const f of files) await downloads.save({ filename: f.name, data: f });
 }
 function edMaybeOpen() {
@@ -15715,13 +15769,19 @@ app.addEventListener("click", async (ev) => {
   const a = b.dataset.act,
     id = S.edCur,
     e = id && S.ed[id];
-  if (a === "edopen") {
-    S.view = "empdocs";
+  if (a === "pplopen") {
+    S.view = "ppl";
     S.edCur = null;
     render();
     window.scrollTo(0, 0);
+  } else if (a === "edopen") {
+    if (S.view !== "empdocs") S.edFrom = S.view;
+    S.view = "empdocs";
+    S.edCur = b.dataset.id && S.ed[b.dataset.id] ? b.dataset.id : null;
+    render();
+    window.scrollTo(0, 0);
   } else if (a === "edback") {
-    S.view = "list";
+    S.view = S.edFrom && S.edFrom !== "empdocs" ? S.edFrom : "list";
     render();
   } else if (a === "edlist") {
     S.edCur = null;
@@ -15817,16 +15877,16 @@ app.addEventListener("click", async (ev) => {
       if (fs.length && navigator.canShare && navigator.canShare({ files: fs })) await navigator.share({ files: fs });
       else toast("المشاركة غير متاحة في هذا المتصفح");
     } catch (err) {}
-  } else if (a === "edstmt" || a === "edbundle" || a === "edorig") {
+  } else if (a === "edstmt" || a === "edbundle" || a === "edrnw") {
     if (S.busy) return;
-    S.busy = a === "edstmt" ? "eds" : a === "edorig" ? "edo" : "edb";
+    S.busy = a === "edstmt" ? "eds" : a === "edrnw" ? "edr" : "edb";
     render();
     try {
       if (a === "edstmt") await edStatement();
       else {
         const D = S.edDl,
           ks = edKeys(S.ed[D.id]).filter((k) => D.sel[k]);
-        if (a === "edorig") await edOriginals(D.id, ks);
+        if (a === "edrnw") await edRenewal(D.id, ks);
         else await edBundle(D.id, ks);
       }
     } catch (err) {
@@ -15853,6 +15913,36 @@ app.addEventListener("click", async (ev) => {
     render();
   }
 });
+/* ---------- the employees section: payroll and employee documents in one place, each shown by its own right ---------- */
+const pplCan = () => (typeof payCan === "function" && payCan()) || (typeof hasPerm === "function" && hasPerm("docs"));
+const PPL_IC = {
+  pay: `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.6"/><path d="M6 9.5v5M18 9.5v5"/></svg>`,
+  docs: `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="11" r="2"/><path d="M5.6 16c.5-1.6 1.6-2.4 2.9-2.4s2.4.8 2.9 2.4M14 9.5h4M14 12.5h4M14 15.5h2.5"/></svg>`,
+};
+function pplView() {
+  const tiles = [];
+  if (payCan()) {
+    let sub = "";
+    try {
+      const m = curMonth(),
+        T = payTotals(m);
+      sub = `<span class="pt-s small muted">${esc(m)}</span>${T.rows.length ? `<b class="pt-v num" style="color:var(--good)">${money(T.allT)} ${tr("د.إ")}</b>` : ""}`;
+    } catch (e) {}
+    tiles.push(`<button class="ppltile" data-act="payopen"><span class="pt-ic pt-pay">${PPL_IC.pay}</span><b class="pt-t">${tr("المرتبات")}</b>${sub}</button>`);
+  }
+  if (hasPerm("docs")) {
+    const D = S.edLoaded ? edDue() : [],
+      red = D.filter((x) => x.days < 30).length;
+    tiles.push(
+      `<button class="ppltile" data-act="edopen">${D.length ? `<span class="pt-badge ${red ? "" : "warn"} num">${D.length}</span>` : ""}<span class="pt-ic pt-docs">${PPL_IC.docs}</span><b class="pt-t">${tr("وثائق العاملين")}</b><span class="pt-s small muted">${tr("هوية، جواز، إقامة")}</span>${
+        D.length ? `<b class="pt-v small" style="color:var(${red ? "--bad" : "--warn"})">${D.length} ${tr("تنتهي قريباً")}</b>` : S.edLoaded ? `<b class="pt-v small" style="color:var(--good)">✓ ${tr("كلها سليمة")}</b>` : ""
+      }</button>`,
+    );
+  }
+  const strip = hasPerm("docs") ? homeDocsStrip() : "";
+  return `<div class="top top-site"><div class="brand"><span class="eyebrow u">${esc(coName())}</span><h1>👥 ${tr("الموظفين")}</h1></div><div class="row">${userChip()}</div></div>
+   <div class="panel"><div class="pplgrid">${tiles.join("")}</div>${strip}</div>`;
+}
 /* ---------- سجل التعديلات (Dec 2026) ----------
    The server writes every insert, change and deletion of custody entries, documents and settings into audit_log
    (audit-setup.sql); only Hosham and GM can read it. «🕘 السجل» on an entry or a document shows its history:

@@ -685,3 +685,14 @@ body.with-nav .toast{bottom:calc(88px + env(safe-area-inset-bottom,0px))!importa
 #report .info .wide bdi{color:#1d2b33;font-weight:600}
 #report .info .wide .sep{color:#9aa7ad;min-width:0}
 .sms.ret,.entry.sched.ret{border-style:dashed}
+
+.duealert.duewarn{background:color-mix(in srgb,var(--warn) 12%,var(--surface));border-color:var(--warn)}
+.pplgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:12px}
+.ppltile{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;padding:18px 10px 14px;border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--fg);cursor:pointer;min-height:170px;text-align:center}
+.ppltile .pt-ic{width:66px;height:66px;border-radius:20px;display:flex;align-items:center;justify-content:center;margin-bottom:6px}
+.ppltile .pt-ic svg{width:36px;height:36px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.pt-pay{background:#E1F5EE;color:#0F6E56}.pt-docs{background:#EEEDFE;color:#534AB7}
+@media (prefers-color-scheme:dark){.pt-pay{background:#085041;color:#9FE1CB}.pt-docs{background:#3C3489;color:#CECBF6}}
+.ppltile .pt-t{font-size:16px}
+.pt-badge{position:absolute;top:10px;inset-inline-start:10px;background:var(--bad);color:#fff;border-radius:10px;padding:1px 8px;font-size:12px}
+.pt-badge.warn{background:var(--warn)}

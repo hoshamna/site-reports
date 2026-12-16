@@ -166,6 +166,7 @@ test("payroll: each employee is saved as his own row, so another phone's changes
   t.after(() => app.close()); const { page } = app;
   await app.login("هشام", "1234");
   await app.page.waitForFunction(() => __T.S.payDb !== null, null, { timeout: 15000 });
+  await page.click('[data-act="pplopen"]'); await page.waitForTimeout(200);
   await page.click('[data-act="payopen"]'); await page.waitForTimeout(200);
   for (const nm of ["A", "B"]) { await page.fill("#staff-new", nm); await page.fill("#staff-sal", "1000"); await page.click('[data-act="staffadd"]'); await page.waitForTimeout(200); }
   const [a, b] = await app.eval(() => __T.PS().staff.map((e) => e.id));
@@ -185,6 +186,7 @@ test("payroll: before payroll-setup.sql is run, it keeps working from the settin
   t.after(() => app.close()); const { page } = app;
   await app.login("هشام", "1234");
   await app.page.waitForFunction(() => __T.S.payDb !== null, null, { timeout: 15000 });
+  await page.click('[data-act="pplopen"]'); await page.waitForTimeout(200);
   await page.click('[data-act="payopen"]'); await page.waitForTimeout(300);
   assert.match(await app.text(), /payroll-setup\.sql/);
   await page.fill("#staff-new", "A"); await page.fill("#staff-sal", "1000"); await page.click('[data-act="staffadd"]'); await page.waitForTimeout(300);

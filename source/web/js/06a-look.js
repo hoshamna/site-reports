@@ -130,8 +130,8 @@ function bottomNav() {
       ? "cust"
       : S.view === "docs"
         ? "docs"
-        : S.view === "pay"
-          ? "pay"
+        : S.view === "pay" || S.view === "ppl" || S.view === "empdocs"
+          ? "ppl"
           : S.view === "settings"
             ? "settings"
             : S.view === "site"
@@ -146,7 +146,7 @@ function bottomNav() {
     })();
   const it = (k, act, icon, l, extra = "") =>
     `<button class="${v === k ? "on" : ""}" data-act="${act}" ${v === k ? 'aria-current="page"' : ""}>${ico(icon)}<span>${l}</span>${extra}</button>`;
-  return `<nav class="bnav" aria-label="الأقسام">${it("list", "navlist", "sites", "المواقع")}${isAdmin() ? it("cust", "cuopen", "wallet", "العهدة", dot ? `<i class="tdot"></i>` : "") : ""}${isAdmin() ? it("docs", "docsopen", "receipt", "المستندات") : ""}${payCan() ? it("pay", "payopen", "users", "المرتبات") : ""}${it("rep", "navrep", "report", "التقارير")}${it("settings", "navset", "gear", "الإعدادات")}</nav>`;
+  return `<nav class="bnav" aria-label="الأقسام">${it("list", "navlist", "sites", "المواقع")}${isAdmin() ? it("cust", "cuopen", "wallet", "العهدة", dot ? `<i class="tdot"></i>` : "") : ""}${isAdmin() ? it("docs", "docsopen", "receipt", "المستندات") : ""}${pplCan() ? it("ppl", "pplopen", "users", "الموظفين") : ""}${it("rep", "navrep", "report", "التقارير")}${it("settings", "navset", "gear", "الإعدادات")}</nav>`;
 }
 /* ---- theme ---- */
 function themePref() {

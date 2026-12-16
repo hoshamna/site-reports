@@ -93,6 +93,11 @@ app.addEventListener("click", async (e) => {
     el && el.focus();
     return false;
   };
+  if (a === "cuold") {
+    S.cuOld = !S.cuOld;
+    render();
+    return;
+  }
   if (a === "cuopen") {
     S.view = "cust";
     S.pick = null;

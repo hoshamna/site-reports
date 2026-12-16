@@ -14,7 +14,7 @@ test("payroll: bank and cash groups, advances, absence, carried amount, statemen
   await page.clock.setFixedTime(new Date("2026-11-26T10:00:00+04:00"));
   await app.login("هشام", "1234");
   await app.page.waitForFunction(() => __T.S.payDb !== null, null, { timeout: 15000 });
-  await page.click('[data-act="cuopen"]'); await page.waitForTimeout(300);
+  await page.click('[data-act="pplopen"]'); await page.waitForTimeout(300);
   await page.click('[data-act="payopen"]');
   for (const [nm, no, sal, al, mode] of [["HESHAM", "1", 5600, 400, "bank"], ["abd alla jad", "5", 1300, 400, "cash"], ["mohamed suliman", "4", 1300, 400, "cash"]]) {
     await page.fill("#staff-new", nm); await page.fill("#staff-no", no); await page.fill("#staff-sal", String(sal)); await page.fill("#staff-allow", String(al));
@@ -88,7 +88,7 @@ test("payroll: the company's October sheet is adopted in one tap, figures match 
   await page.clock.setFixedTime(new Date("2026-11-26T10:00:00+04:00"));
   await app.login("هشام", "1234");
   await app.page.waitForFunction(() => __T.S.payDb !== null, null, { timeout: 15000 });
-  await page.click('[data-act="cuopen"]'); await page.waitForTimeout(300);
+  await page.click('[data-act="pplopen"]'); await page.waitForTimeout(300);
   await page.click('[data-act="payopen"]');
   await page.click('[data-act="paysheet"]'); await page.waitForTimeout(300);
   assert.equal(await app.eval(() => __T.PS().staff.length), 9);

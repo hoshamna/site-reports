@@ -12,7 +12,7 @@ test("audit: an entry's history shows who changed which field, before and after"
   await app.login("هشام", "1234");
   await app.eval(() => { const x = { id: "x1", kind: "exp", by: "هشام", holder: "main", hv: 2, target: "gen", cat: "misc", pay: "cash", supplier: "رواتب الكاش", amount: 13350, date: "2026-12-06", createdAt: Date.now() };
     __T.S.cu.x1 = x; __T.cuPut(x, true); __T.render(); });
-  await page.click('[data-act="cuopen"]'); await page.waitForTimeout(300);
+  await app.eval(() => { __T.S.cuOld = true; }); await page.click('[data-act="cuopen"]'); await page.waitForTimeout(300);
   await page.click('[data-act="auditopen"][data-id="x1"]');
   await page.waitForSelector(".auditbox .audline", { timeout: 5000 });
   const txt = await page.textContent(".auditbox");

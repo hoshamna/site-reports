@@ -274,8 +274,23 @@ function cuView() {
               .sort((a, b) => (b.date || "").localeCompare(a.date || ""))
           : all.filter(cur[2])
     ).filter((x) => !S.cuH || delta(x, S.cuH) !== 0 || (isExp(x) && holderOf(x) === S.cuH));
+    // «الكل»: the last 7 days only, the rest of the period one tap away; the other tabs keep everything, however old
+    let shown = list,
+      head = "",
+      more = "";
+    if (cur[0] === "all" && !S.vatShow && !S.cuCar) {
+      const from = new Date(Date.parse(today()) - 6 * 864e5).toISOString().slice(0, 10),
+        wk = list.filter((x) => (x.date || "") >= from),
+        old = list.length - wk.length,
+        spent = r2p(wk.filter(isExp).reduce((a, x) => a + n(x.amount), 0));
+      head = `<p class="small muted cuweek" style="margin:0 0 8px">${tr("آخر ٧ أيام")}: <b class="num">${wk.length}</b> ${tr("حركة")} · ${tr("مصروف")} <b class="num">${money(spent)}</b> ${tr("درهم")}</p>`;
+      if (!S.cuOld) {
+        shown = wk;
+        if (old) more = `<button class="big" data-act="cuold" style="width:100%;margin-top:8px">⬇️ ${tr("عرض الأقدم")} (<span class="num">${old}</span> ${tr("حركة")})</button>`;
+      } else if (old) more = `<button class="ghost" data-act="cuold" style="width:100%;margin-top:8px">⬆️ ${tr("آخر ٧ أيام فقط")}</button>`;
+    }
     body = list.length
-      ? `<div class="list">${list.map(cuCard).join("")}</div>`
+      ? head + (shown.length ? `<div class="list">${shown.map(cuCard).join("")}</div>` : `<div class="empty">${tr("لا حركة في آخر ٧ أيام.")}</div>`) + more
       : `<div class="empty">${cur[0] === "miss" ? "لا توجد فواتير تحتاج مراجعة. ✓" : "لا يوجد شيء هنا بعد في الفترة الحالية."}</div>`;
   }
   if (cur[0] === "rev") {
@@ -320,7 +335,6 @@ function cuView() {
      <div class="row"><button class="danger ${S.armed === "cuxferdel" ? "armed" : ""}" data-act="cuxferdel">${S.armed === "cuxferdel" ? tr("اضغط مرة أخرى لتأكيد الحذف") : "🗑️ " + tr("حذف التحويلات القديمة")}</button></div></div>`;
   })()}
   ${vatPanel()}
-  ${payCan() ? `<button class="cuhome" data-act="payopen"><span class="qic">👔</span><span class="cuh-t"><b>${tr("المرتبات")}</b><span class="small muted">${tr("كشف الشهر، السلف والأقساط، الاعتماد والصرف")}</span></span></button>` : ""}
   ${carPanel()}
   <div class="panel"><h2>${tr("عهد الموظفين")}</h2>${
     HS.length

@@ -43,7 +43,7 @@ test("choosing employees; a chosen employee sees his own custody balance", async
   const app = await openApp({ init: seed }); t.after(() => app.close()); const { page } = app;
   await app.login("أحمد", "5678"); await app.setPin("2468"); await app.logout(); // أحمد now has an account
   await app.login("هشام", "1234");
-  await page.click('[data-act="cuopen"]'); await page.waitForTimeout(300);
+  await app.eval(() => { __T.S.cuOld = true; }); await page.click('[data-act="cuopen"]'); await page.waitForTimeout(300);
   await page.click('[data-act="cuholdsetopen"]');
   await page.click('[data-act="cuholdset"][data-n="أحمد"]'); await page.waitForTimeout(800);
   assert.deepEqual(await app.eval(() => window.__mockDB().settings.company.data.cuHolders), []);
@@ -96,7 +96,7 @@ test("a reviewed invoice shows as reviewed to the employee; a full-access user c
   assert.doesNotMatch(await row("Open shop").textContent(), /رُوجعت/);
   assert.equal(await page.locator('.buyrow [data-act="cuedit"]').count(), 0, "the employee screen has no editing");
   // full-access user: still can edit the reviewed one
-  await app.logout(); await app.login("هشام", "1234"); await page.click('[data-act="cuopen"]'); await page.waitForTimeout(400);
+  await app.logout(); await app.login("هشام", "1234"); await app.eval(() => { __T.S.cuOld = true; }); await page.click('[data-act="cuopen"]'); await page.waitForTimeout(400);
   assert.equal(await page.locator(".cuent", { hasText: "Reviewed shop" }).locator('[data-act="cuedit"]').count(), 1);
   // the same invoice, seen by a full-access user who did not review it yet, and the lock helper itself
   assert.equal(await app.eval(() => __T.S.cu.r1.rev.by), "هشام");
@@ -118,7 +118,7 @@ test("only Hesham and GM change invoices; an employee saves his own, then it is 
   assert.equal(await app.eval(() => window.__mockDB().custody.e1.data.ok), true);
   assert.match(await row("New shop").textContent(), /محفوظة/);
   // Hesham: can edit and delete
-  await app.logout(); await app.login("هشام", "1234"); await page.click('[data-act="cuopen"]'); await page.waitForTimeout(500);
+  await app.logout(); await app.login("هشام", "1234"); await app.eval(() => { __T.S.cuOld = true; }); await page.click('[data-act="cuopen"]'); await page.waitForTimeout(500);
   assert.equal(await app.eval(() => __T.S.cuEditor), true);
   const card = (s) => page.locator(".cuent", { hasText: s });
   assert.equal(await card("Saved shop").locator('[data-act="cuedit"]').count(), 1);

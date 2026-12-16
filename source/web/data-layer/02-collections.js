@@ -178,6 +178,19 @@ function reloadTables(why, onlyStale) {
   });
 }
 setInterval(() => reloadTables("tick", true), 60000);
+// read every open table again from the server and wait for it: a balance difference is only believed after this,
+// since a phone back from sleep may not have heard every change yet
+window.__reloadNow = async () => {
+  if (!A.session || !A.meReady) return;
+  await Promise.all(
+    Object.values(tables)
+      .filter((t) => t.subs.size || t.docSubs.size)
+      .map((t) => {
+        t.loaded = null;
+        return t.load().catch(() => {});
+      }),
+  );
+};
 let hiddenAt = 0;
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) hiddenAt = Date.now();

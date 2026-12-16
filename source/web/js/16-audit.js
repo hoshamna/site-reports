@@ -372,7 +372,12 @@ async function balCheck() {
   const key = JSON.stringify(diffs);
   const steady = key === balPrev;
   balPrev = key;
-  if (diffs.length && !steady) { balSoon(); return; } // seen once: look again before calling it a difference
+  if (diffs.length && !steady) {
+    // seen once: read everything again from the server, then look again before calling it a difference
+    if (window.__reloadNow) await window.__reloadNow().catch(() => {});
+    balSoon();
+    return;
+  }
   S.balChk = { at: Date.now(), ok: !diffs.length, diffs };
   if (diffs.length) reportError("ledger differs from the server: " + diffs.map((d) => `${d.h} app ${d.app} server ${d.srv}`).join("; "), "", "balance");
   if (S.view === "settings") render();

@@ -308,7 +308,7 @@ async function makePdf(s, kind) {
       ${logo ? `<img class="lhlogo" src="${logo}">` : `<div class="lhmono">${esc([...String(co.companyEn || co.company || "A")][0])}</div>`}</div>`
   }
     <div class="lhband"></div>
-    <div class="lhtitle"><h1>${kind === "snag" ? "تقرير ملاحظات التسليم" : kind === "trn" ? `خطاب تسليم <bdi dir="ltr">${trnNo}</bdi>` : kind === "ipc" ? `مستخلص رقم <span class="num">${I.no}</span>` : kind === "fin" ? "التقرير المالي" : kind === "pur" ? "التقرير الداخلي" : "تقرير الأعمال"}: ${U(s.name)}</h1><div class="lhdate">تاريخ التقرير <b class="num">${today()}</b></div></div></div>`);
+    <div class="lhtitle"><h1>${kind === "work" ? `تقرير الأعمال رقم <span class="num">${repNo(s)}</span>${S.repInt ? " (داخلي)" : ""}` : kind === "snag" ? "تقرير ملاحظات التسليم" : kind === "trn" ? `خطاب تسليم <bdi dir="ltr">${trnNo}</bdi>` : kind === "ipc" ? `مستخلص رقم <span class="num">${I.no}</span>` : kind === "fin" ? "التقرير المالي" : kind === "pur" ? "التقرير الداخلي" : "تقرير الأعمال"}: ${U(s.name)}</h1><div class="lhdate">تاريخ التقرير <b class="num">${today()}</b></div></div></div>`);
   {
     // one row each for client, consultant and engineer (name with phone): long English names keep a whole line and read left to right
     const ph = String(s.engPhone || "").replace(/\s+/g, ""),
@@ -536,13 +536,30 @@ async function makePdf(s, kind) {
         );
     }
   } else {
+    // the glance: the first page alone tells what changed, what is next and what holds the work up
+    const INT = !!S.repInt,
+      prev = repPrev(s),
+      from = repFrom(s),
+      done = repDone(s),
+      blk = repBlockers(s),
+      snOpen = (s.issues || []).filter((x) => isSnag(x) && x.status !== "done").length,
+      plan = String(s.repPlan || "").split(/\n+/).map((t) => t.trim()).filter(Boolean),
+      dp = prev ? c.pct - n(prev.pct) : null;
+    blocks.push(`<div class="rb"><h2>لمحة</h2>
+    <div style="display:grid;grid-template-columns:repeat(${n(s.repCrew) ? 3 : 2},1fr);gap:10px;margin-bottom:10px">
+     <div style="background:#eaf5ee;border-radius:8px;padding:10px"><div style="font-size:12px;color:#46524b">نسبة الإنجاز</div><b style="font-size:24px;color:#0f5c34" class="num">${c.pct}%</b>${dp != null ? ` <span style="font-size:13px;color:${dp > 0 ? "#0f5c34" : "#5d6b73"}">(${dp > 0 ? "↑" : dp < 0 ? "↓" : ""}<span class="num">${Math.abs(dp)}%</span> منذ التقرير <span class="num">${prev.no}</span>)</span>` : ""}</div>
+     <div style="background:#f1f5f6;border-radius:8px;padding:10px"><div style="font-size:12px;color:#46524b">فترة التقرير</div><b class="num" style="font-size:14px">${U(from || "بداية المشروع")} ← ${today()}</b></div>
+     ${n(s.repCrew) ? `<div style="background:#f1f5f6;border-radius:8px;padding:10px"><div style="font-size:12px;color:#46524b">العمالة</div><b style="font-size:18px"><span class="num">${n(s.repCrew)}</span> عمال يومياً</b></div>` : ""}</div>
+    <table><tr><th style="width:30%">أُنجز ${prev ? "في الفترة" : "حتى الآن"}</th><td>${done.length ? done.map((x) => `${x.stage}: <b class="num">${x.d}</b> × ${U(x.item)}`).join("<br>") : "—"}</td></tr>
+    <tr><th>الخطة للفترة القادمة</th><td>${plan.length ? plan.map(U).join("<br>") : "—"}</td></tr>
+    <tr><th>معوّقات خارج سيطرتنا</th><td>${blk.length ? blk.map((t) => `⚠️ ${U(t)}`).join("<br>") : "لا توجد"}</td></tr>
+    ${snOpen ? `<tr><th>ملاحظات التسليم</th><td>مفتوحة <b class="num">${snOpen}</b></td></tr>` : ""}</table></div>`);
     if (s.coverId) blocks.push(`<div class="rb"><img class="rcover" src="${imgs[s.coverId]}"></div>`);
     blocks.push(`<div class="rb"><h2>مطلوبات الموقع ونسبة الإنجاز — <span class="num">${c.pct}%</span></h2><table><tr><th>البند</th><th>العدد</th>${STAGES.map(([, l]) => `<th>${l}</th>`).join("")}<th>الإنجاز</th></tr>
     ${s.items
       .map((it) => {
         const q = n(it.qty);
-        const d = STAGES.reduce((a, [k]) => a + Math.min(n(it[k]), q), 0);
-        const p = q ? Math.round((d / (q * 3)) * 100) : 0;
+        const p = itemPct(s, it);
         return `<tr><td>${U(it.name)}</td><td class="num">${q}</td>${STAGES.map(([k]) => `<td class="num">${n(it[k])} / ${q}</td>`).join("")}<td><span class="pbar"><i style="width:${p}%"></i></span> <span class="num">${p}%</span></td></tr>`;
       })
       .join("")}</table></div>`);
@@ -579,8 +596,10 @@ async function makePdf(s, kind) {
       <div class="legend" style="margin-top:8px;font-size:12px">${legendHtml(s, ms)}</div>${ms.length ? lists(ms) : ""}</div>`);
       });
     });
+    // the period's photos only, unless all are asked for
+    const phFrom = s.repAllPh ? "" : repFrom(s);
     [["", "صور الموقع"], ...usedFaces(s).map(([k, l]) => [k, "صور " + l])].forEach(([k, title]) => {
-      const ph = s.photos.filter((p) => (p.face || "") === k);
+      const ph = s.photos.filter((p) => (p.face || "") === k && (!phFrom || (p.date || "") >= phFrom));
       for (let i = 0; i < ph.length; i += 2)
         blocks.push(
           `<div class="rb">${i === 0 ? `<h2>${title}</h2>` : ""}<div class="ph">${ph
@@ -590,7 +609,8 @@ async function makePdf(s, kind) {
         );
     });
     {
-      const vn = (s.voiceNotes || []).slice(0, 6);
+      const vf = repFrom(s);
+      const vn = S.repInt ? (s.voiceNotes || []).filter((x) => !vf || (x.date || "") >= vf).slice(0, 10) : [];
       if (vn.length)
         blocks.push(
           `<div class="rb"><h2>ملاحظات الموقع</h2>${vn
@@ -612,24 +632,36 @@ async function makePdf(s, kind) {
       if (subs.length)
         blocks.push(`<div class="rb"><h2>سجل الاعتمادات</h2><table><tr><th>الرقم</th><th>الموضوع</th><th>Rev.</th><th>التقديم</th><th>الرد</th><th>الحالة</th><th>ملاحظات</th></tr>
       ${subs.map((x) => `<tr><td class="num"><bdi dir="ltr">${U(x.code || "—")}</bdi></td><td>${U(x.title || "—")}</td><td class="num">${U(String(x.rev ?? ""))}</td><td class="num">${U(x.subDate || "—")}</td><td class="num">${U(x.replyDate || "—")}</td><td><span class="chip ${x.status === "ok" ? "done" : x.status === "rej" || subLate(x) ? "bad" : "ex"}">${(SUB_ST.find((t) => t[0] === x.status) || SUB_ST[0])[1]}${subLate(x) ? ` · <span class="num">${daysSince(x.subDate)}</span> يوماً` : ""}</span></td><td>${U(x.note || "")}</td></tr>`).join("")}</table></div>`);
-      const iss = s.issues || [];
+      // technical issues only (delivery notes have their own report); «who / what» only in the internal copy
+      const iss = (s.issues || []).filter((x) => !isSnag(x)),
+        INTR = !!S.repInt;
+      const ip = iss.map((x, i) => ({ x, i })).filter((o) => o.x.fileId);
+      const pno = (x) => ip.findIndex((o) => o.x === x) + 1;
       if (iss.length) {
-        blocks.push(`<div class="rb"><h2>المشاكل الفنية — مفتوحة <span class="num">${iss.filter((x) => x.status !== "done").length}</span> / <span class="num">${iss.length}</span></h2><table><tr><th>التاريخ</th><th>الواجهة</th><th>المشكلة</th><th>المسؤول / الإجراء</th><th>الحالة</th></tr>
-      ${iss.map((x, i) => `<tr><td class="num">${U(x.date)}</td><td>${faceName(x.face)}</td><td>${U(x.text || "—")}${x.fileId ? ` <span class="num">(صورة ${i + 1})</span>` : ""}</td><td>${U(x.action || "—")}</td><td><span class="chip ${x.status === "done" ? "done" : "ex"}">${x.status === "done" ? "تم الحل" : "مفتوحة"}</span></td></tr>`).join("")}</table></div>`);
-        const ip = iss.map((x, i) => ({ x, i })).filter((o) => o.x.fileId);
+        blocks.push(`<div class="rb"><h2>المشاكل الفنية — مفتوحة <span class="num">${iss.filter((x) => x.status !== "done").length}</span> / <span class="num">${iss.length}</span></h2><table><tr><th>التاريخ</th><th>الواجهة</th><th>المشكلة</th>${INTR ? "<th>المسؤول / الإجراء</th>" : ""}<th>الحالة</th></tr>
+      ${iss.map((x) => `<tr><td class="num">${U(x.date)}</td><td>${U([faceName(x.face), x.loc].filter(Boolean).join(" · "))}</td><td>${U(x.text || "—")}${x.ext ? " ⚠️" : ""}${x.fileId ? ` <span class="num">(صورة ${pno(x)})</span>` : ""}</td>${INTR ? `<td>${U(x.action || "—")}</td>` : ""}<td><span class="chip ${x.status === "done" ? "done" : "ex"}">${x.status === "done" ? "تم الحل" : "مفتوحة"}</span></td></tr>`).join("")}</table>${iss.some((x) => x.ext) ? `<p style="margin:6px 0 0;font-size:12px">⚠️ خارج سيطرتنا</p>` : ""}</div>`);
         for (let j = 0; j < ip.length; j += 2)
           blocks.push(
             `<div class="rb">${j === 0 ? '<h3 style="margin:0 0 6px">صور المشاكل الفنية</h3>' : ""}<div class="ph">${ip
               .slice(j, j + 2)
               .map(
                 (o) =>
-                  `<figure><img src="${imgs[o.x.fileId]}"><figcaption>صورة <span class="num">${o.i + 1}</span> — ${U(o.x.text || "")}</figcaption></figure>`,
+                  `<figure><img src="${imgs[o.x.fileId]}"><figcaption>صورة <span class="num">${pno(o.x)}</span> — ${U(o.x.text || "")}</figcaption></figure>`,
               )
               .join("")}</div></div>`,
           );
       }
     }
-    if (s.notes) blocks.push(`<div class="rb"><h2>ملاحظات</h2><p style="margin:0;white-space:pre-wrap">${U(s.notes)}</p></div>`);
+    {
+      const SN = (s.issues || []).filter(isSnag);
+      if (SN.length)
+        blocks.push(`<div class="rb"><h2>ملاحظات التسليم — مقفلة <span class="num">${SN.filter((x) => x.status === "done").length}</span> من <span class="num">${SN.length}</span></h2>${
+          SN.some((x) => x.status !== "done")
+            ? `<table><tr><th>المفتوحة</th><th>المكان</th><th>التاريخ</th></tr>${SN.filter((x) => x.status !== "done").map((x) => `<tr><td>${U(x.text || "—")}</td><td>${U([faceName(x.face), x.loc].filter(Boolean).join(" · ") || "—")}</td><td class="num">${U(x.date || "")}</td></tr>`).join("")}</table>`
+            : `<p style="margin:0">✓ كلها مقفلة — التفاصيل بالصور في «تقرير التسليم».</p>`
+        }</div>`);
+    }
+    if (s.notes && S.repInt) blocks.push(`<div class="rb"><h2>ملاحظات</h2><p style="margin:0;white-space:pre-wrap">${U(s.notes)}</p></div>`);
   }
   rep.innerHTML = blocks.join("");
   translate(rep);
@@ -690,6 +722,11 @@ async function makePdf(s, kind) {
   try {
     await downloads.save({ filename: fname, data: blob });
     S.lastPdf = s.id;
+    if (kind === "work") {
+      // number this report and keep what it showed, for the next one to compare
+      repRecord(s, c.pct, S.repInt);
+      save(s);
+    }
     if (kind === "ipc") {
       // keep each issued certificate, so the next one takes the next number
       s.ipcs = (s.ipcs || []).concat({ no: I.no, date: today(), cum: I.cum, ret: I.ret, recv: I.recv, amount: I.amount });

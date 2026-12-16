@@ -111,6 +111,49 @@ function duesView() {
     ${sec("✕ " + tr("مرتجعة"), bnc, tr("الشيك المرتجع لا يُحسب مستلماً، ويرجع مبلغه إلى المستحق."))}</div>`;
 }
 
+/* ---------- work report: numbered, each against the one before ----------
+   Each issued work report keeps its number, date, progress and stage counts per item (s.reps). The next one covers
+   the days since, says what was done in them and what changed. Reissued the same day, it keeps its number. */
+const repPrev = (s) => (s.reps || []).filter((r) => r.date < today()).slice(-1)[0] || null;
+const repFrom = (s) => (repPrev(s) || {}).date || s.startDate || "";
+const repNo = (s) => {
+  const L = s.reps || [],
+    last = L[L.length - 1];
+  return last && last.date === today() ? last.no : L.length ? last.no + 1 : 1;
+};
+function repSnap(s) {
+  return Object.fromEntries((s.items || []).map((it) => [it.id, STAGES.map(([k]) => Math.min(n(it[k]), n(it.qty)))]));
+}
+function repRecord(s, pct, internal) {
+  const L = (s.reps || []).filter((r) => r.date !== today());
+  s.reps = L.concat({ no: repNo(s), date: today(), pct, st: repSnap(s), int: !!internal });
+}
+// what was done since the last report: per item and stage, the units added
+function repDone(s) {
+  const prev = repPrev(s),
+    out = [];
+  (s.items || []).forEach((it) => {
+    const was = (prev && prev.st && prev.st[it.id]) || STAGES.map(() => 0);
+    STAGES.forEach(([k, l], i) => {
+      const d = Math.min(n(it[k]), n(it.qty)) - n(was[i]);
+      if (d > 0) out.push({ stage: l, item: it.name, d });
+    });
+  });
+  return out;
+}
+// what holds the work up and is not ours: replies late at the consultant, issues marked as waiting on others, and lines written for this report
+function repBlockers(s) {
+  const out = [];
+  (s.subs || []).filter(subLate).forEach((x) => out.push(`${x.code || ""} ${x.title || ""} — عند الاستشاري منذ ${daysSince(x.subDate)} يوماً بدون رد`.trim()));
+  (s.issues || []).filter((x) => !isSnag(x) && x.ext && x.status !== "done").forEach((x) => out.push(x.text || "—"));
+  String(s.repBlock || "")
+    .split(/\n+/)
+    .map((t) => t.trim())
+    .filter(Boolean)
+    .forEach((t) => out.push(t));
+  return out;
+}
+
 /* ---------- budget against actual cost, per work (internal) ---------- */
 const BUD = [
   ["alu", "الألمنيوم (قطاعات)"],

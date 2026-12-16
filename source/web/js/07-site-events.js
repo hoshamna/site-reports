@@ -36,6 +36,7 @@ app.addEventListener("input", (e) => {
     return;
   }
   if (t.dataset.f) s[t.dataset.f] = t.type === "checkbox" ? t.checked : v;
+  else if (t.dataset.stw) s.stW = { ...(s.stW || {}), [t.dataset.stw]: v };
   else if (t.dataset.i) setPath(s.items, t.dataset.i, v);
   else if (t.dataset.p) setPath(s.payments, t.dataset.p, v);
   else if (t.dataset.bud) {
@@ -64,7 +65,7 @@ app.addEventListener("input", (e) => {
       toast("التقط صورة «بعد الإصلاح» أولاً ثم أقفل الملاحظة");
       return;
     }
-    setPath(s.issues, t.dataset.is, v);
+    setPath(s.issues, t.dataset.is, t.type === "checkbox" ? t.checked : v);
     if (/\.status$/.test(t.dataset.is) && x) x.doneDate = v === "done" ? today() : "";
   }
   else if (t.dataset.sc) setPath(s.schedule, t.dataset.sc, t.type === "checkbox" ? t.checked : v);
@@ -286,7 +287,7 @@ app.addEventListener("change", (e) => {
   }
   if (
     e.target.matches(
-      "[data-f],[data-i],[data-p],[data-u],[data-rq],[data-un],[data-fl],[data-iv],[data-sc],[data-lb],[data-oc],[data-is],select[data-ph],[data-scp],[data-sms],[data-ex],[data-sb],[data-bud],[data-pm],[data-lw],select[data-p]",
+      "[data-f],[data-i],[data-p],[data-u],[data-rq],[data-un],[data-fl],[data-iv],[data-sc],[data-lb],[data-oc],[data-is],select[data-ph],[data-scp],[data-sms],[data-ex],[data-sb],[data-bud],[data-pm],[data-lw],select[data-p],[data-stw]",
     )
   ) {
     clearTimeout(S.chgT);
@@ -1462,6 +1463,7 @@ app.addEventListener("click", async (e) => {
   } else if (a === "pdf") {
     if (S.busy) return;
     S.busy = b.dataset.kind;
+    S.repInt = b.dataset.int === "1";
     render();
     try {
       await makePdf(s, b.dataset.kind);

@@ -342,11 +342,21 @@ function viewerHtml(s) {
 }
 function repSheetHtml(s) {
   const opts = [
-    ["work", "🏗️", "تقرير الأعمال", "للقروب والاستشاري: الإنجاز والخرائط والصور والمشاكل"],
     ["fin", "💰", "التقرير المالي", "للمالك: الحساب والدفعات والشيكات والملاحظات"],
     ["pur", "🔒", "التقرير الداخلي", "لك فقط: المشتريات والعمال والربح"],
-  ].filter((o) => !isEng() || o[0] === "work");
+  ].filter((o) => !isEng());
+  const last = (s.reps || []).slice(-1)[0],
+    from = repFrom(s);
   return `<div class="sheet" role="dialog" aria-label="التقارير"><div class="row" style="justify-content:space-between"><h3>📄 اختر التقرير</h3><button class="ghost" data-act="repclose" aria-label="إغلاق">✕</button></div>
+   <div class="panel" style="margin:0;padding:10px;gap:8px"><b>🏗️ تقرير الأعمال رقم <span class="num">${(s.reps || []).length + 1}</span></b>
+    <span class="small muted">الفترة من <span class="num">${esc(from || "بداية المشروع")}</span> إلى <span class="num">${today()}</span>${last ? ` · التقرير السابق <span class="num">${last.no}</span>: <span class="num">${last.pct}%</span>` : ""}</span>
+    <label>الخطة للفترة القادمة<textarea id="f-repPlan" data-f="repPlan" rows="2" placeholder="مثال: تركيب الواجهة الشمالية، بدء الدرابزين">${esc(s.repPlan || "")}</textarea></label>
+    <label>معوّقات أخرى خارج سيطرتنا<textarea id="f-repBlock" data-f="repBlock" rows="2" placeholder="مثال: فتحات الطابق الثاني غير جاهزة من المقاول الرئيسي">${esc(s.repBlock || "")}</textarea></label>
+    <div class="grid2"><label>عدد العمال (متوسط يومي)<input id="f-repCrew" data-f="repCrew" type="number" inputmode="numeric" min="0" value="${esc(s.repCrew ?? "")}"></label>
+    <label style="flex-direction:row;align-items:center;gap:8px;align-self:end"><input type="checkbox" id="f-repAllPh" data-f="repAllPh" style="width:auto" ${s.repAllPh ? "checked" : ""}> كل صور المشروع (لا صور الفترة فقط)</label></div>
+    <div class="replist">
+     <button class="repbtn ${S.busy === "work" && !S.repInt ? "busy" : ""}" data-act="pdf" data-kind="work" data-int="0" ${S.busy ? "disabled" : ""}><span class="qic">🏗️</span><span><b>${S.busy === "work" && !S.repInt ? "جارٍ تجهيز التقرير…" : "للعميل / الاستشاري"}</b><br><span class="small muted">بدون الملاحظات الداخلية وخانة المسؤول</span></span></button>
+     <button class="repbtn ${S.busy === "work" && S.repInt ? "busy" : ""}" data-act="pdf" data-kind="work" data-int="1" ${S.busy ? "disabled" : ""}><span class="qic">🔒</span><span><b>${S.busy === "work" && S.repInt ? "جارٍ تجهيز التقرير…" : "داخلي (كامل)"}</b><br><span class="small muted">للقروب الداخلي: مع الملاحظات الصوتية والمسؤول عن كل مشكلة</span></span></button></div></div>
    <div class="replist">${opts.map(([k, ic, t, d]) => `<button class="repbtn ${S.busy === k ? "busy" : ""}" data-act="pdf" data-kind="${k}" ${S.busy && S.busy !== k ? "disabled" : ""}><span class="qic">${ic}</span><span><b>${S.busy === k ? "جارٍ تجهيز التقرير…" : t}</b><br><span class="small muted">${d}</span></span></button>`).join("")}
    <button class="repbtn" data-act="copy"><span class="qic">💬</span><span><b>نسخ ملخص للواتساب</b><br><span class="small muted">نص قصير تلصقه في القروب</span></span></button></div>
    ${S.lastPdf === s.id ? `<div class="notice small"><b>${window.__ios ? "✓ التقرير جاهز." : "✓ تم حفظ ملف التقرير في التنزيلات."}</b> أرسله بزر «مشاركة»، أو من الواتساب: 📎 ثم «مستند».</div>${window.__lastFile ? `<div class="row">${navigator.canShare ? `<button class="primary big" data-act="sharefile">📤 مشاركة (واتساب…)</button>` : ""}<button class="big" data-act="dlagain">${window.__ios ? "📥 حفظ في الملفات / فتح" : "⬇️ تحميل مرة أخرى"}</button></div>` : ""}` : ""}</div>`;
@@ -808,6 +818,7 @@ function tIssues(s) {
     <label class="full">${isSnag(x) ? "الملاحظة" : "وصف المشكلة"}<textarea id="is-${x.id}-t" data-is="${i}.text" placeholder="${isSnag(x) ? "مثال: خدش في الزجاج، سيليكون ناقص، السحاب ثقيل…" : "مثال: فتحة الشباك أكبر من المقاس، الزجاج مكسور، تأخر توريد…"}">${esc(x.text)}</textarea></label>
     ${isSnag(x) ? `<label>طلبها<select id="is-${x.id}-b" data-is="${i}.by">${SNAG_BY.map(([k, l]) => `<option value="${k}" ${(x.by || "cons") === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>` : ""}
     <label>المسؤول / الإجراء<input id="is-${x.id}-a" data-is="${i}.action" value="${esc(x.action || "")}"></label>
+    ${isSnag(x) ? "" : `<label class="full" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="is-${x.id}-x" data-is="${i}.ext" style="width:auto" ${x.ext ? "checked" : ""}> خارج سيطرتنا (ينتظر العميل أو المقاول الرئيسي أو الاستشاري) — يظهر في «المعوّقات» بالتقرير</label>`}
     <label>الحالة<select id="is-${x.id}-s" data-is="${i}.status"><option value="open" ${x.status !== "done" ? "selected" : ""}>مفتوحة</option><option value="done" ${x.status === "done" ? "selected" : ""}>${isSnag(x) ? "مقفلة (تم الإصلاح)" : "تم الحل"}</option></select></label>
     <div class="full row" style="gap:10px;align-items:flex-start;flex-wrap:wrap">
       <div style="display:flex;flex-direction:column;gap:4px"><span class="small muted">${isSnag(x) ? "قبل" : "الصورة"}</span>${x.fileId ? `<img class="inv" src="${blobUrl(x.fileId)}" alt="صورة قبل" data-act="viewdoc" data-k="img" data-id="${x.fileId}" style="cursor:zoom-in">` : ""}
@@ -833,6 +844,7 @@ function tItems(s) {
       (it, i) => `<div class="item">
     <div class="head"><label>البند<input id="i-${it.id}-name" data-i="${i}.name" value="${esc(dEN(it.name))}"></label>
     <label style="flex:0 0 96px">العدد المطلوب<input id="i-${it.id}-qty" data-i="${i}.qty" type="number" inputmode="numeric" min="0" value="${n(it.qty)}" ${planLinked(s, it.id) ? "disabled" : ""}></label>
+    <label style="flex:0 0 96px" title="مساحة الوحدة م² أو قيمتها: يجعل نسبة الإنجاز حسب الحجم لا العدد">وزن الوحدة<input id="i-${it.id}-w" data-i="${i}.w" type="number" inputmode="decimal" min="0" value="${it.w ?? ""}" placeholder="1"></label>
     <button class="ghost danger ${S.armed === it.id ? "armed" : ""}" data-act="delitem" data-id="${it.id}" aria-label="حذف البند">${S.armed === it.id ? "تأكيد" : "حذف"}</button></div>
     <div class="stages">${STAGES.map(([k, l]) => `<label>${l} (تم)<input id="i-${it.id}-${k}" data-i="${i}.${k}" type="number" inputmode="numeric" min="0" value="${n(it[k])}" ${planLinked(s, it.id) ? "disabled" : ""}></label>`).join("")}</div>
     ${planLinked(s, it.id) ? `<span class="chip">الأعداد محسوبة من الواجهات</span>` : ""}
@@ -840,6 +852,9 @@ function tItems(s) {
   </div>`,
     )
     .join("")}</div>
+  <details${s.stW || s.items.some((it) => n(it.w) > 0) ? " open" : ""}><summary class="small"><b>طريقة حساب نسبة الإنجاز</b> — الآن <span class="num">${calc(s).pct}%</span></summary>
+   <p class="small muted" style="margin:4px 0">بدون أوزان: كل وحدة وكل مرحلة لها نفس الوزن، فشباك الحمام يساوي الواجهة الزجاجية. اكتب «وزن الوحدة» لكل بند (مساحتها بالمتر المربع أو قيمتها)، ونصيب كل مرحلة من العمل، لتكون النسبة حسب الحجم الحقيقي.</p>
+   <div class="grid2" style="grid-template-columns:repeat(3,minmax(0,1fr))">${STAGES.map(([k, l]) => `<label>${l} %<input id="stw-${k}" data-stw="${k}" type="number" inputmode="numeric" min="0" max="100" value="${(s.stW || {})[k] ?? ""}" placeholder="${Math.round(100 / STAGES.length)}"></label>`).join("")}</div></details>
   <div class="row"><button data-act="additem" data-name="شبابيك">+ شبابيك</button><button data-act="additem" data-name="أبواب">+ أبواب</button>
   <button data-act="additem" data-name="ثابت">+ ثابت</button><button data-act="additem" data-name="واجهة زجاج">+ واجهة زجاج</button><button data-act="additem" data-name="">+ بند آخر</button></div></div>`;
 }

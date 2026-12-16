@@ -146,12 +146,25 @@ const TRIG = [
   ["sil", "بعد السيليكون كاملاً"],
   ["handover", "عند التسليم (يدوي)"],
 ];
+/* progress by weight: each item may carry a weight per unit (its area in m² or its value), and each stage a share
+   of the work; with none written, every unit and every stage count alike (as before) */
+const itemW = (it) => (n(it.w) > 0 ? n(it.w) : 1);
+function stageW(s) {
+  const w = STAGES.map(([k]) => Math.max(0, n((s.stW || {})[k])));
+  return w.some((x) => x > 0) ? w : STAGES.map(() => 1);
+}
+function itemPct(s, it) {
+  const q = n(it.qty),
+    sw = stageW(s),
+    tot = sw.reduce((a, x) => a + x, 0);
+  return q && tot ? Math.round((STAGES.reduce((a, [k], i) => a + sw[i] * Math.min(n(it[k]), q), 0) / (q * tot)) * 100) : 0;
+}
 function stagePct(s, k) {
   let q = 0,
     d = 0;
   (s.items || []).forEach((it) => {
-    q += n(it.qty);
-    d += Math.min(n(it[k]), n(it.qty));
+    q += n(it.qty) * itemW(it);
+    d += Math.min(n(it[k]), n(it.qty)) * itemW(it);
   });
   return q ? Math.round((d / q) * 100) : 0;
 }
@@ -425,10 +438,13 @@ function calc(s) {
   const spent = (s.purchases || []).reduce((a, p) => a + n(p.amount), 0);
   let need = 0,
     done = 0;
+  const sw = stageW(s),
+    tot = sw.reduce((a, x) => a + x, 0);
   (s.items || []).forEach((it) => {
-    const q = n(it.qty);
-    need += q * 3;
-    STAGES.forEach(([k]) => (done += Math.min(n(it[k]), q)));
+    const q = n(it.qty),
+      w = itemW(it);
+    need += q * w * tot;
+    STAGES.forEach(([k], i) => (done += Math.min(n(it[k]), q) * w * sw[i]));
   });
   return {
     total: siteTotal(s),

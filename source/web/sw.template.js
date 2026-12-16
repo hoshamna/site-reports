@@ -1,7 +1,12 @@
 const C="aseel-{{VERSION}}";
 const SHELL=["./","./index.html","./manifest.json","./logo.png","./mark.png","./icon-192.png","./icon-512.png","./badge-96.png"];
 self.addEventListener("install",e=>{ e.waitUntil(caches.open(C).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting())); });
-self.addEventListener("activate",e=>{ e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==C).map(k=>caches.delete(k)))).then(()=>self.clients.claim())); });
+self.addEventListener("activate",e=>{ e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==C&&k!=="aseel-share").map(k=>caches.delete(k)))).then(()=>self.clients.claim())); });
+// a picture or PDF shared to the app (Android share menu): kept for the app to open as an employee document
+self.addEventListener("fetch",e=>{ const r=e.request; if(r.method==="POST"&&new URL(r.url).pathname.endsWith("/share-target")){
+  e.respondWith((async()=>{ try{ const fd=await r.formData(); const f=fd.getAll("file").find(x=>x&&x.size);
+    if(f){ const c=await caches.open("aseel-share"); await c.put("./shared-file",new Response(f,{headers:{"content-type":f.type||"application/octet-stream","x-name":encodeURIComponent(f.name||"shared")}})); } }catch(x){}
+    return Response.redirect("./?share=1",303); })()); return; } });
 self.addEventListener("fetch",e=>{ const r=e.request; if(r.method!=="GET") return;
   const u=new URL(r.url);
   if(u.origin===location.origin){ // network first for app files so updates arrive

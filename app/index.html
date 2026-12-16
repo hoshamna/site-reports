@@ -2658,6 +2658,47 @@ Object.entries({
   "الإقامات والهويات وتواريخها، بدون الرواتب": "Visas, IDs and their dates, without salaries",
   "يرى ويعدّل، والاعتماد لـ GM وحده": "Sees and edits; GM alone approves",
   دائماً: "always",
+  "جواز السفر": "Passport",
+  "وجهان: أمامي وخلفي": "Two sides: front and back",
+  "صفحة البيانات فقط": "Data page only",
+  "صفحة واحدة": "One page",
+  "الوجه الأمامي": "Front",
+  "الوجه الخلفي": "Back",
+  الأمامي: "Front",
+  الخلفي: "Back",
+  "من الجوال": "From phone",
+  "تصوير الصفحة": "Photo of the page",
+  "صفحة البيانات": "Data page",
+  "يوم تأخير": "days late",
+  "يوماً باقية": "days left",
+  "رقم الهوية": "ID number",
+  "رقم الجواز": "Passport number",
+  "رقم بطاقة العمل": "Work permit number",
+  "ملف واحد لكل وثائقه": "One file with all their documents",
+  "اختر الوثائق، والهوية بوجهيها في صفحة واحدة": "Choose the documents; the ID's two sides on one page",
+  "للمندوب": "For the agent",
+  "موظف جديد — صوّر هويته": "New employee — photo of the ID",
+  "الاسم يُؤخذ من الهوية الإماراتية فقط. التطبيق يقرأ الاسم والرقم والتاريخين، وأنت تراجع قبل الحفظ.": "The name comes from the Emirates ID only. The app reads the name, number and dates; you check before saving.",
+  "لا يوجد موظفون بعد. ارفع هوية موظف لإنشاء ملفه.": "No employees yet. Upload an employee's ID to start his file.",
+  "راجع ما قُرئ": "Check what was read",
+  "جارٍ قراءة الوثيقة…": "Reading the document…",
+  "صحّح أي خطأ ثم احفظ.": "Fix anything wrong, then save.",
+  "نوع الوثيقة": "Document type",
+  "الاسم بالعربي": "Name in Arabic",
+  "الاسم بالإنجليزي": "Name in English",
+  "➕ موظف جديد باسم الهوية": "➕ New employee with the ID's name",
+  "— اختر الموظف —": "— Choose the employee —",
+  "اقترحت الموظف الأقرب حسب الاسم أو الرقم في الوثيقة.": "I picked the closest employee by the name or number on the document.",
+  "اختر الوثائق": "Choose the documents",
+  "الأمامي والخلفي في صفحة واحدة": "front and back on one page",
+  "ملف PDF": "PDF file",
+  "الملف جاهز.": "The file is ready.",
+  "وثيقة وصلت من المشاركة": "A document shared to the app",
+  "اقرأها وأضفها": "Read it and add it",
+  واتساب: "WhatsApp",
+  "مضى": "Used",
+  "من مدتها": "of its term",
+  "انتهت — ابدأ التجديد وارفع الصورة الجديدة": "Ended — start the renewal and upload the new picture",
   الاعتمادات: "Submittals",
   "سجل الاعتمادات": "Submittals log",
   "الشوب درويننق والعينات المقدمة للاستشاري": "Shop drawings and samples sent to the consultant",
@@ -15141,17 +15182,16 @@ async function linkSync(force) {
   touched.forEach((s) => save(s));
   if (touched.size) render();
 }
-/* ---------- employee documents (Dec 2026): residence, Emirates ID, work permit, passport… with issue and end dates ----------
+/* ---------- employee documents (Dec 2026): Emirates ID (front and back), passport, work permit, residence ----------
    One row per person in emp_docs (perms-setup.sql). Hesham and GM always see them; anyone else only with the
-   «employee documents» right, ticked on his account. Names and jobs are copied from the payroll staff, so the right
-   shows no salary. Pictures are private, opened only by those with the right. */
+   «employee documents» right ticked on his account. A person is made from his Emirates ID: the name comes from the ID
+   only; the other documents never change it. Each picture is read for its number and dates, then checked by hand.
+   Pictures are private, opened only by those with the right. */
 const DOC_T = [
-  ["res", "الإقامة"],
-  ["eid", "الهوية الإماراتية"],
-  ["wp", "بطاقة العمل"],
-  ["pass", "الجواز"],
-  ["ins", "التأمين الصحي"],
-  ["dl", "رخصة القيادة"],
+  ["eid", "الهوية", "الهوية الإماراتية"],
+  ["pass", "الجواز", "جواز السفر"],
+  ["wp", "بطاقة العمل", "بطاقة العمل"],
+  ["res", "الإقامة", "الإقامة"],
 ];
 const myFlags = () => (S.user ? users().find((u) => u.id === S.user.id) || {} : {});
 // a right person by person: Hesham and GM always; others while ticked on their account
@@ -15166,13 +15206,15 @@ const edList = () =>
     .map(([id, d]) => ({ id, ...d }))
     .filter((e) => e.active !== false)
     .sort((a, b) => edWorst(a) - edWorst(b) || String(a.name || "").localeCompare(String(b.name || "")));
-const docLabel = (k, d) => (d && d.label) || (DOC_T.find((x) => x[0] === k) || [k, k])[1];
+const docShort = (k, d) => (d && d.label) || (DOC_T.find((x) => x[0] === k) || [k, k])[1];
+const docLabel = (k, d) => (d && d.label) || (DOC_T.find((x) => x[0] === k) || [k, k, k])[2];
 const docDays = (d) => (d && /^\d{4}-\d{2}-\d{2}$/.test(d.exp || "") ? -daysSince(d.exp) : null);
 // red: ended or under a month; yellow: within two months; green: more
 const docColor = (d) => {
   const n0 = docDays(d);
   return n0 == null ? "" : n0 < 30 ? "r" : n0 <= 60 ? "y" : "g";
 };
+const COLS = { r: ["var(--bad)", "#fbe9e7", "#8c1d15"], y: ["#a15c00", "#fff3d6", "#7a4a00"], g: ["var(--good)", "#dff3e6", "#0f5c34"], "": ["#9aa7ad", "#eef0ef", "#46524b"] };
 function edWorst(e) {
   const v = Object.values(e.docs || {}).map(docDays).filter((x) => x != null);
   return v.length ? Math.min(...v) : 1e9;
@@ -15188,27 +15230,16 @@ function edDue() {
   return out.sort((a, b) => a.days - b.days);
 }
 const dayTxt = (n0) => (n0 < 0 ? `${tr("منتهية منذ")} ${-n0} ${tr("يوماً")}` : n0 === 0 ? tr("تنتهي اليوم") : `${tr("بعد")} ${n0} ${tr("يوماً")}`);
+const edKeys = (e) => [...DOC_T.map((x) => x[0]), ...Object.keys(e.docs || {}).filter((k) => !DOC_T.some((x) => x[0] === k))];
+const edFiles = (k, d) => (d ? [d.fileId, k === "eid" ? d.backId : null].filter(Boolean) : []);
 let edT = {};
 function edSave(id) {
   clearTimeout(edT[id]);
   edT[id] = setTimeout(() => {
+    delete edT[id];
     const d = S.ed[id];
     if (d) db.doc("emp_docs/" + id).set(JSON.parse(JSON.stringify(d))).catch(() => toast("تعذر حفظ الوثائق"));
-  }, 600);
-}
-// the payroll staff come in with their names and jobs (only for those who can see the payroll)
-function edFromStaff() {
-  if (!S.edLoaded || typeof staffList !== "function" || !hasPerm("pay")) return;
-  staffList().forEach((p) => {
-    const cur = S.ed[p.id];
-    if (!cur) {
-      S.ed[p.id] = { name: p.name || "", job: p.job || "", src: "pay", docs: {} };
-      edSave(p.id);
-    } else if (cur.src === "pay" && (cur.name !== p.name || (p.job && cur.job !== p.job))) {
-      Object.assign(cur, { name: p.name || cur.name, job: p.job || cur.job });
-      edSave(p.id);
-    }
-  });
+  }, 500);
 }
 function edMerge(docs) {
   const next = {};
@@ -15228,16 +15259,17 @@ function homeDocsStrip() {
   }</button>`;
 }
 const chipC = (c) => (c === "r" ? "bad" : c === "y" ? "ex" : c === "g" ? "done" : "");
+
+/* ---------- the list ---------- */
 function empDocsView() {
-  edFromStaff();
+  if (S.edCur && S.ed[S.edCur]) return empView(S.edCur) + edSheets();
   const L = edList(),
     D = edDue(),
     red = D.filter((x) => x.days < 30).length,
     yel = D.length - red,
-    all = L.reduce((a, e) => a + Object.keys(e.docs || {}).length, 0),
+    all = L.reduce((a, e) => a + Object.values(e.docs || {}).filter((d) => d.exp).length, 0),
     f = S.edF || "all",
     shown = f === "all" ? L : L.filter((e) => Object.values(e.docs || {}).some((d) => ["r", "y"].includes(docColor(d))));
-  if (S.edCur && S.ed[S.edCur]) return empView(S.edCur);
   return `<div class="top top-site"><div class="brand"><button class="backbtn" data-act="edback" aria-label="${tr("رجوع")}">${lang === "en" ? "←" : "→"}</button><span class="eyebrow u">${esc(coName())}</span><h1>🪪 ${tr("وثائق الموظفين")}</h1></div><div class="row">${userChip()}</div></div>
    <div class="panel">
     <div class="stats" style="grid-template-columns:repeat(3,minmax(0,1fr))"><div class="stat ${red ? "badst" : ""}"><span class="small muted">${tr("منتهية أو أقل من شهر")}</span><b class="num">${red}</b></div><div class="stat"><span class="small muted">${tr("خلال شهرين")}</span><b class="num">${yel}</b></div><div class="stat"><span class="small muted">${tr("سليمة")}</span><b class="num">${Math.max(0, all - D.length)}</b></div></div>
@@ -15250,55 +15282,232 @@ function empDocsView() {
           <div class="full row" style="gap:6px;flex-wrap:wrap">${
             Object.entries(e.docs || {})
               .filter(([, d]) => d.exp)
-              .map(([k, d]) => `<span class="chip ${chipC(docColor(d))}">${tr(docLabel(k, d))} · <span class="num">${esc(d.exp)}</span></span>`)
+              .map(([k, d]) => `<span class="chip ${chipC(docColor(d))}">${tr(docShort(k, d))} · <bdi dir="ltr" style="display:inline-block;direction:ltr">${esc(d.exp)}</bdi></span>`)
               .join("") || `<span class="small muted">${tr("لا توجد وثائق بعد")}</span>`
           }</div></button>`,
             )
             .join("")}</div>`
-        : `<div class="empty">${L.length ? tr("لا توجد وثائق تحتاج تجديداً.") : tr("لا يوجد موظفون بعد. أضف موظفاً، أو تظهر أسماء المرتبات هنا تلقائياً.")}</div>`
+        : `<div class="empty">${L.length ? tr("لا توجد وثائق تحتاج تجديداً.") : tr("لا يوجد موظفون بعد. ارفع هوية موظف لإنشاء ملفه.")}</div>`
     }
-    <div class="row"><button class="primary ${S.busy === "eds" ? "busy" : ""}" data-act="edstmt" ${S.busy ? "disabled" : ""}>📄 ${tr("كشف PDF")}</button>${
+    <div class="row"><button class="primary" data-act="edneweid" data-cam="1">🪪 ${tr("موظف جديد — صوّر هويته")}</button><button data-act="edneweid">${tr("من الجوال")}</button></div>
+    <p class="small muted" style="margin:0">${tr("الاسم يُؤخذ من الهوية الإماراتية فقط. التطبيق يقرأ الاسم والرقم والتاريخين، وأنت تراجع قبل الحفظ.")}</p>
+    <div class="row"><button class="${S.busy === "eds" ? "busy" : ""}" data-act="edstmt" ${S.busy ? "disabled" : ""}>📄 ${tr("كشف PDF")}</button>${
       S.lastPdf === "eds" && window.__lastFile ? `${navigator.canShare ? `<button data-act="sharefile">📤 ${tr("مشاركة (واتساب…)")}</button>` : ""}<button data-act="dlagain">⬇️ ${tr("تحميل مرة أخرى")}</button>` : ""
-    }</div>
-    <h3>+ ${tr("موظف")}</h3><div class="row"><input id="ed-new" placeholder="${tr("الاسم")}" style="flex:1"><button data-act="edadd">${tr("إضافة")}</button></div></div>`;
+    }</div></div>${edSheets()}`;
 }
+
+/* ---------- one person ---------- */
+const slotBox = (fid, type, label, ratio, cap) =>
+  fid
+    ? type === "pdf"
+      ? `<div style="aspect-ratio:${ratio};border-radius:12px;background:var(--surface);border:1px solid var(--line);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px">📄<span class="small">${tr("ملف PDF")}</span></div>`
+      : `<img src="${blobUrl(fid)}" alt="${esc(label)}" data-act="viewdoc" data-k="img" data-id="${fid}" style="width:100%;aspect-ratio:${ratio};object-fit:cover;border-radius:12px;cursor:zoom-in;border:1px solid var(--line)">`
+    : `<div style="aspect-ratio:${ratio};${cap ? `max-height:${cap}px;` : ""}border-radius:12px;background:var(--surface);border:1.5px dashed var(--line);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px" class="muted"><svg aria-hidden="true" width="34" height="24" viewBox="0 0 34 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="1" y="1" width="32" height="22" rx="3"></rect><circle cx="10" cy="10" r="3.5"></circle><path d="M5 18c1.5-3 8.5-3 10 0M19 8h10M19 12h10M19 16h6"></path></svg><span class="small">${esc(label)}</span></div>`;
 function empView(id) {
   const e = S.ed[id],
     docs = e.docs || {},
-    keys = [...DOC_T.map((x) => x[0]), ...Object.keys(docs).filter((k) => !DOC_T.some((x) => x[0] === k))];
-  return `<div class="top top-site"><div class="brand"><button class="backbtn" data-act="edlist" aria-label="${tr("رجوع")}">${lang === "en" ? "←" : "→"}</button><span class="eyebrow">${tr("وثائق الموظفين")}</span><h1>${U(e.name || "—")}</h1></div><div class="row">${userChip()}</div></div>
-   <div class="panel"><div class="grid2"><label>${tr("الاسم")}<input id="ed-${esc(id)}-n" data-ed="name" value="${esc(e.name || "")}" ${e.src === "pay" ? "disabled" : ""}></label><label>${tr("الوظيفة")}<input id="ed-${esc(id)}-j" data-ed="job" value="${esc(e.job || "")}"></label></div>
-   ${e.src === "pay" ? `<p class="small muted" style="margin:0">${tr("الاسم من المرتبات.")}</p>` : ""}
-   <div class="row"><button class="${S.busy === "edb" ? "busy" : ""}" data-act="edbundle" ${S.busy ? "disabled" : ""}>📎 ${tr("ملف واحد بكل وثائقه (PDF)")}</button>${
-     S.lastPdf === "edb:" + id && window.__lastFile ? `${navigator.canShare ? `<button data-act="sharefile">📤 ${tr("مشاركة (واتساب…)")}</button>` : ""}` : ""
-   }</div></div>
-   ${keys
+    keys = edKeys(e),
+    cur = keys.includes(S.edTab) ? S.edTab : "eid",
+    d = docs[cur] || {},
+    c = docColor(d),
+    n0 = docDays(d),
+    [fg, bg] = COLS[c],
+    nDocs = Object.values(docs).filter((x) => x.exp || x.fileId).length;
+  const total = d.issue && d.exp ? Math.max(1, -daysSince(d.exp) + daysSince(d.issue)) : null,
+    used = n0 == null ? 0 : n0 < 0 ? 100 : total ? Math.min(100, Math.round((daysSince(d.issue) / total) * 100)) : 0;
+  const up = (act, l) => `<button class="small" data-act="${act}" data-k="${cur}" data-cam="1">📷 ${l}</button><button class="small ghost" data-act="${act}" data-k="${cur}">${tr("من الجوال")}</button>`;
+  return `<div class="top top-site"><div class="brand"><button class="backbtn" data-act="edlist" aria-label="${tr("رجوع")}">${lang === "en" ? "←" : "→"}</button><span class="eyebrow">${tr("وثائق الموظفين")}</span>
+    <div class="row" style="gap:10px;align-items:center;flex-wrap:nowrap"><span style="width:44px;height:44px;border-radius:50%;background:#e8f3ec;color:#0f5c34;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:18px;flex:none">${esc(String(e.name || "؟").trim().charAt(0))}</span><span><h1 style="margin:0">${U(e.name || "—")}</h1><span class="small">${U(e.job || "")}${e.job ? " · " : ""}<span class="num">${nDocs}</span> ${tr("وثائق")}</span></span></div></div><div class="row">${userChip()}</div></div>
+   <div class="panel" style="padding:6px"><div style="display:grid;grid-template-columns:repeat(${Math.min(4, keys.length)},minmax(0,1fr));gap:4px">${keys
      .map((k) => {
-       const d = docs[k] || {},
-         c = docColor(d),
-         n0 = docDays(d);
-       return `<div class="panel ${c === "r" ? "edred" : ""}" style="gap:8px"><div class="row" style="justify-content:space-between"><b>${tr(docLabel(k, d))}</b>${n0 != null ? `<span class="chip ${chipC(c)}">${dayTxt(n0)}</span>` : `<span class="chip">${tr("لم تُسجّل")}</span>`}</div>
-     <div class="grid2"><label>${tr("تاريخ الإصدار")}<input id="ed-${esc(id)}-${k}-i" data-edd="${k}.issue" type="date" value="${esc(d.issue || "")}"></label><label>${tr("تاريخ الانتهاء")}<input id="ed-${esc(id)}-${k}-e" data-edd="${k}.exp" type="date" value="${esc(d.exp || "")}"></label></div>
-     <label>${tr("الرقم")}<input id="ed-${esc(id)}-${k}-no" data-edd="${k}.no" dir="ltr" value="${esc(d.no || "")}"></label>
-     ${d.fileId ? (d.fileType === "pdf" ? `<p class="small" style="margin:0">📄 ${tr("ملف PDF محفوظ")}</p>` : `<img class="inv" src="${blobUrl(d.fileId)}" alt="${esc(docLabel(k, d))}" data-act="viewdoc" data-k="img" data-id="${d.fileId}" style="cursor:zoom-in">`) : ""}
-     <div class="row" style="gap:6px;flex-wrap:wrap"><button class="small" data-act="edfile" data-k="${k}" data-cam="1">📷 ${tr("تصوير")}</button><button class="small" data-act="edfile" data-k="${k}">${d.fileId ? tr("تغيير الصورة / PDF") : tr("صورة أو PDF")}</button>${
-       d.fileId ? `<button class="small" data-act="eddl" data-k="${k}">⬇️ ${tr("تنزيل")}</button><button class="small" data-act="edshare" data-k="${k}">📤 ${tr("مشاركة")}</button>` : ""
-     }${d.exp ? `<button class="small primary" data-act="edrenew" data-k="${k}">✓ ${tr("جُدّدت")}</button>` : ""}</div>
-     ${(d.hist || []).length ? `<p class="small muted" style="margin:0">${tr("السابق")}: ${d.hist.map((h) => `<span class="num">${esc(h.issue || "?")} ← ${esc(h.exp || "?")}</span>`).join(" · ")}</p>` : ""}</div>`;
+       const on = k === cur,
+         dc = COLS[docColor(docs[k])][0];
+       return `<button data-act="edtab" data-k="${k}" style="min-height:48px;border-radius:12px;border:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-weight:600;font-size:12px;${on ? "background:var(--accent);color:#fff" : "background:transparent"}"><span style="width:8px;height:8px;border-radius:50%;background:${dc}"></span>${tr(docShort(k, docs[k]))}</button>`;
      })
-     .join("")}
-   <div class="panel"><div class="row"><input id="ed-newdoc" placeholder="${tr("وثيقة أخرى: شهادة، تصريح…")}" style="flex:1"><button data-act="edadddoc">+ ${tr("وثيقة")}</button></div>
+     .join("")}</div></div>
+   <div class="panel" style="gap:12px">
+    <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:nowrap"><span><b style="font-size:17px">${tr(docLabel(cur, d))}</b><br><span class="small muted">${cur === "eid" ? tr("وجهان: أمامي وخلفي") : cur === "pass" ? tr("صفحة البيانات فقط") : tr("صفحة واحدة")}</span></span>
+     ${n0 != null ? `<span style="min-width:62px;height:62px;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;background:${bg};color:${COLS[c][2]};border:3px solid ${fg};flex:none"><b class="num" style="font-size:19px;line-height:1">${Math.abs(n0)}</b><span style="font-size:10px">${n0 < 0 ? tr("يوم تأخير") : tr("يوماً باقية")}</span></span>` : `<span class="chip">${tr("لم تُسجّل")}</span>`}</div>
+    ${
+      cur === "eid"
+        ? `<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px"><div style="display:flex;flex-direction:column;gap:6px">${slotBox(d.fileId, d.fileType, tr("الوجه الأمامي"), "1.586")}<div class="row" style="gap:4px">${up("edfile", tr("الأمامي"))}</div></div>
+       <div style="display:flex;flex-direction:column;gap:6px">${slotBox(d.backId, d.backType, tr("الوجه الخلفي"), "1.586")}<div class="row" style="gap:4px">${up("edback2", tr("الخلفي"))}</div></div></div>`
+        : `<div style="display:flex;flex-direction:column;gap:6px">${slotBox(d.fileId, d.fileType, tr(cur === "pass" ? "صفحة البيانات" : docLabel(cur, d)), cur === "pass" ? "1.42" : "0.75", 300)}<div class="row" style="gap:4px">${up("edfile", tr("تصوير الصفحة"))}</div></div>`
+    }
+    <div style="display:flex;flex-direction:column;gap:6px"><div class="row small" style="justify-content:space-between"><span>${tr("الإصدار")} <bdi dir="ltr" style="display:inline-block;direction:ltr"><b>${esc(d.issue || "—")}</b></bdi></span><span>${tr("الانتهاء")} <bdi dir="ltr" style="display:inline-block;direction:ltr"><b>${esc(d.exp || "—")}</b></bdi></span></div>
+     ${n0 != null ? `<div style="height:8px;border-radius:5px;background:var(--line);overflow:hidden;direction:ltr"><div style="height:100%;width:${used}%;background:${fg}"></div></div><span class="small muted">${n0 < 0 ? tr("انتهت — ابدأ التجديد وارفع الصورة الجديدة") : `${tr("مضى")} <span class="num">${used}%</span> ${tr("من مدتها")} · ${dayTxt(n0)}`}</span>` : ""}</div>
+    <div class="grid2"><label>${tr("تاريخ الإصدار")}<input id="ed-${esc(id)}-${cur}-i" data-edd="${cur}.issue" type="date" value="${esc(d.issue || "")}"></label><label>${tr("تاريخ الانتهاء")}<input id="ed-${esc(id)}-${cur}-e" data-edd="${cur}.exp" type="date" value="${esc(d.exp || "")}"></label></div>
+    <label>${tr(cur === "eid" ? "رقم الهوية" : cur === "pass" ? "رقم الجواز" : cur === "wp" ? "رقم بطاقة العمل" : "الرقم")}<input id="ed-${esc(id)}-${cur}-no" data-edd="${cur}.no" dir="ltr" value="${esc(d.no || "")}"></label>
+    <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px"><button data-act="eddlopen" data-k="${cur}" style="min-height:52px">⬇️<br>${tr("تنزيل")}</button><button data-act="eddlopen" data-k="${cur}" style="min-height:52px">📤<br>${tr("واتساب")}</button><button class="primary" data-act="edrenew" data-k="${cur}" ${d.exp ? "" : "disabled"} style="min-height:52px">✓<br>${tr("جُدّدت")}</button></div>
+    ${(d.hist || []).length ? `<p class="small muted" style="margin:0">${tr("السابق")}: ${d.hist.map((h) => `<bdi dir="ltr" style="display:inline-block;direction:ltr">${esc(h.issue || "?")} → ${esc(h.exp || "?")}</bdi>`).join(" · ")}</p>` : ""}
+   </div>
+   <div class="panel"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:nowrap"><span><b>${tr("ملف واحد لكل وثائقه")}</b><br><span class="small muted">${tr("اختر الوثائق، والهوية بوجهيها في صفحة واحدة")}</span></span><button data-act="eddlopen" data-k="*">📎 ${tr("للمندوب")}</button></div>
+   <div class="row"><input id="ed-newdoc" placeholder="${tr("وثيقة أخرى: تأمين، رخصة قيادة…")}" style="flex:1"><button data-act="edadddoc">+ ${tr("وثيقة")}</button></div>
    <button class="ghost danger small ${S.armed === "ed" + id ? "armed" : ""}" data-act="eddel">${S.armed === "ed" + id ? tr("تأكيد: إخفاء هذا الموظف") : tr("إخفاء الموظف (ترك العمل)")}</button></div>`;
 }
+
+/* ---------- sheets: check what was read; choose what to download or share ---------- */
+function edSheets() {
+  return edReviewSheet() + edDlSheet() + edShareSheet();
+}
+function edReviewSheet() {
+  const R = S.edRev;
+  if (!R) return "";
+  const isEid = R.kind === "eid",
+    f = R.f;
+  const list = edList();
+  const fld = (k, l, type, dir) => `<label>${tr(l)}<input id="edr-${k}" data-edr="${k}" ${type ? `type="${type}"` : ""} ${dir ? `dir="${dir}"` : ""} value="${esc(f[k] || "")}"></label>`;
+  return `<div class="sheet" role="dialog" aria-label="${tr("مراجعة الوثيقة")}"><div class="row" style="justify-content:space-between"><h3>🔎 ${tr("راجع ما قُرئ")} — ${tr(docLabel(R.kind, {}))}</h3><button class="ghost" data-act="edrevx" aria-label="${tr("إغلاق")}">✕</button></div>
+   ${R.reading ? `<p class="small">${tr("جارٍ قراءة الوثيقة…")}</p>` : R.err ? `<p class="small" style="color:var(--bad)">${esc(R.err)}</p>` : `<p class="small muted" style="margin:0">${tr("صحّح أي خطأ ثم احفظ.")}</p>`}
+   ${R.share ? `<label>${tr("نوع الوثيقة")}<select data-edr="kind">${DOC_T.map(([k, , l]) => `<option value="${k}" ${R.kind === k ? "selected" : ""}>${tr(l)}</option>`).join("")}</select></label>` : ""}
+   ${isEid ? `<div class="grid2">${fld("nameAr", "الاسم بالعربي")}${fld("nameEn", "الاسم بالإنجليزي", "", "ltr")}</div>` : ""}
+   <div class="grid2">${fld("issue", "تاريخ الإصدار", "date")}${fld("exp", "تاريخ الانتهاء", "date")}</div>
+   ${fld("no", isEid ? "رقم الهوية" : "الرقم", "", "ltr")}${isEid ? fld("job", "الوظيفة") : ""}
+   ${
+     R.fixed
+       ? ""
+       : `<label>${tr("الموظف")}<select data-edr="emp">${isEid ? `<option value="" ${!R.emp ? "selected" : ""}>${tr("➕ موظف جديد باسم الهوية")}</option>` : `<option value="">${tr("— اختر الموظف —")}</option>`}${list.map((e) => `<option value="${esc(e.id)}" ${R.emp === e.id ? "selected" : ""}>${esc(e.name || "—")}</option>`).join("")}</select></label>
+     ${R.guess ? `<p class="small muted" style="margin:0">${tr("اقترحت الموظف الأقرب حسب الاسم أو الرقم في الوثيقة.")}</p>` : ""}`
+   }
+   <div class="row"><button class="primary big" data-act="edrevok" ${R.reading ? "disabled" : ""}>✓ ${tr("حفظ")}</button></div></div>`;
+}
+function edDlSheet() {
+  const D = S.edDl;
+  if (!D || !S.ed[D.id]) return "";
+  const e = S.ed[D.id],
+    have = edKeys(e).filter((k) => edFiles(k, (e.docs || {})[k]).length),
+    all = have.length && have.every((k) => D.sel[k]);
+  return `<div class="sheet" role="dialog" aria-label="${tr("تنزيل أو مشاركة")}"><div class="row" style="justify-content:space-between"><h3>⬇️ ${tr("اختر الوثائق")} — ${U(e.name || "")}</h3><button class="ghost" data-act="eddlx" aria-label="${tr("إغلاق")}">✕</button></div>
+   ${
+     have.length
+       ? `<label style="flex-direction:row;align-items:center;gap:10px;min-height:44px"><input type="checkbox" data-edsel="*" ${all ? "checked" : ""} style="width:22px;height:22px"><b>${tr("الكل")}</b></label>
+     ${have
+       .map(
+         (k) => `<label style="flex-direction:row;align-items:center;gap:10px;min-height:44px"><input type="checkbox" data-edsel="${k}" ${D.sel[k] ? "checked" : ""} style="width:22px;height:22px">${tr(docLabel(k, e.docs[k]))}${k === "eid" ? ` <span class="small muted">(${tr("الأمامي والخلفي في صفحة واحدة")})</span>` : ""}</label>`,
+       )
+       .join("")}
+     <div class="row"><button class="primary big ${S.busy === "edb" ? "busy" : ""}" data-act="edbundle" ${S.busy || !have.some((k) => D.sel[k]) ? "disabled" : ""}>📄 ${S.busy === "edb" ? tr("جارٍ التجهيز…") : tr("ملف PDF")}</button></div>
+     ${S.lastPdf === "edb:" + D.id && window.__lastFile ? `<div class="notice small"><span>✓ ${tr("الملف جاهز.")}</span></div><div class="row">${navigator.canShare ? `<button class="primary big" data-act="sharefile">📤 ${tr("مشاركة (واتساب…)")}</button>` : ""}<button class="big" data-act="dlagain">⬇️ ${tr("تحميل مرة أخرى")}</button></div>` : ""}`
+       : `<p class="small">${tr("لا توجد صور وثائق لهذا الموظف بعد.")}</p>`
+   }</div>`;
+}
+function edShareSheet() {
+  if (!S.edShareFile || S.edRev) return "";
+  return `<div class="sheet" role="dialog" aria-label="${tr("وثيقة مشاركة")}"><div class="row" style="justify-content:space-between"><h3>📥 ${tr("وثيقة وصلت من المشاركة")}</h3><button class="ghost" data-act="edsharex" aria-label="${tr("إغلاق")}">✕</button></div>
+   <p class="small" style="margin:0">${esc(S.edShareFile.name || "")}</p><div class="row"><button class="primary big" data-act="edsharego">🔎 ${tr("اقرأها وأضفها")}</button></div></div>`;
+}
+
+/* ---------- reading a picture ---------- */
+const NOR = (v) =>
+  String(v || "")
+    .toLowerCase()
+    .replace(/[^a-z؀-ۿ ]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+function edGuess(name) {
+  const w = NOR(name).split(" ").filter((x) => x.length > 1);
+  if (!w.length) return "";
+  let best = "",
+    score = 0;
+  edList().forEach((e) => {
+    const hay = NOR([e.name, e.nameAr, e.nameEn].join(" "));
+    const sc = w.filter((x) => hay.includes(x)).length;
+    if (sc > score) {
+      score = sc;
+      best = e.id;
+    }
+  });
+  return score >= Math.min(2, w.length) ? best : "";
+}
+async function edReadFile(file, kind) {
+  if (window.__edReadStub) return window.__edReadStub(kind);
+  let img = file;
+  if (file.type === "application/pdf" || /\.pdf$/i.test(file.name || "")) img = (await pdfPages(file, 1))[0];
+  if (!canRead || !sample) throw new Error(tr("القراءة التلقائية غير متاحة، أدخل البيانات يدوياً"));
+  const pic = await compress(img, 1600);
+  const ask =
+    kind === "eid"
+      ? `هذه صورة الوجه الأمامي لبطاقة الهوية الإماراتية. استخرج: الاسم بالعربي كما هو مكتوب، والاسم بالإنجليزي، ورقم الهوية (784-XXXX-XXXXXXX-X)، وتاريخ الإصدار وتاريخ الانتهاء بصيغة YYYY-MM-DD، والمهنة إن كانت مكتوبة. أجب بـ JSON فقط: {"kind":"eid","nameAr":"","nameEn":"","no":"","issue":"","exp":"","job":""}. اترك الحقل فارغاً إذا لم يكن واضحاً.`
+      : `هذه صورة وثيقة رسمية لموظف في الإمارات${kind ? "" : ": حدّد نوعها (eid هوية إماراتية، pass جواز سفر، wp بطاقة عمل، res إقامة)"}. استخرج: رقم الوثيقة، وتاريخ الإصدار وتاريخ الانتهاء بصيغة YYYY-MM-DD، واسم صاحبها كما هو مكتوب، والمهنة إن وُجدت. أجب بـ JSON فقط: {"kind":"${kind || "eid|pass|wp|res"}","no":"","issue":"","exp":"","name":"","nameAr":"","nameEn":"","job":""}. اترك الحقل فارغاً إذا لم يكن واضحاً.`;
+  return sample.json(ask, { images: [pic], cache: false });
+}
+const okDate = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v || "") ? v : "");
+// upload the picture, read it, and open the check sheet
+async function edIntake(file, kind, empId, share) {
+  S.edRev = { kind: kind || "eid", f: {}, emp: empId || "", fixed: !!empId, reading: true, share: !!share };
+  render();
+  try {
+    const r = await upload(file);
+    if (!r) {
+      S.edRev = null;
+      return render();
+    }
+    S.edRev.file = { id: r.id, type: r.type };
+  } catch (err) {
+    S.edRev = null;
+    if (!err.shown) toast("تعذر رفع الملف");
+    return render();
+  }
+  try {
+    const d = (await edReadFile(file, kind)) || {};
+    const k = ["eid", "pass", "wp", "res"].includes(d.kind) && (!kind || share) ? d.kind : S.edRev.kind;
+    Object.assign(S.edRev, {
+      kind: k,
+      f: { nameAr: String(d.nameAr || "").slice(0, 80), nameEn: String(d.nameEn || d.name || "").slice(0, 80), no: String(d.no || "").slice(0, 40), issue: okDate(d.issue), exp: okDate(d.exp), job: String(d.job || "").slice(0, 60) },
+    });
+    if (!S.edRev.fixed) {
+      const no = S.edRev.f.no.replace(/\D/g, "");
+      const byNo = k === "eid" && no ? edList().find((e) => ((e.docs || {}).eid || {}).no && e.docs.eid.no.replace(/\D/g, "") === no) : null;
+      S.edRev.emp = byNo ? byNo.id : edGuess(S.edRev.f.nameAr || S.edRev.f.nameEn || d.name);
+      S.edRev.guess = !!S.edRev.emp;
+    }
+  } catch (err) {
+    S.edRev.err = (err && err.message) || tr("تعذرت القراءة، أدخل البيانات يدوياً");
+  }
+  S.edRev.reading = false;
+  render();
+}
+function edRevSave() {
+  const R = S.edRev;
+  if (!R || !R.file) return;
+  const f = R.f;
+  let id = R.emp;
+  if (R.kind === "eid") {
+    const nm = String(f.nameAr || f.nameEn || "").trim();
+    if (!nm) return toast("اكتب الاسم كما في الهوية");
+    if (!id) {
+      id = uid();
+      S.ed[id] = { docs: {} };
+    }
+    // the name comes from the Emirates ID only
+    Object.assign(S.ed[id], { name: nm, nameAr: f.nameAr || "", nameEn: f.nameEn || "", src: "eid" });
+    if (f.job && !S.ed[id].job) S.ed[id].job = f.job;
+  } else if (!id || !S.ed[id]) return toast("اختر الموظف");
+  const e = S.ed[id];
+  e.docs = e.docs || {};
+  const old = e.docs[R.kind] || {};
+  e.docs[R.kind] = { ...old, no: f.no || old.no || "", issue: f.issue || old.issue || "", exp: f.exp || old.exp || "", fileId: R.file.id, fileType: R.file.type };
+  edSave(id);
+  S.edRev = null;
+  S.edShareFile = null;
+  S.edCur = id;
+  S.edTab = R.kind;
+  render();
+  toast(R.kind === "eid" && !old.backId ? "✓ حُفظت — ارفع الوجه الخلفي للهوية" : "✓ حُفظت الوثيقة");
+}
+
+/* ---------- PDFs ---------- */
 async function edStatement() {
   const rows = [];
+  let zebra = 0;
   edList().forEach((e) => {
     const ds = Object.entries(e.docs || {}).filter(([, d]) => d.exp || d.issue);
     ds.forEach(([k, d], i) => {
       const c = docColor(d),
-        n0 = docDays(d);
+        n0 = docDays(d),
+        tint = zebra++ % 2 === 0 ? "background:#eef4f1" : "";
       rows.push(
-        `<tr>${i === 0 ? `<td rowspan="${ds.length}"><b>${U(e.name || "")}</b>${e.job ? `<br><span style="color:#5d6b73">${U(e.job)}</span>` : ""}</td>` : ""}<td>${U(docLabel(k, d))}</td><td class="num">${U(d.issue || "—")}</td><td class="num">${U(d.exp || "—")}</td><td style="${c === "r" ? "background:#fbe9e7;color:#8c1d15;font-weight:600" : c === "y" ? "background:#fff3d6;color:#7a4a00;font-weight:600" : ""}">${n0 == null ? "—" : n0 < 0 ? `منتهية منذ <span class="num">${-n0}</span> يوماً` : `<span class="num">${n0}</span> يوماً`}</td></tr>`,
+        `<tr style="${tint}">${i === 0 ? `<td rowspan="${ds.length}" style="background:#fff"><b>${U(e.name || "")}</b>${e.job ? `<br><span style="color:#5d6b73">${U(e.job)}</span>` : ""}</td>` : ""}<td>${U(docLabel(k, d))}</td><td class="num">${U(d.issue || "—")}</td><td class="num">${U(d.exp || "—")}</td><td style="${c === "r" ? "background:#fbe9e7;color:#8c1d15;font-weight:600" : c === "y" ? "background:#fff3d6;color:#7a4a00;font-weight:600" : ""}">${n0 == null ? "—" : n0 < 0 ? `منتهية منذ <span class="num">${-n0}</span> يوماً` : `<span class="num">${n0}</span> يوماً`}</td></tr>`,
       );
     });
   });
@@ -15309,40 +15518,92 @@ async function edStatement() {
   ];
   await cuPdf("كشف وثائق الموظفين", blocks, `${tr("كشف وثائق الموظفين")} ${today()}.pdf`, "eds");
 }
-async function edBundle(id) {
+async function edPic(fid, type) {
+  if (type === "pdf") {
+    const blob = await window.__mediaBlob(fid);
+    const pg = (await pdfPages(new File([blob], "doc.pdf", { type: "application/pdf" }), 1))[0];
+    return await new Promise((res) => {
+      const fr = new FileReader();
+      fr.onload = () => res(fr.result);
+      fr.readAsDataURL(pg);
+    });
+  }
+  return toDataUrl(fid);
+}
+async function edBundle(id, keys) {
   const e = S.ed[id],
     blocks = [];
-  for (const [k, d] of Object.entries(e.docs || {})) {
-    if (!d.fileId) continue;
+  for (const k of keys) {
+    const d = (e.docs || {})[k];
+    if (!d || !edFiles(k, d).length) continue;
     const head = `<h2>${U(docLabel(k, d))}</h2><p style="margin:0 0 6px;font-size:13px">${d.issue ? `الإصدار <span class="num">${U(d.issue)}</span> · ` : ""}${d.exp ? `الانتهاء <span class="num">${U(d.exp)}</span>` : ""}</p>`;
-    if (d.fileType === "pdf") blocks.push(`<div class="rb">${head}<p>📄 مرفق PDF — يُرسل منفصلاً</p></div>`);
-    else blocks.push(`<div class="rb">${head}<img src="${await toDataUrl(d.fileId)}" style="width:100%;max-height:230mm;object-fit:contain;border:1px solid #dfe5e8;border-radius:6px"></div>`);
+    if (k === "eid") {
+      // the ID: front and back together on one page
+      const fr = d.fileId ? await edPic(d.fileId, d.fileType) : "",
+        bk = d.backId ? await edPic(d.backId, d.backType) : "";
+      blocks.push(
+        `<div class="rb">${head}<div style="display:flex;flex-direction:column;gap:10px;align-items:center">${[fr, bk]
+          .filter(Boolean)
+          .map((src) => `<img src="${src}" style="width:150mm;max-height:105mm;object-fit:contain;border:1px solid #dfe5e8;border-radius:6px">`)
+          .join("")}</div></div>`,
+      );
+    } else blocks.push(`<div class="rb">${head}<img src="${await edPic(d.fileId, d.fileType)}" style="width:100%;max-height:230mm;object-fit:contain;border:1px solid #dfe5e8;border-radius:6px"></div>`);
   }
   if (!blocks.length) throw new Error(tr("لا توجد صور وثائق لهذا الموظف"));
   await cuPdf(`وثائق ${U(e.name || "")}`, blocks, `${tr("وثائق")} ${e.name || ""} ${today()}.pdf`, "edb:" + id);
 }
-async function edFile(id, k) {
-  const d = (S.ed[id].docs || {})[k];
-  const blob = await window.__mediaBlob(d.fileId);
-  const ext = d.fileType === "pdf" ? "pdf" : (blob.type.split("/")[1] || "jpg").replace("jpeg", "jpg");
-  return new File([blob], `${S.ed[id].name || ""} - ${docLabel(k, d)}.${ext}`.replace(/[\\/:*?"<>|]/g, "-"), { type: blob.type || (ext === "pdf" ? "application/pdf" : "image/jpeg") });
-}
 function edMaybeOpen() {
-  if (!/[?&]open=empdocs/.test(location.search) || !S.user || !hasPerm("docs")) return;
-  S.view = "empdocs";
-  try {
-    history.replaceState(null, "", location.pathname);
-  } catch (e) {}
+  if (!S.user || !hasPerm("docs")) return;
+  if (/[?&]open=empdocs/.test(location.search)) {
+    S.view = "empdocs";
+    try {
+      history.replaceState(null, "", location.pathname);
+    } catch (e) {}
+  }
+  // a picture shared to the app from WhatsApp or the gallery (Android): the service worker kept it
+  if (/[?&]share=1/.test(location.search) && !S.edShareAsked) {
+    S.edShareAsked = true;
+    try {
+      history.replaceState(null, "", location.pathname);
+    } catch (e) {}
+    (async () => {
+      try {
+        const c = await caches.open("aseel-share");
+        const r = await c.match("./shared-file");
+        if (!r) return;
+        const b = await r.blob();
+        await c.delete("./shared-file");
+        S.edShareFile = new File([b], decodeURIComponent(r.headers.get("x-name") || "shared"), { type: b.type || "image/jpeg" });
+        S.view = "empdocs";
+        S.edCur = null;
+        render();
+      } catch (e) {}
+    })();
+  }
 }
 
+/* ---------- events ---------- */
+const edSel = (t) => {
+  const e = S.ed[S.edDl.id];
+  if (t.dataset.edsel === "*") edKeys(e).forEach((k) => (S.edDl.sel[k] = t.checked));
+  else S.edDl.sel[t.dataset.edsel] = t.checked;
+  render();
+};
 app.addEventListener("input", (ev) => {
   const t = ev.target;
-  if (S.view !== "empdocs" || !S.edCur || !S.ed[S.edCur]) return;
+  if (S.view !== "empdocs") return;
+  if (t.dataset.edr && S.edRev) {
+    if (t.dataset.edr === "emp") S.edRev.emp = t.value;
+    else if (t.dataset.edr === "kind") {
+      S.edRev.kind = t.value;
+      render();
+    } else S.edRev.f[t.dataset.edr] = t.value;
+    return;
+  }
+  if (t.dataset.edsel && S.edDl) return edSel(t);
+  if (!S.edCur || !S.ed[S.edCur]) return;
   const e = S.ed[S.edCur];
-  if (t.dataset.ed) {
-    e[t.dataset.ed] = t.value;
-    edSave(S.edCur);
-  } else if (t.dataset.edd) {
+  if (t.dataset.edd) {
     const [k, f] = t.dataset.edd.split(".");
     e.docs = e.docs || {};
     e.docs[k] = { ...(e.docs[k] || {}), [f]: t.value };
@@ -15350,7 +15611,10 @@ app.addEventListener("input", (ev) => {
   }
 });
 app.addEventListener("change", (ev) => {
-  if (S.view === "empdocs" && ev.target.dataset && ev.target.dataset.edd && /\.exp$/.test(ev.target.dataset.edd)) setTimeout(render, 50);
+  const t = ev.target;
+  if (S.view !== "empdocs") return;
+  if (t.dataset.edd && /\.(exp|issue)$/.test(t.dataset.edd)) setTimeout(render, 50);
+  if (t.dataset.edsel && S.edDl && t.type === "checkbox" && S.edDl.sel[t.dataset.edsel] !== t.checked) edSel(t);
 });
 app.addEventListener("click", async (ev) => {
   const b = ev.target.closest("[data-act]");
@@ -15371,71 +15635,82 @@ app.addEventListener("click", async (ev) => {
     render();
   } else if (a === "edemp") {
     S.edCur = b.dataset.id;
+    S.edTab = "eid";
     render();
     window.scrollTo(0, 0);
+  } else if (a === "edtab") {
+    S.edTab = b.dataset.k;
+    render();
   } else if (a === "edf") {
     S.edF = b.dataset.k;
     render();
-  } else if (a === "edadd") {
-    const nm = (document.getElementById("ed-new") || {}).value || "";
-    if (!nm.trim()) return toast("اكتب الاسم أولاً");
-    const nid = uid();
-    S.ed[nid] = { name: nm.trim(), job: "", src: "manual", docs: {} };
-    edSave(nid);
-    S.edCur = nid;
+  } else if (a === "edneweid" || a === "edfile" || a === "edback2") {
+    CAM = b.dataset.cam === "1";
+    const files = await pickFiles("image/*,application/pdf", false);
+    CAM = false;
+    if (!files.length) return;
+    if (a === "edback2" && e) {
+      // the back of the ID: kept with it, nothing to read
+      b.classList.add("busy");
+      try {
+        const r = await upload(files[0]);
+        if (r) {
+          e.docs = e.docs || {};
+          e.docs.eid = { ...(e.docs.eid || {}), backId: r.id, backType: r.type };
+          edSave(id);
+          toast("✓ حُفظ الوجه الخلفي");
+        }
+      } catch (err) {
+        if (!err.shown) toast("تعذر رفع الملف");
+      }
+      return render();
+    }
+    await edIntake(files[0], a === "edneweid" ? "eid" : b.dataset.k, a === "edfile" ? id : "", false);
+  } else if (a === "edrevx") {
+    S.edRev = null;
+    render();
+  } else if (a === "edrevok") edRevSave();
+  else if (a === "edsharego" && S.edShareFile) await edIntake(S.edShareFile, "", "", true);
+  else if (a === "edsharex") {
+    S.edShareFile = null;
+    render();
+  } else if (a === "eddlopen" && e) {
+    const k = b.dataset.k,
+      sel = {};
+    edKeys(e).forEach((x) => (sel[x] = k === "*" || x === k));
+    S.edDl = { id, sel };
+    S.lastPdf = null;
+    render();
+  } else if (a === "eddlx") {
+    S.edDl = null;
     render();
   } else if (a === "edadddoc" && e) {
     const nm = ((document.getElementById("ed-newdoc") || {}).value || "").trim();
     if (!nm) return toast("اكتب اسم الوثيقة");
+    const k = "x" + uid().slice(0, 6);
     e.docs = e.docs || {};
-    e.docs["x" + uid().slice(0, 6)] = { label: nm };
+    e.docs[k] = { label: nm };
     edSave(id);
+    S.edTab = k;
     render();
   } else if (a === "edrenew" && e) {
     // renewed: the old dates go to the record, the fields open for the new ones
     const k = b.dataset.k,
       d = e.docs[k];
-    e.docs[k] = { label: d.label, no: d.no, hist: (d.hist || []).concat({ issue: d.issue || "", exp: d.exp || "", fileId: d.fileId || "" }).slice(-6) };
+    e.docs[k] = { label: d.label, no: d.no, hist: (d.hist || []).concat({ issue: d.issue || "", exp: d.exp || "", fileId: d.fileId || "", backId: d.backId || "" }).slice(-6) };
     edSave(id);
     render();
-    toast("✓ اكتب تاريخي الإصدار والانتهاء الجديدين");
-  } else if (a === "edfile" && e) {
-    const k = b.dataset.k;
-    CAM = b.dataset.cam === "1";
-    const files = await pickFiles("image/*,application/pdf", false);
-    CAM = false;
-    if (!files.length) return;
-    b.classList.add("busy");
-    try {
-      const r = await upload(files[0]);
-      if (r) {
-        e.docs = e.docs || {};
-        e.docs[k] = { ...(e.docs[k] || {}), fileId: r.id, fileType: r.type };
-        edSave(id);
-        toast("✓ حُفظت الوثيقة");
-      }
-    } catch (err) {
-      if (!err.shown) toast("تعذر رفع الملف");
-    }
-    render();
-  } else if ((a === "eddl" || a === "edshare") && e) {
-    try {
-      const f = await edFile(id, b.dataset.k);
-      if (a === "edshare" && navigator.canShare && navigator.canShare({ files: [f] })) await navigator.share({ files: [f], title: f.name });
-      else {
-        await downloads.save({ filename: f.name, data: f });
-        if (a === "edshare") toast("المشاركة غير متاحة هنا — حُفظ الملف في التنزيلات");
-      }
-    } catch (err) {
-      if (!(err && err.name === "AbortError")) toast("تعذر فتح الملف");
-    }
+    toast("✓ ارفع الصورة الجديدة أو اكتب التاريخين الجديدين");
   } else if (a === "edstmt" || a === "edbundle") {
     if (S.busy) return;
     S.busy = a === "edstmt" ? "eds" : "edb";
     render();
     try {
       if (a === "edstmt") await edStatement();
-      else await edBundle(id);
+      else {
+        const D = S.edDl;
+        await edBundle(D.id, edKeys(S.ed[D.id]).filter((k) => D.sel[k]));
+      }
     } catch (err) {
       toast((err && err.message) || "تعذر إنشاء الملف");
     }

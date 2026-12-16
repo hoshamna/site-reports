@@ -242,7 +242,7 @@ reset role;
 select pg_temp.expect((select v from r where k = 'l_stranger') = 'false', 'limits: a sign-in without an app account gets nothing');
 
 -- which setup files have run
-select pg_temp.expect((select count(*) from jsonb_each(schema_status()) where value = 'true'::jsonb) = 12, 'status: all twelve setup files are seen as run');
+select pg_temp.expect((select count(*) from jsonb_each(schema_status()) where value = 'true'::jsonb) = 13, 'status: all thirteen setup files are seen as run');
 
 select pg_temp.expect((select length(value) from app_secrets where id = 'pin_pepper') = 64, 'sign-in key made once by limits-setup.sql');
 set role authenticated; set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
@@ -491,3 +491,32 @@ select pg_temp.expect((select x ->> 'status' from sites s, jsonb_array_elements(
   and (select x ->> 'status' from sites s, jsonb_array_elements(s.data -> 'subs') x where s.id = 'vo1' and x ->> 'id' = 'u2') is null,
   'submittal link: B makes it «approved with comments», with the reviewer and his file; the other untouched');
 select pg_temp.expect((select v::jsonb ->> 'answer' from r where k = 'sub_again') = 'B', 'submittal link: answered once only');
+
+-- rights given person by person: employee documents and payroll
+reset role; reset request.jwt.claim.sub;
+grant all on r to service_role;
+insert into emp_docs (id, data) values ('e1', '{"name":"Ali","docs":{"res":{"label":"الإقامة","exp":"2000-01-01","fileId":"pic1"},"pass":{"label":"الجواز","exp":"2099-01-01"}}}') on conflict (id) do update set data = excluded.data;
+set role authenticated; set request.jwt.claim.sub = '33333333-3333-3333-3333-333333333333';
+insert into r select 'pd_eng0', count(*)::text from emp_docs;
+insert into r select 'pp_eng0', count(*)::text from payroll;
+reset role; update profiles set data = data || '{"permDocs":true}'::jsonb where id = 'u3';
+set role authenticated; set request.jwt.claim.sub = '33333333-3333-3333-3333-333333333333';
+insert into r select 'pd_eng1', count(*)::text from emp_docs;
+insert into r select 'pp_eng1', count(*)::text from payroll;
+reset role; update profiles set data = data || '{"permPay":true}'::jsonb where id = 'u3';
+set role authenticated; set request.jwt.claim.sub = '33333333-3333-3333-3333-333333333333';
+insert into r select 'pp_eng2', count(*)::text from payroll;
+set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+insert into r select 'pd_hes', count(*)::text from emp_docs;
+set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
+insert into r select 'pd_buy', count(*)::text from emp_docs;
+reset request.jwt.claim.sub; set role service_role;
+insert into r select 'dx', docs_expiring()::text;
+insert into r select 'dids', string_agg(x, ',' order by x) from docs_alert_ids() x;
+reset role;
+select pg_temp.expect((select v from r where k = 'pd_eng0') = '0' and (select v from r where k = 'pp_eng0') = '0', 'rights: an engineer without them sees no documents and no payroll');
+select pg_temp.expect((select v from r where k = 'pd_eng1') = '1' and (select v from r where k = 'pp_eng1') = '0', 'rights: the documents right alone shows documents, not payroll');
+select pg_temp.expect((select v from r where k = 'pp_eng2')::int = (select count(*) from payroll), 'rights: with the payroll right he sees the payroll');
+select pg_temp.expect((select v from r where k = 'pd_hes') = '1' and (select v from r where k = 'pd_buy') = '0', 'rights: Hesham always; a buyer without the right never');
+select pg_temp.expect(jsonb_array_length((select v::jsonb from r where k = 'dx')) = 1 and (select v::jsonb -> 0 ->> 'doc' from r where k = 'dx') = 'res', 'documents: only the one ending within 30 days (or ended) is reported');
+select pg_temp.expect((select v from r where k = 'dids') like '%u1%' and (select v from r where k = 'dids') like '%u3%' and (select v from r where k = 'dids') not like '%u2%', 'documents: the notice goes to Hesham, GM and those with the right');

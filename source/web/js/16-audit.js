@@ -145,6 +145,7 @@ const SCHEMA_FILES = [
   ["ledger-setup", "الحسابات في الخادم: العُهد والموردون والمرتبات والضريبة"],
   ["security2-setup", "الدفعة الثانية من الأمان"],
   ["vo-setup", "اعتماد العميل للإضافات من رابط"],
+  ["perms-setup", "صلاحيات الوثائق والمرتبات"],
 ];
 S.schema = undefined; // undefined: not asked yet; null: the check itself is not on the server yet
 function schemaPanel() {

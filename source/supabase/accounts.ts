@@ -222,6 +222,12 @@ Deno.serve(async (req) => {
       if (b.name !== undefined) { const nm = String(b.name).trim(); if (!nm) return fail("bad name"); if (await nameTaken(nm, id)) return fail("name exists", 409); patch.name = nm; }
       const flags: Record<string, unknown> = { ...(cur.data || {}) };
       for (const k of ["canBackup", "notifyLow", "notifySalary"]) if (b[k] !== undefined) flags[k] = !!b[k];
+      // the documents and payroll rights: given or taken by Hesham and GM only (those in cu_editors)
+      if (b.permDocs !== undefined || b.permPay !== undefined) {
+        const { data: ed } = await admin.from("cu_editors").select("profile_id").eq("profile_id", me.id).maybeSingle();
+        if (!ed) return fail("only the full-access accounts give these rights", 403);
+        for (const k of ["permDocs", "permPay"]) if (b[k] !== undefined) flags[k] = !!b[k];
+      }
       patch.data = flags;
       const { error } = await admin.from(P ? "profiles" : "legacy_pins").update(patch).eq("id", id);
       if (error) return fail(error.message, 500);

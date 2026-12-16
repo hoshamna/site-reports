@@ -161,6 +161,25 @@ Deno.serve(async (req) => {
       await Promise.all(subs.map(async (t) => { try { const res = await sendPush(t.data.sub, payload, v, SUBJECT); if (res.ok) sent++; else if (res.status === 404 || res.status === 410) await rest(`push_subs?id=eq.${t.id}`, { method: "DELETE" }); } catch (_) {} }));
       return json({ ok: true, sent });
     }
+    // employee documents ending soon: every morning from the scheduler; a notice only on the days that matter
+    // (30, 14, 7, 3, 1 and 0 days before, and on Mondays for those already ended), to Hesham, GM and those with the right
+    if (action === "docs-expiry") {
+      const r = await rest("app_secrets?id=eq.cron&select=value"); const rows = r.ok ? await r.json() : [];
+      if (!key || !rows[0] || rows[0].value !== key) return json({ error: "forbidden" }, 403);
+      const dx = await rest("rpc/docs_expiring", { method: "POST", body: "{}" }); const L = dx.ok ? await dx.json() : [];
+      const monday = new Date(Date.now() + 4 * 3600e3).getUTCDay() === 1;
+      const hit = (L || []).filter((x) => [30, 14, 7, 3, 1, 0].includes(x.days) || (x.days < 0 && monday));
+      if (!hit.length) return json({ ok: true, sent: 0, items: 0 });
+      const when = (d) => (d < 0 ? `منتهية منذ ${-d} يوماً` : d === 0 ? "تنتهي اليوم" : `بعد ${d} يوماً`);
+      const body2 = hit.slice(0, 4).map((x) => `${x.label} ${x.name}: ${when(x.days)}`).join(" · ") + (hit.length > 4 ? ` · و${hit.length - 4} أخرى` : "");
+      const ir = await rest("rpc/docs_alert_ids", { method: "POST", body: "{}" }); const ids = (ir.ok ? await ir.json() : []).map((x) => (typeof x === "string" ? x : x.docs_alert_ids));
+      const v = await getVapid();
+      const s2 = await rest("push_subs?select=id,data"); const subs = (s2.ok ? await s2.json() : []).filter((x) => ids.includes(x.data?.userId));
+      const payload = { title: "🪪 وثائق تحتاج تجديداً", body: body2, tag: "docs-expiry", url: "./?open=empdocs" };
+      let sent = 0;
+      await Promise.all(subs.map(async (t) => { try { const res = await sendPush(t.data.sub, payload, v, SUBJECT); if (res.ok) sent++; else if (res.status === 404 || res.status === 410) await rest(`push_subs?id=eq.${t.id}`, { method: "DELETE" }); } catch (_) {} }));
+      return json({ ok: true, sent, items: hit.length });
+    }
     if (!(await signedIn(req))) return json({ error: "sign in" }, 401);
     // who is calling (Dec 2026 review): a phone is subscribed under its own account, never one named in the request,
     // and an account without full access may only notify the full-access accounts (the new-invoice alert)

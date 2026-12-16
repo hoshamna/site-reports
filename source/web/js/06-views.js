@@ -65,6 +65,7 @@ function render() {
   const sc = pw ? [pw.scrollLeft, pw.scrollTop] : null;
   const wy = window.scrollY;
   srepMaybeOpen();
+  edMaybeOpen();
   if (isBuyer()) {
     S.view = "buyer";
     app.innerHTML = buyerView();
@@ -75,10 +76,12 @@ function render() {
     app.innerHTML = cuView();
   } else if (S.view === "docs" && isAdmin()) {
     app.innerHTML = docsView();
-  } else if (S.view === "pay" && isAdmin()) {
+  } else if (S.view === "pay" && payCan()) {
     app.innerHTML = payView();
   } else if (S.view === "srep" && isAdmin()) {
     app.innerHTML = srepView();
+  } else if (S.view === "empdocs" && hasPerm("docs")) {
+    app.innerHTML = empDocsView();
   } else if (S.view === "dues" && isAdmin()) {
     app.innerHTML = duesView();
   } else if (S.view === "settings") {
@@ -157,6 +160,7 @@ function listView() {
     homeAlerts() +
     (isAdmin() ? salaryBanner() : "") +
     (isAdmin() && list.length ? homeDuesStrip() : "") +
+    homeDocsStrip() +
     (list.length ? `<h2 class="hsec">إضافة سريعة</h2>${quickStrip()}<h2 class="hsec">المواقع</h2>` : "") +
     homeList(list) +
     (isAdmin() && list.length ? `<button class="fab" data-act="new">${ico("plus")}<span>موقع جديد</span></button>` : "") +

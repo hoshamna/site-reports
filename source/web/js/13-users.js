@@ -258,6 +258,24 @@ function cuCheckIdle() {
     }
   }, 5000);
 }
+// the documents and payroll rights on a person's row: Hesham and GM hold them always (shown ticked, fixed)
+function permBoxes(u) {
+  if (S.cuEdNames === undefined && window.__roles && S.mode === "db") {
+    S.cuEdNames = null;
+    window
+      .__roles()
+      .then((r) => {
+        S.cuEdNames = (r && r.editors) || [];
+        render();
+      })
+      .catch(() => {});
+  }
+  const fixed = (S.cuEdNames || []).some((nm) => String(nm).trim().toLowerCase() === String(u.name || "").trim().toLowerCase()),
+    can = typeof cuEditor === "function" && cuEditor();
+  const box = (k, ic, l, note) =>
+    `<label class="full small" style="display:flex;flex-direction:row;gap:8px;align-items:center;cursor:pointer;color:var(--fg)"><input type="checkbox" data-auperm="${esc(u.id)}" data-k="${k}" ${fixed || u[k] ? "checked" : ""} ${fixed || !can ? "disabled" : ""} style="width:auto;min-height:0"> ${ic} ${l}${fixed ? ` <span class="muted">(${tr("دائماً")})</span>` : ` <span class="muted">— ${note}</span>`}</label>`;
+  return box("permDocs", "🪪", tr("وثائق الموظفين"), tr("الإقامات والهويات وتواريخها، بدون الرواتب")) + box("permPay", "💰", tr("المرتبات"), tr("يرى ويعدّل، والاعتماد لـ GM وحده"));
+}
 function canBackup() {
   if (!S.user || !isAdmin()) return false;
   const us = users();
@@ -405,6 +423,7 @@ function usersPanel() {
      <label class="full small" style="display:flex;flex-direction:row;gap:8px;align-items:center;cursor:pointer;color:var(--fg)"><input type="checkbox" data-aubackup="${esc(u.id)}" ${u.canBackup ? "checked" : ""} style="width:auto;min-height:0"> 💾 يستطيع النسخ الاحتياطي والاستعادة</label>
      <label class="full small" style="display:flex;flex-direction:row;gap:8px;align-items:center;cursor:pointer;color:var(--fg)"><input type="checkbox" data-aunotify="${esc(u.id)}" ${u.notifyLow ? "checked" : ""} style="width:auto;min-height:0"> 🔔 يستقبل تنبيه انخفاض رصيد العهدة</label>
      <label class="full small" style="display:flex;flex-direction:row;gap:8px;align-items:center;cursor:pointer;color:var(--fg)"><input type="checkbox" data-ausalary="${esc(u.id)}" ${u.notifySalary ? "checked" : ""} style="width:auto;min-height:0"> 👔 يستقبل تذكير المرتبات (يوم 25 الساعة 10 صباحاً)</label>
+     ${permBoxes(u)}
      <div class="full row"><input id="au-np-${esc(u.id)}" type="password" inputmode="numeric" maxlength="6" placeholder="رمز جديد" dir="ltr" style="width:120px"><button data-act="aunewpin" data-id="${esc(u.id)}">تغيير الرمز</button>
      ${S.user && u.id === S.user.id ? "" : `<button class="ghost danger ${S.armed === "au" + u.id ? "armed" : ""}" data-act="audel" data-id="${esc(u.id)}">${S.armed === "au" + u.id ? "تأكيد الحذف" : "حذف"}</button>`}</div></div>`,
      )
@@ -449,6 +468,18 @@ app.addEventListener("change", (e) => {
         t.checked ? "💾 " + u.name + " " + tr("يستطيع النسخ الاحتياطي") : tr("تم إلغاء صلاحية النسخ الاحتياطي"),
       );
     })();
+    return;
+  }
+  if (t.dataset && t.dataset.auperm) {
+    // a right given or taken, person by person (Hesham and GM only; the accounts function checks)
+    const u = users().find((x) => x.id === t.dataset.auperm),
+      k = t.dataset.k;
+    if (u)
+      upd(
+        u.id,
+        { [k]: t.checked },
+        (t.checked ? "✓ " : "") + u.name + ": " + tr(k === "permDocs" ? (t.checked ? "يرى وثائق الموظفين" : "لم يعد يرى وثائق الموظفين") : t.checked ? "يرى المرتبات" : "لم يعد يرى المرتبات"),
+      );
     return;
   }
   if (t.dataset && t.dataset.aunotify) {

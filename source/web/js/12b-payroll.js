@@ -274,7 +274,8 @@ function payTotals(m) {
 }
 // GM's approval of a month: kept with a fingerprint of the sheet, so any later change needs a new approval
 const isGM = () => !!S.user && /^(gm|المدير العام)$/i.test(String(S.user.name || "").trim());
-const payCan = () => (typeof cuEditor === "function" ? cuEditor() : isAdmin());
+// the payroll: Hesham and GM, and whoever holds the payroll right (perms-setup.sql); approving stays GM's
+const payCan = () => (typeof hasPerm === "function" ? hasPerm("pay") : typeof cuEditor === "function" ? cuEditor() : isAdmin());
 // notifications: Hosham asks GM to approve; GM's approval goes back to whoever asked
 const gmIds = () =>
   (typeof users === "function" ? users() : []).filter((u) => /^(gm|المدير العام)$/i.test(String(u.name || "").trim())).map((u) => u.id);

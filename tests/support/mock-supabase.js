@@ -25,7 +25,8 @@
     if(t==="profiles"||t==="settings"||t==="sites") return true;
     if(t==="site_fin"||t==="backups"||t==="docs") return R==="admin"; if(t==="marks") return R!=="buyer";
     if(t==="doc_counters") return R==="admin";
-    if(t==="payroll"||t==="pay_approvals") return (window.__cuEditors||["هشام","GM"]).includes(name());
+    if(t==="payroll"||t==="pay_approvals") return (window.__cuEditors||["هشام","GM"]).includes(name())||!!(me().data||{}).permPay;
+    if(t==="emp_docs") return (window.__cuEditors||["هشام","GM"]).includes(name())||!!(me().data||{}).permDocs;
     if(t==="app_meta") return true; if(t==="app_errors") return (window.__cuEditors||["هشام","GM"]).includes(name());
     if(t==="custody") return R==="admin"||r.created_by===session.user.id||[r.data.by,r.data.to,r.data.holder].includes(name());
     return false; };
@@ -33,7 +34,8 @@
     if(t==="sites") return op==="delete"?R==="admin":R!=="buyer";
     if(t==="site_fin"||t==="settings") return R==="admin"; if(t==="marks") return R!=="buyer";
     if(t==="docs") return R==="admin"&&op!=="delete";
-    if(t==="payroll") return (window.__cuEditors||["هشام","GM"]).includes(name()); if(t==="pay_approvals") return false;
+    if(t==="payroll") return (window.__cuEditors||["هشام","GM"]).includes(name())||!!(me().data||{}).permPay; if(t==="pay_approvals") return false;
+    if(t==="emp_docs") return (window.__cuEditors||["هشام","GM"]).includes(name())||!!(me().data||{}).permDocs;
     if(t==="custody") return R==="admin"||((r.created_by===session.user.id)&&kind(r.data)==="exp");
     return false; };
   const listeners=new Set();
@@ -145,7 +147,7 @@
       if(b.action==="setPin"){ const self=b.id===caller.id; if(!self&&caller.role!=="admin") return R({error:"forbidden"},403); const P=DB.profiles[b.id]; mk(b.id,b.pin); P.data={...P.data,mustChange:!self}; delete P.data.pwReset; save(); notify("profiles","UPDATE",{id:b.id,data:{}}); return R({ok:true}); }
       if(caller.role!=="admin") return R({error:"forbidden"},403);
       if(b.action==="create"){ if(Object.values(DB.profiles).some(p=>p.name===b.name)) return R({error:"name exists"},409); const id="n"+Date.now().toString(36); DB.profiles[id]={id,auth_id:mk(id,b.pin),name:b.name,role:b.role,data:{mustChange:true}}; save(); return R({ok:true,id}); }
-      if(b.action==="update"){ const P=DB.profiles[b.id]; if(b.role!==undefined){ if(b.id===caller.id) return R({error:"own role"},400); P.role=b.role; } ["canBackup","notifyLow","notifySalary"].forEach(k=>{ if(b[k]!==undefined) P.data={...P.data,[k]:!!b[k]}; }); save(); return R({ok:true}); }
+      if(b.action==="update"){ const P=DB.profiles[b.id]; if(b.role!==undefined){ if(b.id===caller.id) return R({error:"own role"},400); P.role=b.role; } ["canBackup","notifyLow","notifySalary","permDocs","permPay"].forEach(k=>{ if(b[k]!==undefined) P.data={...P.data,[k]:!!b[k]}; }); save(); return R({ok:true}); }
       if(b.action==="delete"){ const P=DB.profiles[b.id]; delete DB.users[em(b.id)]; delete DB.profiles[b.id]; save(); return R({ok:true}); }
       return R({error:"unknown"},400); }
     if(u.includes("/functions/v1/")) return R({error:"mock"},404);

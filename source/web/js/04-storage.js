@@ -670,6 +670,14 @@ async function boot() {
         },
         () => {},
       );
+      // employee documents (perms-setup.sql): the server shows them only to those with the right
+      db.collection("emp_docs").onSnapshot(
+        (q) => {
+          edMerge(q.docs);
+          if (S.view !== "empdocs" || !document.activeElement || !document.activeElement.matches("input,textarea,select")) render();
+        },
+        () => {},
+      );
       db.collection("pay_approvals").onSnapshot(
         (q) => {
           payMergeAppr(q.docs);

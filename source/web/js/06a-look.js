@@ -130,7 +130,7 @@ function bottomNav() {
       ? "cust"
       : S.view === "docs"
         ? "docs"
-        : S.view === "pay" || S.view === "ppl" || S.view === "empdocs"
+        : S.view === "pay" || S.view === "ppl" || S.view === "empdocs" || S.view === "adv"
           ? "ppl"
           : S.view === "settings"
             ? "settings"

@@ -696,3 +696,16 @@ body.with-nav .toast{bottom:calc(88px + env(safe-area-inset-bottom,0px))!importa
 .ppltile .pt-t{font-size:16px}
 .pt-badge{position:absolute;top:10px;inset-inline-start:10px;background:var(--bad);color:#fff;border-radius:10px;padding:1px 8px;font-size:12px}
 .pt-badge.warn{background:var(--warn)}
+.ppltile.pptwide{grid-column:1 / -1;flex-direction:row;justify-content:center;gap:14px;min-height:0;padding:14px}
+.ppltile.pptwide .pt-ic{margin:0}
+.pt-txt{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:start}
+.pt-adv{background:#FAEEDA;color:#854F0B}
+@media (prefers-color-scheme:dark){.pt-adv{background:#633806;color:#FAC775}}
+.advnew{display:flex;flex-direction:column;gap:10px}
+.advprev{background:var(--surface-2);border-radius:8px;padding:8px 10px}
+.advrow{display:block;padding:0}
+.advhead{display:flex;flex-direction:column;align-items:stretch;gap:6px;width:100%;text-align:start;background:none;border:0;padding:12px;color:var(--fg);cursor:pointer}
+.advbar{display:block;height:6px;border-radius:3px;background:color-mix(in srgb,var(--warn) 18%,transparent)}
+.advbar i{display:block;height:6px;border-radius:3px;background:var(--warn)}
+.advdet{padding:0 12px 12px;display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--line)}
+.advdet .advline{display:flex;flex-direction:column;gap:4px;padding-top:8px}

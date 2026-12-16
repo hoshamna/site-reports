@@ -1104,6 +1104,36 @@ app.addEventListener("change", (e) => {
     render();
   }
 });
+// one advance: taken from the custody now, deducted from the salary from next month's sheet, in N equal instalments
+function payAdvRecord(s, v, N) {
+    const k = ym(+today().slice(0, 4), +today().slice(5, 7));
+    const k2 = nextMonth(k);
+    const x = {
+      id: uid(),
+      kind: "exp",
+      by: cuMe,
+      holder: "main",
+      hv: 2,
+      target: "gen",
+      cat: "salary",
+      pay: "cash",
+      supplier: s.name,
+      amount: v,
+      date: today(),
+      desc: `${tr("سلفة")} — ${s.name}${N > 1 ? ` (${N} ${tr("أقساط")})` : ""}`,
+      salEmp: s.id,
+      salMonth: k2,
+      salInstN: N,
+      salAdv: 1,
+      ok: true,
+      fileId: null,
+      fileType: null,
+      createdAt: Date.now(),
+    };
+    S.cu[x.id] = x;
+    cuPut(x, true);
+    toast(`✓ ${tr("سُجّلت سلفة")} ${money(v)} — ${s.name}${N > 1 ? ` · ${N} × ${money(advSched(x)[k2])}` : ""}`);
+}
 app.addEventListener("click", async (e) => {
   const b = e.target.closest("[data-act]");
   if (!b) return;
@@ -1193,35 +1223,38 @@ app.addEventListener("click", async (e) => {
       toast(tr("اكتب اسمك أولاً"));
       return;
     }
-    const k = ym(+today().slice(0, 4), +today().slice(5, 7));
-    const N = Math.min(24, Math.max(1, parseInt((document.getElementById("pay-advn") || {}).value) || 1)),
-      k2 = nextMonth(k);
-    const x = {
-      id: uid(),
-      kind: "exp",
-      by: cuMe,
-      holder: "main",
-      hv: 2,
-      target: "gen",
-      cat: "salary",
-      pay: "cash",
-      supplier: s.name,
-      amount: v,
-      date: today(),
-      desc: `${tr("سلفة")} — ${s.name}${N > 1 ? ` (${N} ${tr("أقساط")})` : ""}`,
-      salEmp: s.id,
-      salMonth: k2,
-      salInstN: N,
-      salAdv: 1,
-      ok: true,
-      fileId: null,
-      fileType: null,
-      createdAt: Date.now(),
-    };
-    S.cu[x.id] = x;
-    cuPut(x, true);
+    const N = Math.min(24, Math.max(1, parseInt((document.getElementById("pay-advn") || {}).value) || 1));
+    payAdvRecord(s, v, N);
     S.payAdv = null; S.payAdvAmt = ""; S.payAdvN = "";
-    toast(`✓ ${tr("سُجّلت سلفة")} ${money(v)} — ${s.name}${N > 1 ? ` · ${N} × ${money(advSched(x)[k2])}` : ""}`);
+    render();
+  } else if (a === "payadvpg") {
+    e.preventDefault();
+    S.view = "adv";
+    S.advOpen = null;
+    render();
+    window.scrollTo(0, 0);
+  } else if (a === "payadvback") {
+    S.view = "ppl";
+    render();
+    window.scrollTo(0, 0);
+  } else if (a === "payadvn") {
+    S.advN = b.dataset.n;
+    render();
+  } else if (a === "payadvemp") {
+    S.advOpen = S.advOpen === b.dataset.id ? null : b.dataset.id;
+    render();
+  } else if (a === "payadvnew") {
+    const s = staffById((document.getElementById("adv-emp") || {}).value),
+      v = r2p((document.getElementById("adv-amt") || {}).value),
+      N = advNOf();
+    if (!s) return toast(tr("اختر الموظف"));
+    if (!(v > 0)) return toast(tr("اكتب مبلغ السلفة"));
+    if (!cuMe) return toast(tr("اكتب اسمك أولاً"));
+    payAdvRecord(s, v, N);
+    S.advAmt = "";
+    S.advEmp = "";
+    S.advN = "1";
+    S.advOpen = s.id;
     render();
   } else if (a === "payfeeok") {
     const R = S.payRead || {};

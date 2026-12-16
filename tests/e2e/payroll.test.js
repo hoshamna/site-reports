@@ -193,3 +193,31 @@ test("payroll: before payroll-setup.sql is run, it keeps working from the settin
   assert.equal(await app.eval(() => __T.S.settings.staff.length), 1);
   assert.deepEqual(app.errors, []);
 });
+
+test("advances page: from the employees section, a new advance in 3 instalments, the schedule shown, listed with the next instalment", async (t) => {
+  const app = await openApp({ routes: libRoutes, init: () => { setTimeout(() => { window.__mockDB().custody = {}; }, 0); } });
+  t.after(() => app.close()); const { page } = app;
+  await app.login("هشام", "1234");
+  await app.page.waitForFunction(() => __T.S.payDb !== null, null, { timeout: 15000 });
+  await page.click('[data-act="pplopen"]'); await page.waitForTimeout(200);
+  await page.click('[data-act="payopen"]'); await page.waitForTimeout(200);
+  await page.fill("#staff-new", "Ahmed"); await page.fill("#staff-sal", "3000"); await page.click('[data-act="staffadd"]'); await page.waitForTimeout(300);
+  await page.click('[data-act="payback"]'); await page.waitForTimeout(200);
+  assert.match(await page.locator('[data-act="payadvpg"]').innerText(), /لا سلف قائمة/);
+  await page.click('[data-act="payadvpg"]'); await page.waitForTimeout(200);
+  const id = await app.eval(() => __T.PS().staff[0].id);
+  await page.selectOption("#adv-emp", id);
+  await page.fill("#adv-amt", "1500");
+  await page.click('[data-act="payadvn"][data-n="3"]');
+  assert.equal(await page.inputValue("#adv-amt"), "1500", "the amount kept");
+  assert.match(await page.locator("#adv-prev").innerText(), /500.*500.*500/s);
+  await page.click('[data-act="payadvnew"]'); await page.waitForTimeout(400);
+  const x = await app.eval(() => Object.values(__T.S.cu).find((y) => y.salAdv));
+  assert.equal(x.amount, 1500); assert.equal(x.salInstN, 3); assert.equal(x.salEmp, id);
+  const row = await page.locator(".advrow").innerText();
+  assert.match(row, /Ahmed/); assert.match(row, /1,500/); assert.match(row, /القادم.*500/s);
+  assert.equal(await page.locator('.advdet [data-act="payskip"]').count(), 1, "opened after recording, with postpone");
+  await page.click('[data-act="payadvback"]'); await page.waitForTimeout(200);
+  assert.match(await page.locator('[data-act="payadvpg"]').innerText(), /1,500/);
+  assert.deepEqual(app.errors, []);
+});

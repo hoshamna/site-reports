@@ -80,6 +80,8 @@ function render() {
     app.innerHTML = payView();
   } else if (S.view === "srep" && isAdmin()) {
     app.innerHTML = srepView();
+  } else if (S.view === "adv" && payCan()) {
+    app.innerHTML = advView();
   } else if (S.view === "ppl" && pplCan()) {
     app.innerHTML = pplView();
   } else if (S.view === "empdocs" && hasPerm("docs")) {

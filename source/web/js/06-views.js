@@ -776,31 +776,55 @@ function tSubs(s) {
    ).join("")}</div>
    <div class="row"><button class="primary" data-act="addsub">+ ${tr("تقديم جديد")}</button></div></div>`;
 }
+const SNAG_BY = [
+  ["cons", "الاستشاري"],
+  ["client", "العميل"],
+  ["int", "داخلي"],
+];
+const isSnag = (x) => x.kind === "snag";
 function tIssues(s) {
   s.issues = s.issues || [];
-  const open = s.issues.filter((x) => x.status !== "done").length;
-  return `<div class="panel"><div class="row" style="justify-content:space-between"><h2>المشاكل الفنية</h2>${open ? `<span class="chip ex">مفتوحة <span class="num">${open}</span></span>` : ""}</div>
-  <p class="small muted" style="margin:0">سجّل أي مشكلة في الموقع مع واجهتها وصورتها، وغيّر حالتها عند حلها. تظهر كلها في تقرير الأعمال.</p>
+  const f = S.issF || "all",
+    snags = s.issues.filter(isSnag),
+    sOpen = snags.filter((x) => x.status !== "done").length,
+    open = s.issues.filter((x) => !isSnag(x) && x.status !== "done").length,
+    L = s.issues.map((x, i) => ({ x, i })).filter((o) => f === "all" || (f === "snag") === isSnag(o.x)),
+    fb = (k, l) => `<button class="${f === k ? "primary" : "ghost"} small" data-act="issf" data-k="${k}">${l}</button>`;
+  return `<div class="panel"><div class="row" style="justify-content:space-between"><h2>المشاكل وملاحظات التسليم</h2>${open ? `<span class="chip ex">مشاكل مفتوحة <span class="num">${open}</span></span>` : ""}</div>
+  ${snags.length ? `<div class="notice small"><span>📋 ملاحظات التسليم: <b class="num">${sOpen}</b> مفتوحة / <b class="num">${snags.length - sOpen}</b> مقفلة${sOpen ? "" : " — ✓ كلها مقفلة، جاهز للتسليم"}</span></div>` : ""}
+  <p class="small muted" style="margin:0">المشكلة الفنية: أي مشكلة في الموقع. ملاحظة التسليم: ما يطلبه الاستشاري أو العميل قبل الاستلام، ولا تُقفل إلا بصورة بعد الإصلاح.</p>
+  ${s.issues.length ? `<div class="row" style="gap:6px">${fb("all", "الكل")}${fb("snag", "ملاحظات التسليم")}${fb("issue", "المشاكل الفنية")}</div>` : ""}
   ${
-    s.issues.length
-      ? `<div class="list">${s.issues
-          .map(
-            (x, i) => `<div class="entry">
+    L.length
+      ? `<div class="list">${L.map(
+          ({ x, i }) => `<div class="entry ${isSnag(x) ? "snag" : ""}">
+    <div class="full row" style="justify-content:space-between"><b>${isSnag(x) ? "📋 ملاحظة تسليم" : "⚠️ مشكلة فنية"}</b><span class="chip ${x.status === "done" ? "done" : "ex"}">${x.status === "done" ? (isSnag(x) ? "مقفلة" : "تم الحل") + (x.doneDate ? ` <span class="num">${esc(x.doneDate)}</span>` : "") : "مفتوحة"}</span></div>
     <label>التاريخ<input id="is-${x.id}-d" data-is="${i}.date" type="date" value="${esc(x.date)}"></label>
+    <label>النوع<select id="is-${x.id}-k" data-is="${i}.kind"><option value="issue" ${isSnag(x) ? "" : "selected"}>مشكلة فنية</option><option value="snag" ${isSnag(x) ? "selected" : ""}>ملاحظة تسليم</option></select></label>
     <label>الواجهة<select id="is-${x.id}-f" data-is="${i}.face"><option value="">عام</option>${usedFaces(S.sites[S.cur])
       .map(([k, l]) => `<option value="${k}" ${x.face === k ? "selected" : ""}>${l}</option>`)
       .join("")}</select></label>
-    <label class="full">وصف المشكلة<textarea id="is-${x.id}-t" data-is="${i}.text" placeholder="مثال: فتحة الشباك أكبر من المقاس، الزجاج مكسور، تأخر توريد…">${esc(x.text)}</textarea></label>
+    <label>المكان<input id="is-${x.id}-l" data-is="${i}.loc" value="${esc(x.loc || "")}" placeholder="الطابق الأول · غرفة النوم · W-07"></label>
+    <label class="full">${isSnag(x) ? "الملاحظة" : "وصف المشكلة"}<textarea id="is-${x.id}-t" data-is="${i}.text" placeholder="${isSnag(x) ? "مثال: خدش في الزجاج، سيليكون ناقص، السحاب ثقيل…" : "مثال: فتحة الشباك أكبر من المقاس، الزجاج مكسور، تأخر توريد…"}">${esc(x.text)}</textarea></label>
+    ${isSnag(x) ? `<label>طلبها<select id="is-${x.id}-b" data-is="${i}.by">${SNAG_BY.map(([k, l]) => `<option value="${k}" ${(x.by || "cons") === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>` : ""}
     <label>المسؤول / الإجراء<input id="is-${x.id}-a" data-is="${i}.action" value="${esc(x.action || "")}"></label>
-    <label>الحالة<select id="is-${x.id}-s" data-is="${i}.status"><option value="open" ${x.status !== "done" ? "selected" : ""}>مفتوحة</option><option value="done" ${x.status === "done" ? "selected" : ""}>تم الحل</option></select></label>
-    <div class="full row">${x.fileId ? `<img class="inv" src="${blobUrl(x.fileId)}" alt="صورة المشكلة" data-act="viewdoc" data-k="img" data-id="${x.fileId}" style="cursor:zoom-in">` : ""}
-      <button data-act="addiss" data-cam="1" data-id="${x.id}">📷 تصوير</button><button data-act="addiss" data-id="${x.id}">${x.fileId ? "تغيير الصورة" : "من المعرض"}</button>
-      <button class="ghost danger ${S.armed === x.id ? "armed" : ""}" data-act="deliss" data-id="${x.id}">${S.armed === x.id ? "تأكيد الحذف" : "حذف"}</button></div></div>`,
-          )
-          .join("")}</div>`
-      : `<div class="empty">لا توجد مشاكل فنية مسجّلة.</div>`
+    <label>الحالة<select id="is-${x.id}-s" data-is="${i}.status"><option value="open" ${x.status !== "done" ? "selected" : ""}>مفتوحة</option><option value="done" ${x.status === "done" ? "selected" : ""}>${isSnag(x) ? "مقفلة (تم الإصلاح)" : "تم الحل"}</option></select></label>
+    <div class="full row" style="gap:10px;align-items:flex-start;flex-wrap:wrap">
+      <div style="display:flex;flex-direction:column;gap:4px"><span class="small muted">${isSnag(x) ? "قبل" : "الصورة"}</span>${x.fileId ? `<img class="inv" src="${blobUrl(x.fileId)}" alt="صورة قبل" data-act="viewdoc" data-k="img" data-id="${x.fileId}" style="cursor:zoom-in">` : ""}
+        <div class="row" style="gap:4px"><button class="small" data-act="addiss" data-cam="1" data-id="${x.id}">📷 تصوير</button><button class="small" data-act="addiss" data-id="${x.id}">${x.fileId ? "تغيير" : "المعرض"}</button></div></div>
+      ${
+        isSnag(x)
+          ? `<div style="display:flex;flex-direction:column;gap:4px"><span class="small muted">بعد الإصلاح</span>${x.afterId ? `<img class="inv" src="${blobUrl(x.afterId)}" alt="صورة بعد الإصلاح" data-act="viewdoc" data-k="img" data-id="${x.afterId}" style="cursor:zoom-in">` : ""}
+        <div class="row" style="gap:4px"><button class="small" data-act="addissa" data-cam="1" data-id="${x.id}">📷 تصوير</button><button class="small" data-act="addissa" data-id="${x.id}">${x.afterId ? "تغيير" : "المعرض"}</button></div></div>`
+          : ""
+      }</div>
+    <div class="full"><button class="ghost danger small ${S.armed === x.id ? "armed" : ""}" data-act="deliss" data-id="${x.id}">${S.armed === x.id ? "تأكيد الحذف" : "حذف"}</button></div></div>`,
+        ).join("")}</div>`
+      : `<div class="empty">${f === "snag" ? "لا توجد ملاحظات تسليم." : "لا توجد مشاكل فنية مسجّلة."}</div>`
   }
-  <div class="row"><button class="primary" data-act="newiss">+ مشكلة فنية</button></div></div>`;
+  <div class="row"><button class="primary" data-act="newiss">+ مشكلة فنية</button><button class="primary" data-act="newsnag">+ ملاحظة تسليم</button>${
+    snags.length ? `<button class="${S.busy === "snag" ? "busy" : ""}" data-act="pdf" data-kind="snag" ${S.busy ? "disabled" : ""}>📄 ${S.busy === "snag" ? "جارٍ التجهيز…" : "تقرير التسليم PDF"}</button>` : ""
+  }</div></div>`;
 }
 function tItems(s) {
   return `<div class="panel"><h2>مطلوبات الموقع</h2><p class="small muted" style="margin:0">اكتب العدد المطلوب لكل بند، ثم سجّل ما تم إنجازه في كل مرحلة.</p>
@@ -884,7 +908,7 @@ function ipcHtml(s) {
     <label>${tr("مدة الصيانة (شهور)")}<input id="f-maintMonths" data-f="maintMonths" type="number" inputmode="numeric" min="0" max="60" value="${esc(s.maintMonths ?? "")}" placeholder="12"></label>
     <label>${tr("تاريخ التسليم")}<input id="f-handoverDate" data-f="handoverDate" type="date" value="${esc(s.handoverDate || "")}"></label>
    </div>
-   ${R ? `<div class="notice small">${tr("المحتجز حتى الآن")} <b class="num">${money(I.ret)}</b> · ${tr("يُسترد")} ${retLabel(s)}${retIsDue(s) ? ` — <b>${tr("حان موعده")}</b>` : ""}</div>` : ""}
+   ${R ? `<div class="notice small"><span>${tr("المحتجز حتى الآن")} <b class="num">${money(I.ret)}</b> · ${tr("يُسترد")} ${retLabel(s)}${retIsDue(s) ? ` — <b>${tr("حان موعده")}</b>` : ""}</span></div>` : ""}
    <div class="small">
     <b>${tr("المستخلص رقم")} <span class="num">${I.no}</span></b>
     ${line(tr("المنجز حتى الآن (حسب نسبة إنجاز كل عمل)"), money(I.cum))}

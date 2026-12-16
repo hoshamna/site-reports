@@ -287,7 +287,7 @@ async function makePdf(s, kind) {
   const imgs = {};
   const ids = [
     kind === "work" ? s.coverId : null,
-    ...(kind !== "work" ? [] : (s.issues || []).map((x) => x.fileId)),
+    ...(kind !== "work" && kind !== "snag" ? [] : (s.issues || []).flatMap((x) => [x.fileId, kind === "snag" ? x.afterId : null])),
     ...floors(s).flatMap((fl) => [fl.fileId, ...FACES.map(([k]) => fl.faces[k].fileId)]),
     ...s.photos.map((p) => p.fileId),
     ...(kind === "pur" ? s.purchases.filter((p) => p.fileType === "image").map((p) => p.fileId) : []),
@@ -308,7 +308,7 @@ async function makePdf(s, kind) {
       ${logo ? `<img class="lhlogo" src="${logo}">` : `<div class="lhmono">${esc([...String(co.companyEn || co.company || "A")][0])}</div>`}</div>`
   }
     <div class="lhband"></div>
-    <div class="lhtitle"><h1>${kind === "trn" ? `خطاب تسليم <bdi dir="ltr">${trnNo}</bdi>` : kind === "ipc" ? `مستخلص رقم <span class="num">${I.no}</span>` : kind === "fin" ? "التقرير المالي" : kind === "pur" ? "التقرير الداخلي" : "تقرير الأعمال"}: ${U(s.name)}</h1><div class="lhdate">تاريخ التقرير <b class="num">${today()}</b></div></div></div>`);
+    <div class="lhtitle"><h1>${kind === "snag" ? "تقرير ملاحظات التسليم" : kind === "trn" ? `خطاب تسليم <bdi dir="ltr">${trnNo}</bdi>` : kind === "ipc" ? `مستخلص رقم <span class="num">${I.no}</span>` : kind === "fin" ? "التقرير المالي" : kind === "pur" ? "التقرير الداخلي" : "تقرير الأعمال"}: ${U(s.name)}</h1><div class="lhdate">تاريخ التقرير <b class="num">${today()}</b></div></div></div>`);
   {
     // one row each for client, consultant and engineer (name with phone): long English names keep a whole line and read left to right
     const ph = String(s.engPhone || "").replace(/\s+/g, ""),
@@ -320,7 +320,22 @@ async function makePdf(s, kind) {
     ${wide("العميل", U(s.client || "—"))}${wide("الاستشاري", U(s.consultant || "—"))}
     <div class="wide"><span>المهندس</span><bdi dir="auto">${U(s.engineer || "—")}</bdi>${phone ? ` <span class="sep">·</span> <bdi dir="ltr" class="num">${U(phone)}</bdi>` : ""}</div></div></div>`);
   }
-  if (kind === "trn") {
+  if (kind === "snag") {
+    // delivery notes: each with its photo before and after the repair, for the consultant to confirm and sign
+    const SN = (s.issues || []).filter(isSnag),
+      op = SN.filter((x) => x.status !== "done").length,
+      BY = { cons: "الاستشاري", client: "العميل", int: "داخلي" };
+    blocks.push(`<div class="rb"><h2>ملاحظات التسليم — مقفلة <span class="num">${SN.length - op}</span> من <span class="num">${SN.length}</span>${op ? ` · مفتوحة <span class="num">${op}</span>` : ""}</h2><table><tr><th>#</th><th>الملاحظة</th><th>المكان</th><th>طلبها</th><th>التاريخ</th><th>الحالة</th></tr>
+    ${SN.map((x, i) => `<tr><td class="num">${i + 1}</td><td>${U(x.text || "—")}</td><td>${U([faceName(x.face), x.loc].filter(Boolean).join(" · ") || "—")}</td><td>${BY[x.by || "cons"]}</td><td class="num">${U(x.date || "")}</td><td><span class="chip ${x.status === "done" ? "done" : "bad"}">${x.status === "done" ? `مقفلة <span class="num">${U(x.doneDate || "")}</span>` : "مفتوحة"}</span></td></tr>`).join("")}</table></div>`);
+    SN.forEach((x, i) => {
+      if (!x.fileId && !x.afterId) return;
+      blocks.push(`<div class="rb"><h3 style="margin:0 0 6px"><span class="num">${i + 1}</span>. ${U(x.text || "")}</h3><div class="ph">
+      <figure>${x.fileId ? `<img src="${imgs[x.fileId]}">` : `<div style="height:120px;display:flex;align-items:center;justify-content:center;background:#f1f5f6">—</div>`}<figcaption>قبل</figcaption></figure>
+      <figure>${x.afterId ? `<img src="${imgs[x.afterId]}">` : `<div style="height:120px;display:flex;align-items:center;justify-content:center;background:#f1f5f6">لم يُصلح بعد</div>`}<figcaption>بعد الإصلاح</figcaption></figure></div></div>`);
+    });
+    blocks.push(`<div class="rb"><div style="display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin-top:10px;font-size:13px">
+    ${["أصيل للألمنيوم والزجاج — الاسم والتوقيع", "الاستشاري — تأكيد الإقفال: الاسم والتوقيع والتاريخ"].map((t) => `<div style="border:1px solid #d6e9dc;border-radius:8px;padding:10px;height:80px">${t}</div>`).join("")}</div></div>`);
+  } else if (kind === "trn") {
     // transmittal letter sent with a submittal: what is sent, for what, and a receipt to sign
     const KN = { sd: "Shop Drawing — شوب درويننق", ms: "Sample — عينة", mat: "Material Submittal — اعتماد مادة", other: "Other — أخرى" };
     blocks.push(`<div class="rb"><table>
@@ -666,7 +681,7 @@ async function makePdf(s, kind) {
   }
   rep.innerHTML = "";
   const fname =
-    `${kind === "trn" ? `Transmittal ${trnNo}` : kind === "ipc" ? `${tr("مستخلص")} ${I.no}` : tr(kind === "fin" ? "التقرير المالي" : kind === "pur" ? "التقرير الداخلي" : "تقرير الأعمال")} ${s.name} ${today()}.pdf`.replace(
+    `${kind === "snag" ? tr("ملاحظات التسليم") : kind === "trn" ? `Transmittal ${trnNo}` : kind === "ipc" ? `${tr("مستخلص")} ${I.no}` : tr(kind === "fin" ? "التقرير المالي" : kind === "pur" ? "التقرير الداخلي" : "تقرير الأعمال")} ${s.name} ${today()}.pdf`.replace(
       /[\\/:*?"<>|]/g,
       "-",
     );

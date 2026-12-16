@@ -56,7 +56,17 @@ app.addEventListener("input", (e) => {
     return;
   } else if (t.dataset.u) setPath(s.purchases, t.dataset.u, v);
   else if (t.dataset.ph) setPath(s.photos, t.dataset.ph, v);
-  else if (t.dataset.is) setPath(s.issues, t.dataset.is, v);
+  else if (t.dataset.is) {
+    const x = s.issues[+t.dataset.is.split(".")[0]];
+    // a delivery note (snag) is closed only with a photo after the repair
+    if (/\.status$/.test(t.dataset.is) && v === "done" && x && isSnag(x) && !x.afterId) {
+      t.value = "open";
+      toast("التقط صورة «بعد الإصلاح» أولاً ثم أقفل الملاحظة");
+      return;
+    }
+    setPath(s.issues, t.dataset.is, v);
+    if (/\.status$/.test(t.dataset.is) && x) x.doneDate = v === "done" ? today() : "";
+  }
   else if (t.dataset.sc) setPath(s.schedule, t.dataset.sc, t.type === "checkbox" ? t.checked : v);
   else if (t.dataset.scp && /\.in$/.test(t.dataset.scp)) {
     // the «counted» tick: kept as out = true only when removed
@@ -1313,10 +1323,24 @@ app.addEventListener("click", async (e) => {
       const el = document.querySelector("[data-is='0.text']");
       el && el.focus();
     }, 50);
+  } else if (a === "issf") {
+    S.issF = b.dataset.k;
+    render();
+  } else if (a === "newsnag") {
+    s.issues = s.issues || [];
+    s.issues.unshift({ id: uid(), kind: "snag", by: "cons", date: today(), face: "", loc: "", text: "", action: "", status: "open", fileId: null, afterId: null });
+    if (S.issF === "issue") S.issF = "all";
+    save(s);
+    render();
+    setTimeout(() => {
+      const el = document.querySelector("[data-is='0.text']");
+      if (el) el.focus();
+    }, 50);
   } else if (a === "deliss")
     arm(id, () => {
       const x = s.issues.find((y) => y.id === id);
       dropAsset(x && x.fileId);
+      dropAsset(x && x.afterId);
       s.issues = s.issues.filter((y) => y.id !== id);
       save(s);
     });
@@ -1340,7 +1364,7 @@ app.addEventListener("click", async (e) => {
       s.photos = s.photos.filter((x) => x.id !== id);
       save(s);
     });
-  else if (a === "cover" || a === "inv" || a === "addph" || a === "chq" || a === "addquote" || a === "addiss") {
+  else if (a === "cover" || a === "inv" || a === "addph" || a === "chq" || a === "addquote" || a === "addiss" || a === "addissa") {
     const files = await pickFiles(
       a === "inv" || a === "chq" || a === "addquote" ? "image/*,application/pdf" : "image/*",
       a === "addph" || a === "addquote",
@@ -1383,6 +1407,12 @@ app.addEventListener("click", async (e) => {
         } else if (a === "addquote") {
           s.quotes = s.quotes || [];
           s.quotes.push({ id: uid(), fileId: r.id, fileType: r.type });
+        } else if (a === "addissa") {
+          const is = s.issues.find((x) => x.id === id);
+          if (is) {
+            dropAsset(is.afterId);
+            is.afterId = r.id;
+          }
         } else if (a == "addiss") {
           const is = s.issues.find((x) => x.id === id);
           if (is) {

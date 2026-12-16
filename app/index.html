@@ -2703,6 +2703,7 @@ Object.entries({
   "انتهت — ابدأ التجديد وارفع الصورة الجديدة": "Ended — start the renewal and upload the new picture",
   "هذه الصورة للوجه الخلفي، ستُحفظ في خانة الخلفي.": "This picture is the back side; it goes in the back slot.",
   "ملف PDF واحد": "One PDF file",
+  محفوظة: "Saved",
   "الملفات الأصلية": "Original files",
   "الصور بدقتها الأصلية بلا ضغط. «الملفات الأصلية» يرسل كل صورة بامتدادها وحجمها كما رُفعت.": "Pictures at full resolution, uncompressed. «Original files» sends each picture with its own type and size, as uploaded.",
   "ملف PDF جاهز.": "The PDF is ready.",
@@ -15337,7 +15338,7 @@ function empView(id) {
      .join("")}</div></div>
    <div class="panel" style="gap:12px">
     <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:nowrap"><span><b style="font-size:17px">${tr(docLabel(cur, d))}</b><br><span class="small muted">${cur === "eid" ? tr("وجهان: أمامي وخلفي") : cur === "pass" ? tr("صفحة البيانات فقط") : tr("صفحة واحدة")}</span></span>
-     ${n0 != null ? `<span style="min-width:62px;height:62px;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;background:${bg};color:${COLS[c][2]};border:3px solid ${fg};flex:none"><b class="num" style="font-size:19px;line-height:1">${Math.abs(n0)}</b><span style="font-size:10px">${n0 < 0 ? tr("يوم تأخير") : tr("يوماً باقية")}</span></span>` : `<span class="chip">${tr("لم تُسجّل")}</span>`}</div>
+     ${n0 != null ? `<span style="min-width:62px;height:62px;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;background:${bg};color:${COLS[c][2]};border:3px solid ${fg};flex:none"><b class="num" style="font-size:19px;line-height:1">${Math.abs(n0)}</b><span style="font-size:10px">${n0 < 0 ? tr("يوم تأخير") : tr("يوماً باقية")}</span></span>` : `<span class="chip ${d.fileId ? "done" : ""}">${d.fileId ? "✓ " + tr("محفوظة") : tr("لم تُسجّل")}</span>`}</div>
     ${
       cur === "eid"
         ? `<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px"><div style="display:flex;flex-direction:column;gap:6px">${slotBox(d.fileId, d.fileType, tr("الوجه الأمامي"), "1.586")}<div class="row" style="gap:4px">${up("edfile", tr("الأمامي"))}</div></div>
@@ -15367,7 +15368,7 @@ function edReviewSheet() {
     f = R.f;
   const list = edList();
   const fld = (k, l, type, dir) => `<label>${tr(l)}<input id="edr-${k}" data-edr="${k}" ${type ? `type="${type}"` : ""} ${dir ? `dir="${dir}"` : ""} value="${esc(f[k] || "")}"></label>`;
-  return `<div class="sheet" role="dialog" aria-label="${tr("مراجعة الوثيقة")}"><div class="row" style="justify-content:space-between"><h3>🔎 ${tr("راجع ما قُرئ")} — ${tr(docLabel(R.kind, {}))}</h3><button class="ghost" data-act="edrevx" aria-label="${tr("إغلاق")}">✕</button></div>
+  return `<div class="sheet" role="dialog" aria-label="${tr("مراجعة الوثيقة")}"><div class="row" style="justify-content:space-between"><h3>🔎 ${tr("راجع ما قُرئ")} — ${tr(docLabel(R.kind, ((S.ed[R.emp] || {}).docs || {})[R.kind]))}</h3><button class="ghost" data-act="edrevx" aria-label="${tr("إغلاق")}">✕</button></div>
    ${R.reading ? `<p class="small">${tr("جارٍ قراءة الوثيقة…")}</p>` : R.err ? `<p class="small" style="color:var(--bad)">${esc(R.err)}</p>` : `<p class="small muted" style="margin:0">${tr("صحّح أي خطأ ثم احفظ.")}</p>`}
    ${R.kind === "eid" && R.side === "back" ? `<p class="small" style="margin:0">ℹ️ ${tr("هذه الصورة للوجه الخلفي، ستُحفظ في خانة الخلفي.")}</p>` : ""}
    ${R.share ? `<label>${tr("نوع الوثيقة")}<select data-edr="kind">${DOC_T.map(([k, , l]) => `<option value="${k}" ${R.kind === k ? "selected" : ""}>${tr(l)}</option>`).join("")}</select></label>` : ""}
@@ -15741,8 +15742,25 @@ app.addEventListener("click", async (ev) => {
     const files = await pickFiles("image/*,application/pdf", false);
     CAM = false;
     if (!files.length) return;
+    // the back of the ID, and any document of the user's own kind (a personal photo, a certificate…): kept as it is, nothing to read
+    const own = a === "edfile" && e && !DOC_T.some((x) => x[0] === b.dataset.k);
+    if (own) {
+      b.classList.add("busy");
+      try {
+        const r = await edUpload(files[0]);
+        if (r) {
+          const k = b.dataset.k;
+          e.docs = e.docs || {};
+          e.docs[k] = { ...(e.docs[k] || {}), fileId: r.id, fileType: r.type, fileMime: r.mime, fileExt: r.ext };
+          edSave(id);
+          toast("✓ حُفظت");
+        }
+      } catch (err) {
+        if (!err.shown) toast("تعذر رفع الملف");
+      }
+      return render();
+    }
     if (a === "edback2" && e) {
-      // the back of the ID: kept with it, nothing to read
       b.classList.add("busy");
       try {
         const r = await edUpload(files[0]);

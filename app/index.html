@@ -15312,10 +15312,14 @@ function homeDocsStrip() {
   if (!hasPerm("docs") || !S.edLoaded) return "";
   const D = edDue();
   if (!D.length) return ""; // nothing near: the home screen stays clean
-  const f = D[0],
-    red = f.days < 30,
-    more = D.length - 1;
-  return `<button class="duealert ${red ? "" : "duewarn"}" data-act="edopen" data-id="${esc(f.e.id)}" style="width:100%;text-align:start">🪪 <b>${tr(docLabel(f.k, f.d))} <bdi>${esc(f.e.name || "")}</bdi></b> · <span>${dayTxt(f.days)}</span>${more ? ` · ${tr("و")}<b class="num">${more}</b> ${tr("غيرها")}` : ""}</button>`;
+  // the nearest three by name, one line each; beyond that a count
+  const red = D[0].days < 30,
+    top = D.slice(0, 3),
+    more = D.length - top.length,
+    one = top.length === 1 ? ` data-id="${esc(D[0].e.id)}"` : "";
+  return `<button class="duealert ${red ? "" : "duewarn"}" data-act="edopen"${one} style="width:100%;text-align:start;display:flex;flex-direction:column;gap:4px">${top
+    .map((x) => `<span>🪪 <b>${tr(docLabel(x.k, x.d))} <bdi>${esc(x.e.name || "")}</bdi></b> · <span style="color:var(${x.days < 30 ? "--bad" : "--warn"})">${dayTxt(x.days)}</span></span>`)
+    .join("")}${more ? `<span class="small muted">${tr("و")}<b class="num">${more}</b> ${tr("غيرها")}</span>` : ""}</button>`;
 }
 const chipC = (c) => (c === "r" ? "bad" : c === "y" ? "ex" : c === "g" ? "done" : "");
 

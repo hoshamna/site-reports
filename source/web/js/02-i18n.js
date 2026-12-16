@@ -1153,6 +1153,7 @@ Object.entries({
   "مضى": "Used",
   "من مدتها": "of its term",
   "انتهت — ابدأ التجديد وارفع الصورة الجديدة": "Ended — start the renewal and upload the new picture",
+  "هذه الصورة للوجه الخلفي، ستُحفظ في خانة الخلفي.": "This picture is the back side; it goes in the back slot.",
   الاعتمادات: "Submittals",
   "سجل الاعتمادات": "Submittals log",
   "الشوب درويننق والعينات المقدمة للاستشاري": "Shop drawings and samples sent to the consultant",

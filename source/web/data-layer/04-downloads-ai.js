@@ -92,7 +92,9 @@ const kindOf = (t) =>
         ? "payment"
         : /فاتورة مشتريات/.test(t)
           ? "invoice"
-          : null;
+          : /الهوية الإماراتية|وثيقة رسمية لموظف/.test(t)
+            ? "iddoc"
+            : null;
 async function viaServer(input, opts) {
   const kind = kindOf(String(input));
   if (kind === "notes") {

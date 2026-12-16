@@ -175,6 +175,7 @@ function edReviewSheet() {
   const fld = (k, l, type, dir) => `<label>${tr(l)}<input id="edr-${k}" data-edr="${k}" ${type ? `type="${type}"` : ""} ${dir ? `dir="${dir}"` : ""} value="${esc(f[k] || "")}"></label>`;
   return `<div class="sheet" role="dialog" aria-label="${tr("مراجعة الوثيقة")}"><div class="row" style="justify-content:space-between"><h3>🔎 ${tr("راجع ما قُرئ")} — ${tr(docLabel(R.kind, {}))}</h3><button class="ghost" data-act="edrevx" aria-label="${tr("إغلاق")}">✕</button></div>
    ${R.reading ? `<p class="small">${tr("جارٍ قراءة الوثيقة…")}</p>` : R.err ? `<p class="small" style="color:var(--bad)">${esc(R.err)}</p>` : `<p class="small muted" style="margin:0">${tr("صحّح أي خطأ ثم احفظ.")}</p>`}
+   ${R.kind === "eid" && R.side === "back" ? `<p class="small" style="margin:0">ℹ️ ${tr("هذه الصورة للوجه الخلفي، ستُحفظ في خانة الخلفي.")}</p>` : ""}
    ${R.share ? `<label>${tr("نوع الوثيقة")}<select data-edr="kind">${DOC_T.map(([k, , l]) => `<option value="${k}" ${R.kind === k ? "selected" : ""}>${tr(l)}</option>`).join("")}</select></label>` : ""}
    ${isEid ? `<div class="grid2">${fld("nameAr", "الاسم بالعربي")}${fld("nameEn", "الاسم بالإنجليزي", "", "ltr")}</div>` : ""}
    <div class="grid2">${fld("issue", "تاريخ الإصدار", "date")}${fld("exp", "تاريخ الانتهاء", "date")}</div>
@@ -269,6 +270,7 @@ async function edIntake(file, kind, empId, share) {
     const k = ["eid", "pass", "wp", "res"].includes(d.kind) && (!kind || share) ? d.kind : S.edRev.kind;
     Object.assign(S.edRev, {
       kind: k,
+      side: k === "eid" && d.side === "back" ? "back" : "front",
       f: { nameAr: String(d.nameAr || "").slice(0, 80), nameEn: String(d.nameEn || d.name || "").slice(0, 80), no: String(d.no || "").slice(0, 40), issue: okDate(d.issue), exp: okDate(d.exp), job: String(d.job || "").slice(0, 60) },
     });
     if (!S.edRev.fixed) {
@@ -302,14 +304,16 @@ function edRevSave() {
   const e = S.ed[id];
   e.docs = e.docs || {};
   const old = e.docs[R.kind] || {};
-  e.docs[R.kind] = { ...old, no: f.no || old.no || "", issue: f.issue || old.issue || "", exp: f.exp || old.exp || "", fileId: R.file.id, fileType: R.file.type };
+  // the ID's back read as such goes in the back slot
+  const pic = R.kind === "eid" && R.side === "back" ? { backId: R.file.id, backType: R.file.type } : { fileId: R.file.id, fileType: R.file.type };
+  e.docs[R.kind] = { ...old, no: f.no || old.no || "", issue: f.issue || old.issue || "", exp: f.exp || old.exp || "", ...pic };
   edSave(id);
   S.edRev = null;
   S.edShareFile = null;
   S.edCur = id;
   S.edTab = R.kind;
   render();
-  toast(R.kind === "eid" && !old.backId ? "✓ حُفظت — ارفع الوجه الخلفي للهوية" : "✓ حُفظت الوثيقة");
+  toast(R.kind !== "eid" ? "✓ حُفظت الوثيقة" : R.side === "back" ? (old.fileId ? "✓ حُفظ الوجه الخلفي" : "✓ حُفظ الوجه الخلفي — ارفع الأمامي") : old.backId ? "✓ حُفظت الهوية" : "✓ حُفظت — ارفع الوجه الخلفي للهوية");
 }
 
 /* ---------- PDFs ---------- */

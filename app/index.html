@@ -2702,6 +2702,13 @@ Object.entries({
   "من مدتها": "of its term",
   "انتهت — ابدأ التجديد وارفع الصورة الجديدة": "Ended — start the renewal and upload the new picture",
   "هذه الصورة للوجه الخلفي، ستُحفظ في خانة الخلفي.": "This picture is the back side; it goes in the back slot.",
+  "ملف PDF واحد": "One PDF file",
+  "الملفات الأصلية": "Original files",
+  "الصور بدقتها الأصلية بلا ضغط. «الملفات الأصلية» يرسل كل صورة بامتدادها وحجمها كما رُفعت.": "Pictures at full resolution, uncompressed. «Original files» sends each picture with its own type and size, as uploaded.",
+  "ملف PDF جاهز.": "The PDF is ready.",
+  "الملفات الأصلية جاهزة": "Original files ready",
+  أمامي: "front",
+  خلفي: "back",
   الاعتمادات: "Submittals",
   "سجل الاعتمادات": "Submittals log",
   "الشوب درويننق والعينات المقدمة للاستشاري": "Shop drawings and samples sent to the consultant",
@@ -15390,8 +15397,10 @@ function edDlSheet() {
          (k) => `<label style="flex-direction:row;align-items:center;gap:10px;min-height:44px"><input type="checkbox" data-edsel="${k}" ${D.sel[k] ? "checked" : ""} style="width:22px;height:22px">${tr(docLabel(k, e.docs[k]))}${k === "eid" ? ` <span class="small muted">(${tr("الأمامي والخلفي في صفحة واحدة")})</span>` : ""}</label>`,
        )
        .join("")}
-     <div class="row"><button class="primary big ${S.busy === "edb" ? "busy" : ""}" data-act="edbundle" ${S.busy || !have.some((k) => D.sel[k]) ? "disabled" : ""}>📄 ${S.busy === "edb" ? tr("جارٍ التجهيز…") : tr("ملف PDF")}</button></div>
-     ${S.lastPdf === "edb:" + D.id && window.__lastFile ? `<div class="notice small"><span>✓ ${tr("الملف جاهز.")}</span></div><div class="row">${navigator.canShare ? `<button class="primary big" data-act="sharefile">📤 ${tr("مشاركة (واتساب…)")}</button>` : ""}<button class="big" data-act="dlagain">⬇️ ${tr("تحميل مرة أخرى")}</button></div>` : ""}`
+     <div class="row"><button class="primary big ${S.busy === "edb" ? "busy" : ""}" data-act="edbundle" ${S.busy || !have.some((k) => D.sel[k]) ? "disabled" : ""}>📄 ${S.busy === "edb" ? tr("جارٍ التجهيز…") : tr("ملف PDF واحد")}</button><button class="big ${S.busy === "edo" ? "busy" : ""}" data-act="edorig" ${S.busy || !have.some((k) => D.sel[k]) ? "disabled" : ""}>🖼️ ${tr("الملفات الأصلية")}</button></div>
+     <p class="small muted" style="margin:0">${tr("الصور بدقتها الأصلية بلا ضغط. «الملفات الأصلية» يرسل كل صورة بامتدادها وحجمها كما رُفعت.")}</p>
+     ${S.lastPdf === "edb:" + D.id && window.__lastFile ? `<div class="notice small"><span>✓ ${tr("ملف PDF جاهز.")}</span></div><div class="row">${navigator.canShare ? `<button class="primary big" data-act="sharefile">📤 ${tr("مشاركة (واتساب…)")}</button>` : ""}<button class="big" data-act="dlagain">⬇️ ${tr("تحميل مرة أخرى")}</button></div>` : ""}
+     ${S.lastPdf === "edo:" + D.id && window.__lastFiles ? `<div class="notice small"><span>✓ ${tr("الملفات الأصلية جاهزة")}: <span class="num">${window.__lastFiles.length}</span></span></div><div class="row">${navigator.canShare ? `<button class="primary big" data-act="edshareall">📤 ${tr("مشاركة (واتساب…)")}</button>` : ""}</div>` : ""}`
        : `<p class="small">${tr("لا توجد صور وثائق لهذا الموظف بعد.")}</p>`
    }</div>`;
 }
@@ -15399,6 +15408,25 @@ function edShareSheet() {
   if (!S.edShareFile || S.edRev) return "";
   return `<div class="sheet" role="dialog" aria-label="${tr("وثيقة مشاركة")}"><div class="row" style="justify-content:space-between"><h3>📥 ${tr("وثيقة وصلت من المشاركة")}</h3><button class="ghost" data-act="edsharex" aria-label="${tr("إغلاق")}">✕</button></div>
    <p class="small" style="margin:0">${esc(S.edShareFile.name || "")}</p><div class="row"><button class="primary big" data-act="edsharego">🔎 ${tr("اقرأها وأضفها")}</button></div></div>`;
+}
+
+/* ---------- keeping documents as they are: no shrinking, same file type ---------- */
+const extOf = (f) => (/\.([a-z0-9]{2,5})$/i.exec(f.name || "") || [, ""])[1].toLowerCase() || ({ "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "application/pdf": "pdf", "image/heic": "heic" }[f.type] || "jpg");
+async function edUpload(file) {
+  if (!assets) {
+    toast("رفع الصور غير متاح في هذا العرض");
+    return null;
+  }
+  let r;
+  try {
+    r = await assets.upload(file); // the original bytes, as they came
+  } catch (e) {
+    const c = e && e.code;
+    toast(c === "too_large" ? "الملف كبير جداً" : c === "rate_limited" ? "محاولات كثيرة، انتظر قليلاً" : "تعذر رفع الملف (" + (c || (e && e.message) || "خطأ") + ")");
+    throw Object.assign(new Error("shown"), { shown: true });
+  }
+  const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name || "");
+  return { id: r.id, type: isPdf ? "pdf" : "image", mime: file.type || (isPdf ? "application/pdf" : "image/jpeg"), ext: extOf(file) };
 }
 
 /* ---------- reading a picture ---------- */
@@ -15441,12 +15469,12 @@ async function edIntake(file, kind, empId, share) {
   S.edRev = { kind: kind || "eid", f: {}, emp: empId || "", fixed: !!empId, reading: true, share: !!share };
   render();
   try {
-    const r = await upload(file);
+    const r = await edUpload(file);
     if (!r) {
       S.edRev = null;
       return render();
     }
-    S.edRev.file = { id: r.id, type: r.type };
+    S.edRev.file = r;
   } catch (err) {
     S.edRev = null;
     if (!err.shown) toast("تعذر رفع الملف");
@@ -15492,7 +15520,8 @@ function edRevSave() {
   e.docs = e.docs || {};
   const old = e.docs[R.kind] || {};
   // the ID's back read as such goes in the back slot
-  const pic = R.kind === "eid" && R.side === "back" ? { backId: R.file.id, backType: R.file.type } : { fileId: R.file.id, fileType: R.file.type };
+  const F = R.file,
+    pic = R.kind === "eid" && R.side === "back" ? { backId: F.id, backType: F.type, backMime: F.mime, backExt: F.ext } : { fileId: F.id, fileType: F.type, fileMime: F.mime, fileExt: F.ext };
   e.docs[R.kind] = { ...old, no: f.no || old.no || "", issue: f.issue || old.issue || "", exp: f.exp || old.exp || "", ...pic };
   edSave(id);
   S.edRev = null;
@@ -15525,39 +15554,95 @@ async function edStatement() {
   ];
   await cuPdf("كشف وثائق الموظفين", blocks, `${tr("كشف وثائق الموظفين")} ${today()}.pdf`, "eds");
 }
-async function edPic(fid, type) {
-  if (type === "pdf") {
+// a document's pictures as they were uploaded: [{blob, mime, ext, side}]
+async function edParts(k, d) {
+  const out = [];
+  for (const [fid, type, mime, ext, side] of [
+    [d.fileId, d.fileType, d.fileMime, d.fileExt, k === "eid" ? "front" : ""],
+    k === "eid" ? [d.backId, d.backType, d.backMime, d.backExt, "back"] : [],
+  ]) {
+    if (!fid) continue;
     const blob = await window.__mediaBlob(fid);
-    const pg = (await pdfPages(new File([blob], "doc.pdf", { type: "application/pdf" }), 1))[0];
-    return await new Promise((res) => {
-      const fr = new FileReader();
-      fr.onload = () => res(fr.result);
-      fr.readAsDataURL(pg);
-    });
+    out.push({ blob, type, mime: mime || blob.type || (type === "pdf" ? "application/pdf" : "image/jpeg"), ext: ext || (type === "pdf" ? "pdf" : (blob.type.split("/")[1] || "jpg").replace("jpeg", "jpg")), side });
   }
-  return toDataUrl(fid);
+  return out;
 }
+const blobData = (b) =>
+  new Promise((res) => {
+    const fr = new FileReader();
+    fr.onload = () => res(fr.result);
+    fr.readAsDataURL(b);
+  });
+const imgSize = (src) =>
+  new Promise((res) => {
+    const im = new Image();
+    im.onload = () => res([im.naturalWidth || 1, im.naturalHeight || 1]);
+    im.onerror = () => res([4, 3]);
+    im.src = src;
+  });
+// one PDF of the chosen documents, each picture placed at its full resolution (a JPEG goes in untouched);
+// the ID's front and back share one page. A document kept as PDF is drawn from its first page at high detail.
 async function edBundle(id, keys) {
+  if (!window.jspdf) throw new Error(tr("مكتبة التقرير لم تُحمّل"));
   const e = S.ed[id],
-    blocks = [];
+    { jsPDF } = window.jspdf,
+    pdf = new jsPDF({ unit: "mm", format: "a4", compress: false }),
+    W = 210,
+    H = 297,
+    M = 10;
+  let pages = 0;
   for (const k of keys) {
     const d = (e.docs || {})[k];
     if (!d || !edFiles(k, d).length) continue;
-    const head = `<h2>${U(docLabel(k, d))}</h2><p style="margin:0 0 6px;font-size:13px">${d.issue ? `الإصدار <span class="num">${U(d.issue)}</span> · ` : ""}${d.exp ? `الانتهاء <span class="num">${U(d.exp)}</span>` : ""}</p>`;
-    if (k === "eid") {
-      // the ID: front and back together on one page
-      const fr = d.fileId ? await edPic(d.fileId, d.fileType) : "",
-        bk = d.backId ? await edPic(d.backId, d.backType) : "";
-      blocks.push(
-        `<div class="rb">${head}<div style="display:flex;flex-direction:column;gap:10px;align-items:center">${[fr, bk]
-          .filter(Boolean)
-          .map((src) => `<img src="${src}" style="width:150mm;max-height:105mm;object-fit:contain;border:1px solid #dfe5e8;border-radius:6px">`)
-          .join("")}</div></div>`,
-      );
-    } else blocks.push(`<div class="rb">${head}<img src="${await edPic(d.fileId, d.fileType)}" style="width:100%;max-height:230mm;object-fit:contain;border:1px solid #dfe5e8;border-radius:6px"></div>`);
+    const parts = await edParts(k, d);
+    const imgs = [];
+    for (const p of parts) {
+      let src, fmt;
+      if (p.type === "pdf") {
+        const pg = (await pdfPages(new File([p.blob], "doc.pdf", { type: "application/pdf" }), 1))[0];
+        src = await blobData(pg);
+        fmt = "PNG";
+      } else {
+        src = await blobData(p.blob);
+        fmt = /png/i.test(p.mime) ? "PNG" : /webp/i.test(p.mime) ? "WEBP" : "JPEG";
+      }
+      imgs.push({ src, fmt, size: await imgSize(src) });
+    }
+    if (!imgs.length) continue;
+    if (pages++) pdf.addPage();
+    const slotH = (H - M * 2 - (imgs.length - 1) * 8) / imgs.length;
+    imgs.forEach((im, i) => {
+      const [w0, h0] = im.size,
+        sc = Math.min((W - M * 2) / w0, slotH / h0),
+        w = w0 * sc,
+        h = h0 * sc,
+        x = (W - w) / 2,
+        y = M + i * (slotH + 8) + (slotH - h) / 2;
+      pdf.addImage(im.src, im.fmt, x, y, w, h, undefined, "NONE");
+    });
   }
-  if (!blocks.length) throw new Error(tr("لا توجد صور وثائق لهذا الموظف"));
-  await cuPdf(`وثائق ${U(e.name || "")}`, blocks, `${tr("وثائق")} ${e.name || ""} ${today()}.pdf`, "edb:" + id);
+  if (!pages) throw new Error(tr("لا توجد صور وثائق لهذا الموظف"));
+  const name = `${tr("وثائق")} ${e.name || ""} ${today()}.pdf`.replace(/[\\/:*?"<>|]/g, "-");
+  const blob = pdf.output("blob");
+  await downloads.save({ filename: name, data: blob });
+  S.lastPdf = "edb:" + id;
+}
+// the chosen documents as the original files, same type and size, one file per picture
+async function edOriginals(id, keys) {
+  const e = S.ed[id],
+    files = [];
+  for (const k of keys) {
+    const d = (e.docs || {})[k];
+    if (!d || !edFiles(k, d).length) continue;
+    for (const p of await edParts(k, d)) {
+      const nm = `${e.name || ""} - ${docLabel(k, d)}${p.side === "front" ? " - " + tr("أمامي") : p.side === "back" ? " - " + tr("خلفي") : ""}.${p.ext}`.replace(/[\\/:*?"<>|]/g, "-");
+      files.push(new File([p.blob], nm, { type: p.mime }));
+    }
+  }
+  if (!files.length) throw new Error(tr("لا توجد صور وثائق لهذا الموظف"));
+  window.__lastFiles = files;
+  S.lastPdf = "edo:" + id;
+  if (!(navigator.canShare && navigator.canShare({ files }))) for (const f of files) await downloads.save({ filename: f.name, data: f });
 }
 function edMaybeOpen() {
   if (!S.user || !hasPerm("docs")) return;
@@ -15660,10 +15745,10 @@ app.addEventListener("click", async (ev) => {
       // the back of the ID: kept with it, nothing to read
       b.classList.add("busy");
       try {
-        const r = await upload(files[0]);
+        const r = await edUpload(files[0]);
         if (r) {
           e.docs = e.docs || {};
-          e.docs.eid = { ...(e.docs.eid || {}), backId: r.id, backType: r.type };
+          e.docs.eid = { ...(e.docs.eid || {}), backId: r.id, backType: r.type, backMime: r.mime, backExt: r.ext };
           edSave(id);
           toast("✓ حُفظ الوجه الخلفي");
         }
@@ -15708,15 +15793,23 @@ app.addEventListener("click", async (ev) => {
     edSave(id);
     render();
     toast("✓ ارفع الصورة الجديدة أو اكتب التاريخين الجديدين");
-  } else if (a === "edstmt" || a === "edbundle") {
+  } else if (a === "edshareall") {
+    try {
+      const fs = window.__lastFiles || [];
+      if (fs.length && navigator.canShare && navigator.canShare({ files: fs })) await navigator.share({ files: fs });
+      else toast("المشاركة غير متاحة في هذا المتصفح");
+    } catch (err) {}
+  } else if (a === "edstmt" || a === "edbundle" || a === "edorig") {
     if (S.busy) return;
-    S.busy = a === "edstmt" ? "eds" : "edb";
+    S.busy = a === "edstmt" ? "eds" : a === "edorig" ? "edo" : "edb";
     render();
     try {
       if (a === "edstmt") await edStatement();
       else {
-        const D = S.edDl;
-        await edBundle(D.id, edKeys(S.ed[D.id]).filter((k) => D.sel[k]));
+        const D = S.edDl,
+          ks = edKeys(S.ed[D.id]).filter((k) => D.sel[k]);
+        if (a === "edorig") await edOriginals(D.id, ks);
+        else await edBundle(D.id, ks);
       }
     } catch (err) {
       toast((err && err.message) || "تعذر إنشاء الملف");

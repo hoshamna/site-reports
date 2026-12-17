@@ -168,7 +168,8 @@ Deno.serve(async (req) => {
       if (!key || !rows[0] || rows[0].value !== key) return json({ error: "forbidden" }, 403);
       const dx = await rest("rpc/docs_expiring", { method: "POST", body: "{}" }); const L = dx.ok ? await dx.json() : [];
       const monday = new Date(Date.now() + 4 * 3600e3).getUTCDay() === 1;
-      const hit = (L || []).filter((x) => [30, 14, 7, 3, 1, 0].includes(x.days) || (x.days < 0 && monday));
+      // the set days, and any document inside its last month that no notice was sent about yet (added late, or its day missed)
+      const hit = (L || []).filter((x) => [30, 14, 7, 3, 1, 0].includes(x.days) || (x.days < 0 && monday) || !x.seen);
       if (!hit.length) return json({ ok: true, sent: 0, items: 0 });
       const when = (d) => (d < 0 ? `منتهية منذ ${-d} يوماً` : d === 0 ? "تنتهي اليوم" : `بعد ${d} يوماً`);
       const body2 = hit.slice(0, 4).map((x) => `${x.label} ${x.name}: ${when(x.days)}`).join(" · ") + (hit.length > 4 ? ` · و${hit.length - 4} أخرى` : "");
@@ -178,6 +179,8 @@ Deno.serve(async (req) => {
       const payload = { title: "🪪 وثائق تحتاج تجديداً", body: body2, tag: "docs-expiry", url: "./?open=empdocs" };
       let sent = 0;
       await Promise.all(subs.map(async (t) => { try { const res = await sendPush(t.data.sub, payload, v, SUBJECT); if (res.ok) sent++; else if (res.status === 404 || res.status === 410) await rest(`push_subs?id=eq.${t.id}`, { method: "DELETE" }); } catch (_) {} }));
+      // remembered only once it reached a phone, so a morning with no phone ready does not lose the first notice
+      if (sent) await rest("rpc/docs_mark_notified", { method: "POST", body: JSON.stringify({ items: hit.map((x) => ({ id: x.id, doc: x.doc, exp: x.exp })) }) });
       return json({ ok: true, sent, items: hit.length });
     }
     if (!(await signedIn(req))) return json({ error: "sign in" }, 401);
@@ -186,6 +189,23 @@ Deno.serve(async (req) => {
     const me = await callerProfile(req, rest);
     if (!me) return json({ error: "sign in" }, 401);
     const idOf = async (ep) => b64u(await crypto.subtle.digest("SHA-256", enc.encode(ep))).slice(0, 40);
+    if (action === "docs-test") {
+      const e = await rest(`cu_editors?select=profile_id&profile_id=eq.${encodeURIComponent(me.id)}`);
+      if (!(e.ok && (await e.json()).length)) return json({ error: "forbidden" }, 403);
+      if (!(await allowed(req, "push"))) return json({ error: "limit" }, 429);
+      const dx = await rest("rpc/docs_expiring", { method: "POST", body: "{}" }); const L = dx.ok ? await dx.json() : [];
+      const when = (d) => (d < 0 ? `منتهية منذ ${-d} يوماً` : d === 0 ? "تنتهي اليوم" : `بعد ${d} يوماً`);
+      const body2 = L.length ? L.slice(0, 4).map((x) => `${x.label} ${x.name}: ${when(x.days)}`).join(" · ") + (L.length > 4 ? ` · و${L.length - 4} أخرى` : "") : "لا وثائق تنتهي خلال شهر ✓";
+      const ir = await rest("rpc/docs_alert_ids", { method: "POST", body: "{}" }); const ids = (ir.ok ? await ir.json() : []).map((x) => (typeof x === "string" ? x : x.docs_alert_ids));
+      const pr = ids.length ? await rest(`profiles?select=id,name&id=in.(${ids.map((x) => `"${String(x).replace(/"/g, "")}"`).join(",")})`) : null;
+      const people = pr && pr.ok ? await pr.json() : [];
+      const v = await getVapid();
+      const s2 = await rest("push_subs?select=id,data"); const subs = (s2.ok ? await s2.json() : []).filter((x) => ids.includes(x.data?.userId));
+      const payload = { title: "🪪 تجربة إشعار الوثائق", body: body2, tag: "docs-test", url: "./?open=empdocs" };
+      const got = {};
+      await Promise.all(subs.map(async (t) => { try { const res = await sendPush(t.data.sub, payload, v, SUBJECT); if (res.ok) got[t.data.userId] = (got[t.data.userId] || 0) + 1; else if (res.status === 404 || res.status === 410) await rest(`push_subs?id=eq.${t.id}`, { method: "DELETE" }); } catch (_) {} }));
+      return json({ ok: true, people: ids.map((id) => ({ name: (people.find((p) => p.id === id) || {}).name || "", phones: got[id] || 0 })) });
+    }
     if (action === "subscribe") {
       if (!sub?.endpoint || !sub?.keys?.p256dh || !sub?.keys?.auth) return json({ error: "bad subscription" }, 400);
       const id = await idOf(sub.endpoint);

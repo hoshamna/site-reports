@@ -513,7 +513,13 @@ insert into r select 'pd_buy', count(*)::text from emp_docs;
 reset request.jwt.claim.sub; set role service_role;
 insert into r select 'dx', docs_expiring()::text;
 insert into r select 'dids', string_agg(x, ',' order by x) from docs_alert_ids() x;
+select docs_mark_notified(jsonb_build_array(jsonb_build_object('id', (select v::jsonb -> 0 ->> 'id' from r where k = 'dx'), 'doc', 'res', 'exp', (select v::jsonb -> 0 ->> 'exp' from r where k = 'dx'))));
+select docs_mark_notified(jsonb_build_array(jsonb_build_object('id', (select v::jsonb -> 0 ->> 'id' from r where k = 'dx'), 'doc', 'res', 'exp', (select v::jsonb -> 0 ->> 'exp' from r where k = 'dx'))));
+insert into r select 'dx2', docs_expiring()::text;
 reset role;
+set role authenticated; set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+do $$ begin perform 1 from docs_notified; insert into r values ('dn_auth', 'open'); exception when insufficient_privilege then insert into r values ('dn_auth', 'closed'); end $$;
+reset role; reset request.jwt.claim.sub;
 select pg_temp.expect((select v from r where k = 'pd_eng0') = '0' and (select v from r where k = 'pp_eng0') = '0', 'rights: an engineer without them sees no documents and no payroll');
 select pg_temp.expect((select v from r where k = 'pd_eng1') = '1' and (select v from r where k = 'pp_eng1') = '0', 'rights: the documents right alone shows documents, not payroll');
 select pg_temp.expect((select v from r where k = 'pp_eng2')::int = (select count(*) from payroll), 'rights: with the payroll right he sees the payroll');
@@ -528,3 +534,7 @@ do $$ begin
   assert public.adv_due('{"amount":1000,"salInstN":4,"salMonth":"2027-01","salAmts":[200,266,266,268],"salSkip":["2027-02"]}'::jsonb, '2027-05') = 268, 'salAmts with a postponed month';
   assert public.adv_due('{"amount":100,"salInstN":3,"salMonth":"2027-01"}'::jsonb, '2027-03') = 33.34, 'older advances keep their equal parts';
 end $$;
+
+select pg_temp.expect((select v::jsonb -> 0 ->> 'seen' from r where k = 'dx') = 'false', 'documents: a document never notified is marked unseen (first notice due)');
+select pg_temp.expect((select v::jsonb -> 0 ->> 'seen' from r where k = 'dx2') = 'true', 'documents: once notified it is seen (marking twice is harmless)');
+select pg_temp.expect((select v from r where k = 'dn_auth') = 'closed', 'documents: the notice record is closed to the app (server only)');

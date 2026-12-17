@@ -52,9 +52,25 @@ create policy media_read on storage.objects for select to authenticated using (
     or (public.has_perm('docs') and exists (select 1 from public.emp_docs d where position(objects.name in d.data::text) > 0))));
 
 -- documents ending within 30 days, or ended: for the daily phone notice
+-- which document (employee, document, end date) a notice was already sent about: a renewal (new end date) starts afresh
+create table if not exists public.docs_notified (emp_id text not null, doc text not null, exp text not null, at timestamptz not null default now(), primary key (emp_id, doc, exp));
+alter table public.docs_notified enable row level security;
+revoke all on public.docs_notified from public, anon, authenticated;
+grant all on public.docs_notified to service_role;
+create or replace function public.docs_mark_notified(items jsonb) returns void
+language sql security definer set search_path = public as $fn$
+  insert into public.docs_notified (emp_id, doc, exp)
+  select i ->> 'id', i ->> 'doc', i ->> 'exp' from jsonb_array_elements(case when jsonb_typeof(items) = 'array' then items else '[]'::jsonb end) i
+  where coalesce(i ->> 'id', '') <> '' and coalesce(i ->> 'doc', '') <> '' and coalesce(i ->> 'exp', '') <> ''
+  on conflict do nothing
+$fn$;
+revoke all on function public.docs_mark_notified(jsonb) from public, anon, authenticated;
+grant execute on function public.docs_mark_notified(jsonb) to service_role;
+
 create or replace function public.docs_expiring() returns jsonb
 language sql stable security definer set search_path = public as $fn$
-  select coalesce(jsonb_agg(jsonb_build_object('name', e.data ->> 'name', 'doc', k.key, 'label', coalesce(nullif(k.value ->> 'label', ''), case k.key when 'eid' then 'الهوية' when 'pass' then 'الجواز' when 'wp' then 'بطاقة العمل' when 'res' then 'الإقامة' else 'وثيقة' end),
+  select coalesce(jsonb_agg(jsonb_build_object('id', e.id, 'name', e.data ->> 'name', 'doc', k.key,
+           'seen', exists (select 1 from public.docs_notified n where n.emp_id = e.id and n.doc = k.key and n.exp = k.value ->> 'exp'), 'label', coalesce(nullif(k.value ->> 'label', ''), case k.key when 'eid' then 'الهوية' when 'pass' then 'الجواز' when 'wp' then 'بطاقة العمل' when 'res' then 'الإقامة' else 'وثيقة' end),
            'exp', k.value ->> 'exp', 'days', (k.value ->> 'exp')::date - (now() at time zone 'Asia/Dubai')::date)
          order by (k.value ->> 'exp')::date), '[]'::jsonb)
   from public.emp_docs e, jsonb_each(case when jsonb_typeof(e.data -> 'docs') = 'object' then e.data -> 'docs' else '{}'::jsonb end) k

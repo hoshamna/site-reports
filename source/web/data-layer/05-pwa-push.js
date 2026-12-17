@@ -17,6 +17,7 @@
      await pushCall({action:"subscribe",sub:s.toJSON(),userId,name}); return s.endpoint; },
    disable:async()=>{ const reg=await navigator.serviceWorker.ready; const s=await reg.pushManager.getSubscription(); if(s){ await pushCall({action:"unsubscribe",endpoint:s.endpoint}).catch(()=>{}); await s.unsubscribe(); } },
    test:async()=>{ const reg=await navigator.serviceWorker.ready; const s=await reg.pushManager.getSubscription(); if(!s) throw new Error("off"); return pushCall({action:"test",endpoint:s.endpoint,title:"🔔 أصيل",body:"تم تفعيل الإشعارات على هذا الجهاز ✓",tag:"test"}); },
-   notify:(userIds,title,body,tag)=>pushCall({action:"notify",userIds,title,body,tag})
+   notify:(userIds,title,body,tag)=>pushCall({action:"notify",userIds,title,body,tag}),
+   docsTest:()=>pushCall({action:"docs-test"})
  };
 })();

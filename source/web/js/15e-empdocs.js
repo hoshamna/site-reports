@@ -114,7 +114,8 @@ function empDocsView() {
     <p class="small muted" style="margin:0">${tr("الاسم يُؤخذ من الهوية الإماراتية فقط. التطبيق يقرأ الاسم والرقم والتاريخين، وأنت تراجع قبل الحفظ.")}</p>
     <div class="row"><button class="${S.busy === "eds" ? "busy" : ""}" data-act="edstmt" ${S.busy ? "disabled" : ""}>📄 ${tr("كشف PDF")}</button>${
       S.lastPdf === "eds" && window.__lastFile ? `${navigator.canShare ? `<button data-act="sharefile">📤 ${tr("مشاركة (واتساب…)")}</button>` : ""}<button data-act="dlagain">⬇️ ${tr("تحميل مرة أخرى")}</button>` : ""
-    }</div></div>${edSheets()}`;
+    }${cuEditor() && window.__push && window.__push.docsTest ? `<button class="ghost ${S.busy === "edt" ? "busy" : ""}" data-act="edpushtest" ${S.busy ? "disabled" : ""}>🔔 ${tr("جرّب إشعار الوثائق")}</button>` : ""}</div>
+    ${S.edPushRes ? `<div class="notice small"><span>${S.edPushRes}</span></div>` : ""}</div>${edSheets()}`;
 }
 
 /* ---------- one person ---------- */
@@ -554,6 +555,25 @@ app.addEventListener("click", async (ev) => {
   const a = b.dataset.act,
     id = S.edCur,
     e = id && S.ed[id];
+  if (a === "edpushtest") {
+    if (S.busy) return;
+    S.busy = "edt";
+    S.edPushRes = "";
+    render();
+    try {
+      const r = await window.__push.docsTest();
+      const P = (r && r.people) || [],
+        ok = P.filter((p) => p.phones > 0),
+        no = P.filter((p) => !p.phones);
+      S.edPushRes =
+        (ok.length ? `✓ ${tr("وصل إلى")}: ${ok.map((p) => `<bdi>${esc(p.name)}</bdi>${p.phones > 1 ? ` (<span class="num">${p.phones}</span> ${tr("أجهزة")})` : ""}`).join("، ")}` : `⚠️ ${tr("لم يصل لأي جوال")}`) +
+        (no.length ? `<br>🔕 ${tr("لم يصل إلى")}: ${no.map((p) => `<bdi>${esc(p.name)}</bdi>`).join("، ")} — ${tr("لم يفعّل الإشعارات على جواله (الإعدادات ← الإشعارات)")}` : "");
+    } catch (err) {
+      S.edPushRes = `⚠️ ${tr("تعذر إرسال الإشعار")}: ${esc(String(err.message || err))}`;
+    }
+    S.busy = null;
+    return render();
+  }
   if (a === "pplopen") {
     S.view = "ppl";
     S.edCur = null;

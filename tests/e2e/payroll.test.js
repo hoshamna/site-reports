@@ -219,5 +219,13 @@ test("advances page: from the employees section, a new advance in 3 instalments,
   assert.equal(await page.locator('.advdet [data-act="payskip"]').count(), 1, "opened after recording, with postpone");
   await page.click('[data-act="payadvback"]'); await page.waitForTimeout(200);
   assert.match(await page.locator('[data-act="payadvpg"]').innerText(), /1,500/);
+  // entered by mistake: deleted with two taps while nothing was deducted
+  await page.click('[data-act="payadvpg"]'); await page.waitForTimeout(200);
+  await page.click('[data-act="payadvemp"]'); await page.waitForTimeout(200);
+  await page.click('[data-act="payadvdel"]'); await page.waitForTimeout(100);
+  assert.ok(await app.eval((i) => !!__T.S.cu[i], x.id), "first tap only arms");
+  await page.click('[data-act="payadvdel"]'); await page.waitForTimeout(300);
+  assert.equal(await app.eval((i) => !!__T.S.cu[i], x.id), false);
+  assert.match(await app.text(), /لا سلف قائمة/);
   assert.deepEqual(app.errors, []);
 });

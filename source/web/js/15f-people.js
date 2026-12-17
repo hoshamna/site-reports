@@ -102,7 +102,7 @@ function advView() {
                 <span class="muted">${Object.entries(sc)
                   .map(([k, v]) => `${salPaid(o.e.id, k) ? "✓ " : ""}${esc(monthName(k))}: <span class="num">${money(v)}</span>`)
                   .join(" · ")}</span>
-                ${o.nk && (sc[o.nk] || skipped) ? `<button class="xs ghost" data-act="payskip" data-id="${esc(x.id)}" data-m="${o.nk}">${skipped ? tr("إلغاء التأجيل") : `${tr("تأجيل قسط")} ${esc(monthName(o.nk))}`}</button>` : ""}</div>`;
+                ${advDelBtn(x, o.e.id)}${o.nk && (sc[o.nk] || skipped) ? `<button class="xs ghost" data-act="payskip" data-id="${esc(x.id)}" data-m="${o.nk}">${skipped ? tr("إلغاء التأجيل") : `${tr("تأجيل قسط")} ${esc(monthName(o.nk))}`}</button>` : ""}</div>`;
                    })
                    .join("")}</div>`
                : ""
@@ -125,3 +125,11 @@ app.addEventListener("input", (e) => {
 app.addEventListener("change", (e) => {
   if (e.target && e.target.id === "adv-emp") S.advEmp = e.target.value;
 });
+
+// an advance entered by mistake: deleted here (two taps, with undo) while none of its instalments was deducted yet
+const advStarted = (x, empId) => Object.keys(advSched(x)).some((k) => salPaid(empId, k));
+function advDelBtn(x, empId) {
+  if (!cuEditor() || advStarted(x, empId)) return "";
+  const k = "cu" + x.id;
+  return `<button class="xs ghost danger ${S.armed === k ? "armed" : ""}" data-act="payadvdel" data-id="${esc(x.id)}" data-emp="${esc(empId)}">🗑️ ${S.armed === k ? tr("تأكيد الحذف") : tr("حذف السلفة")}</button>`;
+}

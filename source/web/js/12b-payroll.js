@@ -1240,6 +1240,26 @@ app.addEventListener("click", async (e) => {
   } else if (a === "payadvn") {
     S.advN = b.dataset.n;
     render();
+  } else if (a === "payadvdel") {
+    const x = S.cu[b.dataset.id];
+    if (!x || !x.salAdv || !cuEditor() || advStarted(x, b.dataset.emp)) return;
+    const k = "cu" + x.id;
+    if (S.armed !== k) {
+      S.armed = k;
+      render();
+      setTimeout(() => {
+        if (S.armed === k) {
+          S.armed = null;
+          render();
+        }
+      }, 4000);
+      return;
+    }
+    S.armed = null;
+    const snap = cuSnap([x.id]);
+    cuDel(x.id);
+    undoToast("🗑️ " + tr("حُذفت السلفة وأُعيد مبلغها للعهدة"), snap);
+    render();
   } else if (a === "payadvemp") {
     S.advOpen = S.advOpen === b.dataset.id ? null : b.dataset.id;
     render();

@@ -1155,6 +1155,8 @@ Object.entries({
   "انتهت — ابدأ التجديد وارفع الصورة الجديدة": "Ended — start the renewal and upload the new picture",
   "هذه الصورة للوجه الخلفي، ستُحفظ في خانة الخلفي.": "This picture is the back side; it goes in the back slot.",
   "ملف PDF واحد": "One PDF file",
+  "حذف السلفة": "Delete advance",
+  "حُذفت السلفة وأُعيد مبلغها للعهدة": "Advance deleted, its amount back in the custody",
   "السلف": "Advances",
   "موظفين عليهم سلف": "employees with advances",
   "لا سلف قائمة": "No open advances",

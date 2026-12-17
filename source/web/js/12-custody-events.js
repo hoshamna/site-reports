@@ -93,6 +93,15 @@ app.addEventListener("click", async (e) => {
     el && el.focus();
     return false;
   };
+  if (a === "cusec") {
+    const k = b.dataset.k;
+    S.cuSec = S.cuSec === k ? null : k;
+    if (S.cuSec === "vat") S.vatOpen = true;
+    if (S.cuSec === "car") S.carOpen = true;
+    if (S.cuSec === "emp") S.cuHoldSet = S.cuHoldSet || !cuHolderList().length;
+    render();
+    return;
+  }
   if (a === "cuold") {
     S.cuOld = !S.cuOld;
     render();

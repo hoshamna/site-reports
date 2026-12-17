@@ -718,7 +718,7 @@ body.with-nav .toast{bottom:calc(88px + env(safe-area-inset-bottom,0px))!importa
 .ppltile .pt-ic{width:66px;height:66px;border-radius:20px;display:flex;align-items:center;justify-content:center;margin-bottom:6px}
 .ppltile .pt-ic svg{width:36px;height:36px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .pt-pay{background:#E1F5EE;color:#0F6E56}.pt-docs{background:#EEEDFE;color:#534AB7}
-@media (prefers-color-scheme:dark){.pt-pay{background:#085041;color:#9FE1CB}.pt-docs{background:#3C3489;color:#CECBF6}}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .pt-pay{background:#085041;color:#9FE1CB}:root:not([data-theme="light"]) .pt-docs{background:#3C3489;color:#CECBF6}}
 .ppltile .pt-t{font-size:16px}
 .pt-badge{position:absolute;top:10px;inset-inline-start:10px;background:var(--bad);color:#fff;border-radius:10px;padding:1px 8px;font-size:12px}
 .pt-badge.warn{background:var(--warn)}
@@ -726,7 +726,7 @@ body.with-nav .toast{bottom:calc(88px + env(safe-area-inset-bottom,0px))!importa
 .ppltile.pptwide .pt-ic{margin:0}
 .pt-txt{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:start}
 .pt-adv{background:#FAEEDA;color:#854F0B}
-@media (prefers-color-scheme:dark){.pt-adv{background:#633806;color:#FAC775}}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .pt-adv{background:#633806;color:#FAC775}}
 .advnew{display:flex;flex-direction:column;gap:10px}
 .advprev{background:var(--surface-2);border-radius:8px;padding:8px 10px}
 .advrow{display:block;padding:0}
@@ -744,6 +744,32 @@ button.advm{cursor:pointer;border-color:color-mix(in srgb,var(--warn) 55%,var(--
 .seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
 .seg button{flex:1;border:0;border-radius:0;background:none;padding:8px;color:var(--fg)}
 .seg button.on{background:var(--accent);color:var(--accent-ink);font-weight:600}
+.cutiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0 0 12px}
+.cutile{display:flex;align-items:center;gap:10px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--fg);text-align:start;min-height:68px;cursor:pointer}
+.cutile:active{transform:scale(.98)}
+.cutile .tt{display:flex;flex-direction:column;gap:2px;min-width:0}
+.cutile .tt b{font-size:.95rem}
+.tic{width:44px;height:44px;border-radius:12px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.tic .ic svg{width:24px;height:24px}
+.t-green{background:#E1F5EE;color:#0F6E56}.t-blue{background:#E6F1FB;color:#185FA5}.t-amber{background:#FAEEDA;color:#854F0B}.t-purple{background:#EEEDFE;color:#534AB7}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .t-green{background:#085041;color:#9FE1CB}:root:not([data-theme="light"]) .t-blue{background:#0C447C;color:#B5D4F4}:root:not([data-theme="light"]) .t-amber{background:#633806;color:#FAC775}:root:not([data-theme="light"]) .t-purple{background:#3C3489;color:#CECBF6}}
+:root[data-theme="dark"] .t-green{background:#085041;color:#9FE1CB}:root[data-theme="dark"] .t-blue{background:#0C447C;color:#B5D4F4}:root[data-theme="dark"] .t-amber{background:#633806;color:#FAC775}:root[data-theme="dark"] .t-purple{background:#3C3489;color:#CECBF6}
+.cuseclist{border:1px solid var(--line);border-radius:12px;overflow:hidden;margin:0 0 12px;background:var(--surface)}
+.cusecrow{display:flex;align-items:center;gap:10px;width:100%;padding:12px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;color:var(--fg);text-align:start;cursor:pointer;min-height:48px}
+.cusecrow:last-child{border-bottom:0}
+.cusecrow .ic svg{width:20px;height:20px}
+.cusecrow .sl{flex:1;font-size:.95rem}
+.cusecrow .sch{color:var(--muted);transition:transform .15s}
+.cusecrow.on .sch{transform:rotate(-90deg)}
+.cusecrow.on{background:color-mix(in srgb,var(--accent) 8%,transparent)}
+.secb{font-size:12px;border-radius:8px;padding:1px 8px;color:var(--muted);border:1px solid var(--line)}
+.secb.warn{background:color-mix(in srgb,var(--warn) 18%,transparent);color:var(--fg);border-color:transparent}
+.cusecbody>details>summary{display:none}
+.cuh2{margin:4px 0 8px}
+.gearbtn{width:36px;height:36px;padding:0;display:inline-flex;align-items:center;justify-content:center;border-radius:10px}
+.gearbtn .ic svg{width:20px;height:20px}
+.gearbtn.on{outline:2px solid var(--accent)}
+:root[data-theme="dark"] .pt-pay{background:#085041;color:#9FE1CB}:root[data-theme="dark"] .pt-docs{background:#3C3489;color:#CECBF6}:root[data-theme="dark"] .pt-adv{background:#633806;color:#FAC775}
 </style>
 </head>
 <body>
@@ -2737,6 +2763,15 @@ Object.entries({
   "انتهت — ابدأ التجديد وارفع الصورة الجديدة": "Ended — start the renewal and upload the new picture",
   "هذه الصورة للوجه الخلفي، ستُحفظ في خانة الخلفي.": "This picture is the back side; it goes in the back slot.",
   "ملف PDF واحد": "One PDF file",
+  "بدون فاتورة": "No invoice",
+  "مصروف يدوي": "Manual expense",
+  "صورة التحويل": "Transfer photo",
+  "كشف العهدة للمدير": "Custody statement for the GM",
+  "تقرير الضريبة": "VAT report",
+  "تحويلات عُهد قديمة": "Old custody transfers",
+  "مستحق": "owed",
+  "أشخاص": "people",
+  "الإعدادات": "Settings",
   "جرّب إشعار الوثائق": "Test the documents notice",
   "وصل إلى": "Reached",
   "أجهزة": "devices",
@@ -5912,6 +5947,15 @@ const IC = {
   alert: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9v4M12 17h.01"/><path d="M10.2 3.9 2.4 17.5A2 2 0 0 0 4.1 20.5h15.8a2 2 0 0 0 1.7-3L13.8 3.9a2 2 0 0 0-3.6 0z"/></svg>`,
   frame: `<svg viewBox="0 0 120 96" aria-hidden="true"><rect x="14" y="10" width="92" height="76" rx="4"/><path d="M60 10v76M14 48h92"/><path d="M24 20l12 12M70 20l18 18M24 58l8 8" opacity=".5"/></svg>`,
   photo: `<svg viewBox="0 0 120 96" aria-hidden="true"><rect x="14" y="16" width="92" height="66" rx="6"/><circle cx="42" cy="40" r="8"/><path d="m14 72 28-22 20 16 14-10 30 22"/></svg>`,
+  camera: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h1.5l1.6-2.4h7.8L17.5 7H19a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z"/><circle cx="12" cy="13" r="3.6"/></svg>`,
+  gallery: `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="9.5" r="1.6"/><path d="m3.5 17 5-4.5 4 3.5 3-2.5 5 4"/></svg>`,
+  pencil: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg>`,
+  inbox: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v10M8 9.5l4 4 4-4"/><path d="M4 14v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>`,
+  filetext: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3v4a1 1 0 0 0 1 1h4"/><path d="M17 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2zM9 12h6M9 16h6"/></svg>`,
+  tax: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="m9.5 14.5 5-5"/><circle cx="9.8" cy="9.8" r=".6"/><circle cx="14.2" cy="14.2" r=".6"/></svg>`,
+  car: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 17H3v-5l2-5h11l3 5h2v5h-2"/><circle cx="7.5" cy="17" r="2"/><circle cx="16.5" cy="17" r="2"/><path d="M9.5 17h5M3 12h16"/></svg>`,
+  history: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8v4l2.5 2.5"/><path d="M3.1 11a9 9 0 1 1 .5 4M3 5v6h6"/></svg>`,
+  chev: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>`,
   check: `<svg viewBox="0 0 120 96" aria-hidden="true"><circle cx="60" cy="48" r="32"/><path d="m45 49 10 10 21-22"/></svg>`,
 };
 const ico = (k, cls = "") => `<span class="ic ${cls}">${IC[k] || ""}</span>`;
@@ -6043,7 +6087,7 @@ function bottomNav() {
     })();
   const it = (k, act, icon, l, extra = "") =>
     `<button class="${v === k ? "on" : ""}" data-act="${act}" ${v === k ? 'aria-current="page"' : ""}>${ico(icon)}<span>${l}</span>${extra}</button>`;
-  return `<nav class="bnav" aria-label="الأقسام">${it("list", "navlist", "sites", "المواقع")}${isAdmin() ? it("cust", "cuopen", "wallet", "العهدة", dot ? `<i class="tdot"></i>` : "") : ""}${isAdmin() ? it("docs", "docsopen", "receipt", "المستندات") : ""}${pplCan() ? it("ppl", "pplopen", "users", "الموظفين") : ""}${it("rep", "navrep", "report", "التقارير")}${it("settings", "navset", "gear", "الإعدادات")}</nav>`;
+  return `<nav class="bnav" aria-label="الأقسام">${it("list", "navlist", "sites", "المواقع")}${isAdmin() ? it("cust", "cuopen", "wallet", "العهدة", dot ? `<i class="tdot"></i>` : "") : ""}${isAdmin() ? it("docs", "docsopen", "receipt", "المستندات") : ""}${pplCan() ? it("ppl", "pplopen", "users", "الموظفين") : ""}${it("rep", "navrep", "report", "التقارير")}</nav>`;
 }
 /* ---- theme ---- */
 function themePref() {
@@ -8615,6 +8659,28 @@ function empSum(c) {
    <tr><th>${tr("مجموع ما مع الموظفين")}</th><td class="num"><b>${money(tot)}</b></td></tr>
    <tr class="diff"><th>${tr("إجمالي العهدة (معك + مع الموظفين)")}</th><td class="num">${money(Math.round((c.mainBal + tot) * 100) / 100)}</td></tr></tbody></table>`;
 }
+// the less-used parts of the custody page as one short list; a row opens its part right under the list
+function cuSecList(HS) {
+  const old = Object.values(S.cu).filter((x) => x.kind === "xfer" && !personOn(x)).length;
+  let vb = "";
+  try {
+    const Q = vatQuarters(6),
+      P = Q.find((q) => q.key === S.vatQ) || Q[1] || Q[0],
+      d = vatData(P),
+      k = (d.unchk || []).length + (d.miss || []).length;
+    if (k) vb = `<span class="secb warn"><span class="num">${k}</span> ${tr("للمراجعة")}</span>`;
+  } catch (e) {}
+  const pend = HS.filter((h) => holderShort(h) > 0).length;
+  const row = (k, ic, label, badge) =>
+    `<button class="cusecrow ${S.cuSec === k ? "on" : ""}" data-act="cusec" data-k="${k}" aria-expanded="${S.cuSec === k}">${ico(ic)}<span class="sl">${label}</span>${badge || ""}<span class="sch">${ico("chev")}</span></button>`;
+  return `<div class="cuseclist">
+    <button class="cusecrow ${S.busy === "cust" ? "busy" : ""}" data-act="cupdf">${ico("filetext")}<span class="sl">${S.busy === "cust" ? tr("جارٍ التجهيز…") : tr("كشف العهدة للمدير")}</span><span class="secb">PDF</span><span class="sch">${ico("chev")}</span></button>
+    ${isAdmin() ? row("vat", "tax", tr("تقرير الضريبة"), vb) : ""}
+    ${row("car", "car", tr("مصروف السيارات"), "")}
+    ${row("emp", "users", tr("عهد الموظفين"), pend ? `<span class="secb warn"><span class="num">${pend}</span> ${tr("مستحق")}</span>` : HS.length ? `<span class="secb"><span class="num">${HS.length}</span> ${tr("أشخاص")}</span>` : "")}
+    ${old ? row("old", "history", tr("تحويلات عُهد قديمة"), `<span class="secb"><span class="num">${old}</span></span>`) : ""}
+  </div>`;
+}
 function cuView() {
   const c = cuCalc();
   const last = cuLast();
@@ -8675,7 +8741,7 @@ function cuView() {
     else body = emptyHtml("check", tr("راجعت كل الفواتير"), "");
   }
   return (
-    header("💼 العهدة والموردون") +
+    header("💼 " + tr("العهدة")) +
     meBox() +
     salaryBanner() +
     `
@@ -8692,24 +8758,24 @@ function cuView() {
       <a class="btn primary" href="${esc(cuWa(S.settings.cuOwnerPhone, lowMsg(c)))}" target="_blank" rel="noopener">📲 أبلغ المدير العام على واتساب</a></div>`
         : ""
     }</div>
-  <div class="qgrid cuq">
-    <button class="qbtn" data-act="cuscan" data-cam="1"><span class="qic">📷</span><b>صوّر فاتورة</b><span class="small muted">ثم اختر الموقع</span></button>
-    <button class="qbtn" data-act="cuscan"><span class="qic">🖼️</span><b>فاتورة من المعرض</b><span class="small muted">صورة أو PDF</span></button>
-    <button class="qbtn" data-act="cumanual"><span class="qic">✍️</span><b>مصروف بدون فاتورة</b><span class="small muted">مثل المرتبات</span></button>
-    <button class="qbtn" data-act="cudep"><span class="qic">📥</span><b>إشعار توريد</b><span class="small muted">صورة إشعار التحويل فقط</span></button>
-    <button class="qbtn ${S.busy === "cust" ? "busy" : ""}" data-act="cupdf"><span class="qic">📄</span><b>${S.busy === "cust" ? "جارٍ التجهيز…" : "كشف العهدة"}</b><span class="small muted">PDF للمدير العام</span></button></div>
+  <div class="cutiles">
+    <button class="cutile" data-act="cuscan" data-cam="1"><span class="tic t-green">${ico("camera")}</span><span class="tt"><b>${tr("صوّر فاتورة")}</b><span class="small muted">${tr("ثم اختر الموقع")}</span></span></button>
+    <button class="cutile" data-act="cuscan"><span class="tic t-blue">${ico("gallery")}</span><span class="tt"><b>${tr("من المعرض")}</b><span class="small muted">${tr("صورة أو PDF")}</span></span></button>
+    <button class="cutile" data-act="cumanual"><span class="tic t-amber">${ico("pencil")}</span><span class="tt"><b>${tr("بدون فاتورة")}</b><span class="small muted">${tr("مصروف يدوي")}</span></span></button>
+    <button class="cutile" data-act="cudep"><span class="tic t-purple">${ico("inbox")}</span><span class="tt"><b>${tr("إشعار توريد")}</b><span class="small muted">${tr("صورة التحويل")}</span></span></button></div>
+  ${cuSecList(HS)}
   ${pdfNotice("cust")}
-  ${(() => {
+  ${S.cuSec === "old" ? (() => {
     const xs = Object.values(S.cu).filter((x) => x.kind === "xfer" && !personOn(x));
     if (!xs.length) return "";
     const tot = xs.reduce((a, x) => a + n(x.amount), 0);
     return `<div class="panel notice small dupbox"><b>${tr("تحويلات عُهد قديمة")}: <span class="num">${xs.length}</span> · <span class="num">${money(tot)}</span> ${tr("درهم")}</b>
      <span>${tr("تحويلات من قبل نظام عهد الموظفين الحالي. لا تؤثر على أي رصيد، ويمكنك حذفها نهائياً.")}</span>
      <div class="row"><button class="danger ${S.armed === "cuxferdel" ? "armed" : ""}" data-act="cuxferdel">${S.armed === "cuxferdel" ? tr("اضغط مرة أخرى لتأكيد الحذف") : "🗑️ " + tr("حذف التحويلات القديمة")}</button></div></div>`;
-  })()}
-  ${vatPanel()}
-  ${carPanel()}
-  <div class="panel"><h2>${tr("عهد الموظفين")}</h2>${
+  })() : ""}
+  ${S.cuSec === "vat" ? `<div class="cusecbody">${vatPanel()}</div>` : ""}
+  ${S.cuSec === "car" ? `<div class="cusecbody">${carPanel()}</div>` : ""}
+  ${S.cuSec === "emp" ? `<div class="panel"><h2>${tr("عهد الموظفين")}</h2>${
     HS.length
       ? `<div class="holders">${["main", ...HS]
           .map((h) => {
@@ -8721,9 +8787,6 @@ function cuView() {
       ${pend.length ? `<button class="primary" data-act="cuxall" data-h="${esc(h)}">↔️ حوّلت له المستحق <span class="num">${money(holderShort(h))}</span></button>` : ""}</div>`;
           })
           .join("")}</div>
-    ${S.cuCar ? `<p class="small" style="margin:0">${tr("عرض فواتير")}: <b>🚗 ${esc(S.cuCar)}</b> <button class="ghost xs" data-act="cucarshow" data-k="">✕ إلغاء التصفية</button></p>` : ""}
-    ${S.vatShow ? `<p class="small" style="margin:0">${tr("عرض الفواتير التي لم تُسجَّل ضريبتها")} <button class="ghost xs" data-act="vatshowx">✕ إلغاء التصفية</button></p>` : ""}
-    ${S.cuH ? `<p class="small" style="margin:0">عرض حركات: <b>${esc(hName(S.cuH))}</b> <button class="ghost xs" data-act="cuhold" data-h="">✕ إلغاء التصفية</button></p>` : ""}
     <div class="row"><button data-act="cuxfer">↔️ تحويل من الرئيسية إلى عهدة شخص</button></div>`
       : `<p class="small muted" style="margin:0">${tr("لا يوجد موظف له عهدة بعد. اختر الموظفين من القائمة أدناه.")}</p>`
   }
@@ -8738,7 +8801,11 @@ function cuView() {
          .join("") || `<span class="small muted">${tr("لا يوجد مستخدمون آخرون")}</span>`
      }</div>
      <p class="small muted" style="margin:0">${tr("فواتير الموظف المختار تُخصم من عهدته، وتظهر في الكشف العام مع اسمه.")}</p>
-     <label>${tr("التنبيه إذا بقي المبلغ مع الموظف بدون فواتير (أيام)")}<input type="number" inputmode="numeric" min="1" data-set="cuIdleDays" value="${esc(idleDays())}"></label></details></div>
+     <label>${tr("التنبيه إذا بقي المبلغ مع الموظف بدون فواتير (أيام)")}<input type="number" inputmode="numeric" min="1" data-set="cuIdleDays" value="${esc(idleDays())}"></label></details></div>` : ""}
+  ${S.cuCar ? `<p class="small" style="margin:0 0 6px">${tr("عرض فواتير")}: <b>🚗 ${esc(S.cuCar)}</b> <button class="ghost xs" data-act="cucarshow" data-k="">✕ إلغاء التصفية</button></p>` : ""}
+  ${S.vatShow ? `<p class="small" style="margin:0 0 6px">${tr("عرض الفواتير التي لم تُسجَّل ضريبتها")} <button class="ghost xs" data-act="vatshowx">✕ إلغاء التصفية</button></p>` : ""}
+  ${S.cuH ? `<p class="small" style="margin:0 0 6px">عرض حركات: <b>${esc(hName(S.cuH))}</b> <button class="ghost xs" data-act="cuhold" data-h="">✕ إلغاء التصفية</button></p>` : ""}
+  <h2 class="cuh2">${tr("الحركات")}</h2>
   <div class="tabs" role="tablist">${F.map(([k, l, fn]) => `<button role="tab" aria-selected="${cur[0] === k}" data-act="cufilter" data-k="${k}">${l}${fn ? ` <span class="num">${all.filter(fn).length}</span>` : ""}</button>`).join("")}</div>
   ${body}
   ${closePanel()}
@@ -9978,6 +10045,15 @@ app.addEventListener("click", async (e) => {
     el && el.focus();
     return false;
   };
+  if (a === "cusec") {
+    const k = b.dataset.k;
+    S.cuSec = S.cuSec === k ? null : k;
+    if (S.cuSec === "vat") S.vatOpen = true;
+    if (S.cuSec === "car") S.carOpen = true;
+    if (S.cuSec === "emp") S.cuHoldSet = S.cuHoldSet || !cuHolderList().length;
+    render();
+    return;
+  }
   if (a === "cuold") {
     S.cuOld = !S.cuOld;
     render();
@@ -12216,7 +12292,7 @@ function payProbeRun(uid) {
 }
 function userChip() {
   return S.user
-    ? `<span class="userchip"><bdi class="u">${esc(S.user.name)}</bdi><button class="ghost xs" data-act="aumypin" aria-label="تغيير رمز الدخول">🔑</button><button class="logoutbtn" data-act="aulogoutask"><span aria-hidden="true">🚪</span> <span>خروج</span></button></span>`
+    ? `<span class="userchip"><button class="gearbtn ${S.view === "settings" ? "on" : ""}" data-act="navset" aria-label="${tr("الإعدادات")}">${ico("gear")}</button><bdi class="u">${esc(S.user.name)}</bdi><button class="ghost xs" data-act="aumypin" aria-label="تغيير رمز الدخول">🔑</button><button class="logoutbtn" data-act="aulogoutask"><span aria-hidden="true">🚪</span> <span>خروج</span></button></span>`
     : "";
 }
 function logoutSheet() {

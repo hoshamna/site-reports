@@ -242,6 +242,28 @@ function empSum(c) {
    <tr><th>${tr("مجموع ما مع الموظفين")}</th><td class="num"><b>${money(tot)}</b></td></tr>
    <tr class="diff"><th>${tr("إجمالي العهدة (معك + مع الموظفين)")}</th><td class="num">${money(Math.round((c.mainBal + tot) * 100) / 100)}</td></tr></tbody></table>`;
 }
+// the less-used parts of the custody page as one short list; a row opens its part right under the list
+function cuSecList(HS) {
+  const old = Object.values(S.cu).filter((x) => x.kind === "xfer" && !personOn(x)).length;
+  let vb = "";
+  try {
+    const Q = vatQuarters(6),
+      P = Q.find((q) => q.key === S.vatQ) || Q[1] || Q[0],
+      d = vatData(P),
+      k = (d.unchk || []).length + (d.miss || []).length;
+    if (k) vb = `<span class="secb warn"><span class="num">${k}</span> ${tr("للمراجعة")}</span>`;
+  } catch (e) {}
+  const pend = HS.filter((h) => holderShort(h) > 0).length;
+  const row = (k, ic, label, badge) =>
+    `<button class="cusecrow ${S.cuSec === k ? "on" : ""}" data-act="cusec" data-k="${k}" aria-expanded="${S.cuSec === k}">${ico(ic)}<span class="sl">${label}</span>${badge || ""}<span class="sch">${ico("chev")}</span></button>`;
+  return `<div class="cuseclist">
+    <button class="cusecrow ${S.busy === "cust" ? "busy" : ""}" data-act="cupdf">${ico("filetext")}<span class="sl">${S.busy === "cust" ? tr("جارٍ التجهيز…") : tr("كشف العهدة للمدير")}</span><span class="secb">PDF</span><span class="sch">${ico("chev")}</span></button>
+    ${isAdmin() ? row("vat", "tax", tr("تقرير الضريبة"), vb) : ""}
+    ${row("car", "car", tr("مصروف السيارات"), "")}
+    ${row("emp", "users", tr("عهد الموظفين"), pend ? `<span class="secb warn"><span class="num">${pend}</span> ${tr("مستحق")}</span>` : HS.length ? `<span class="secb"><span class="num">${HS.length}</span> ${tr("أشخاص")}</span>` : "")}
+    ${old ? row("old", "history", tr("تحويلات عُهد قديمة"), `<span class="secb"><span class="num">${old}</span></span>`) : ""}
+  </div>`;
+}
 function cuView() {
   const c = cuCalc();
   const last = cuLast();
@@ -302,7 +324,7 @@ function cuView() {
     else body = emptyHtml("check", tr("راجعت كل الفواتير"), "");
   }
   return (
-    header("💼 العهدة والموردون") +
+    header("💼 " + tr("العهدة")) +
     meBox() +
     salaryBanner() +
     `
@@ -319,24 +341,24 @@ function cuView() {
       <a class="btn primary" href="${esc(cuWa(S.settings.cuOwnerPhone, lowMsg(c)))}" target="_blank" rel="noopener">📲 أبلغ المدير العام على واتساب</a></div>`
         : ""
     }</div>
-  <div class="qgrid cuq">
-    <button class="qbtn" data-act="cuscan" data-cam="1"><span class="qic">📷</span><b>صوّر فاتورة</b><span class="small muted">ثم اختر الموقع</span></button>
-    <button class="qbtn" data-act="cuscan"><span class="qic">🖼️</span><b>فاتورة من المعرض</b><span class="small muted">صورة أو PDF</span></button>
-    <button class="qbtn" data-act="cumanual"><span class="qic">✍️</span><b>مصروف بدون فاتورة</b><span class="small muted">مثل المرتبات</span></button>
-    <button class="qbtn" data-act="cudep"><span class="qic">📥</span><b>إشعار توريد</b><span class="small muted">صورة إشعار التحويل فقط</span></button>
-    <button class="qbtn ${S.busy === "cust" ? "busy" : ""}" data-act="cupdf"><span class="qic">📄</span><b>${S.busy === "cust" ? "جارٍ التجهيز…" : "كشف العهدة"}</b><span class="small muted">PDF للمدير العام</span></button></div>
+  <div class="cutiles">
+    <button class="cutile" data-act="cuscan" data-cam="1"><span class="tic t-green">${ico("camera")}</span><span class="tt"><b>${tr("صوّر فاتورة")}</b><span class="small muted">${tr("ثم اختر الموقع")}</span></span></button>
+    <button class="cutile" data-act="cuscan"><span class="tic t-blue">${ico("gallery")}</span><span class="tt"><b>${tr("من المعرض")}</b><span class="small muted">${tr("صورة أو PDF")}</span></span></button>
+    <button class="cutile" data-act="cumanual"><span class="tic t-amber">${ico("pencil")}</span><span class="tt"><b>${tr("بدون فاتورة")}</b><span class="small muted">${tr("مصروف يدوي")}</span></span></button>
+    <button class="cutile" data-act="cudep"><span class="tic t-purple">${ico("inbox")}</span><span class="tt"><b>${tr("إشعار توريد")}</b><span class="small muted">${tr("صورة التحويل")}</span></span></button></div>
+  ${cuSecList(HS)}
   ${pdfNotice("cust")}
-  ${(() => {
+  ${S.cuSec === "old" ? (() => {
     const xs = Object.values(S.cu).filter((x) => x.kind === "xfer" && !personOn(x));
     if (!xs.length) return "";
     const tot = xs.reduce((a, x) => a + n(x.amount), 0);
     return `<div class="panel notice small dupbox"><b>${tr("تحويلات عُهد قديمة")}: <span class="num">${xs.length}</span> · <span class="num">${money(tot)}</span> ${tr("درهم")}</b>
      <span>${tr("تحويلات من قبل نظام عهد الموظفين الحالي. لا تؤثر على أي رصيد، ويمكنك حذفها نهائياً.")}</span>
      <div class="row"><button class="danger ${S.armed === "cuxferdel" ? "armed" : ""}" data-act="cuxferdel">${S.armed === "cuxferdel" ? tr("اضغط مرة أخرى لتأكيد الحذف") : "🗑️ " + tr("حذف التحويلات القديمة")}</button></div></div>`;
-  })()}
-  ${vatPanel()}
-  ${carPanel()}
-  <div class="panel"><h2>${tr("عهد الموظفين")}</h2>${
+  })() : ""}
+  ${S.cuSec === "vat" ? `<div class="cusecbody">${vatPanel()}</div>` : ""}
+  ${S.cuSec === "car" ? `<div class="cusecbody">${carPanel()}</div>` : ""}
+  ${S.cuSec === "emp" ? `<div class="panel"><h2>${tr("عهد الموظفين")}</h2>${
     HS.length
       ? `<div class="holders">${["main", ...HS]
           .map((h) => {
@@ -348,9 +370,6 @@ function cuView() {
       ${pend.length ? `<button class="primary" data-act="cuxall" data-h="${esc(h)}">↔️ حوّلت له المستحق <span class="num">${money(holderShort(h))}</span></button>` : ""}</div>`;
           })
           .join("")}</div>
-    ${S.cuCar ? `<p class="small" style="margin:0">${tr("عرض فواتير")}: <b>🚗 ${esc(S.cuCar)}</b> <button class="ghost xs" data-act="cucarshow" data-k="">✕ إلغاء التصفية</button></p>` : ""}
-    ${S.vatShow ? `<p class="small" style="margin:0">${tr("عرض الفواتير التي لم تُسجَّل ضريبتها")} <button class="ghost xs" data-act="vatshowx">✕ إلغاء التصفية</button></p>` : ""}
-    ${S.cuH ? `<p class="small" style="margin:0">عرض حركات: <b>${esc(hName(S.cuH))}</b> <button class="ghost xs" data-act="cuhold" data-h="">✕ إلغاء التصفية</button></p>` : ""}
     <div class="row"><button data-act="cuxfer">↔️ تحويل من الرئيسية إلى عهدة شخص</button></div>`
       : `<p class="small muted" style="margin:0">${tr("لا يوجد موظف له عهدة بعد. اختر الموظفين من القائمة أدناه.")}</p>`
   }
@@ -365,7 +384,11 @@ function cuView() {
          .join("") || `<span class="small muted">${tr("لا يوجد مستخدمون آخرون")}</span>`
      }</div>
      <p class="small muted" style="margin:0">${tr("فواتير الموظف المختار تُخصم من عهدته، وتظهر في الكشف العام مع اسمه.")}</p>
-     <label>${tr("التنبيه إذا بقي المبلغ مع الموظف بدون فواتير (أيام)")}<input type="number" inputmode="numeric" min="1" data-set="cuIdleDays" value="${esc(idleDays())}"></label></details></div>
+     <label>${tr("التنبيه إذا بقي المبلغ مع الموظف بدون فواتير (أيام)")}<input type="number" inputmode="numeric" min="1" data-set="cuIdleDays" value="${esc(idleDays())}"></label></details></div>` : ""}
+  ${S.cuCar ? `<p class="small" style="margin:0 0 6px">${tr("عرض فواتير")}: <b>🚗 ${esc(S.cuCar)}</b> <button class="ghost xs" data-act="cucarshow" data-k="">✕ إلغاء التصفية</button></p>` : ""}
+  ${S.vatShow ? `<p class="small" style="margin:0 0 6px">${tr("عرض الفواتير التي لم تُسجَّل ضريبتها")} <button class="ghost xs" data-act="vatshowx">✕ إلغاء التصفية</button></p>` : ""}
+  ${S.cuH ? `<p class="small" style="margin:0 0 6px">عرض حركات: <b>${esc(hName(S.cuH))}</b> <button class="ghost xs" data-act="cuhold" data-h="">✕ إلغاء التصفية</button></p>` : ""}
+  <h2 class="cuh2">${tr("الحركات")}</h2>
   <div class="tabs" role="tablist">${F.map(([k, l, fn]) => `<button role="tab" aria-selected="${cur[0] === k}" data-act="cufilter" data-k="${k}">${l}${fn ? ` <span class="num">${all.filter(fn).length}</span>` : ""}</button>`).join("")}</div>
   ${body}
   ${closePanel()}

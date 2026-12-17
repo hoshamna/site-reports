@@ -15,6 +15,15 @@ const IC = {
   alert: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9v4M12 17h.01"/><path d="M10.2 3.9 2.4 17.5A2 2 0 0 0 4.1 20.5h15.8a2 2 0 0 0 1.7-3L13.8 3.9a2 2 0 0 0-3.6 0z"/></svg>`,
   frame: `<svg viewBox="0 0 120 96" aria-hidden="true"><rect x="14" y="10" width="92" height="76" rx="4"/><path d="M60 10v76M14 48h92"/><path d="M24 20l12 12M70 20l18 18M24 58l8 8" opacity=".5"/></svg>`,
   photo: `<svg viewBox="0 0 120 96" aria-hidden="true"><rect x="14" y="16" width="92" height="66" rx="6"/><circle cx="42" cy="40" r="8"/><path d="m14 72 28-22 20 16 14-10 30 22"/></svg>`,
+  camera: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h1.5l1.6-2.4h7.8L17.5 7H19a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z"/><circle cx="12" cy="13" r="3.6"/></svg>`,
+  gallery: `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="9.5" r="1.6"/><path d="m3.5 17 5-4.5 4 3.5 3-2.5 5 4"/></svg>`,
+  pencil: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg>`,
+  inbox: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v10M8 9.5l4 4 4-4"/><path d="M4 14v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>`,
+  filetext: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3v4a1 1 0 0 0 1 1h4"/><path d="M17 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2zM9 12h6M9 16h6"/></svg>`,
+  tax: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="m9.5 14.5 5-5"/><circle cx="9.8" cy="9.8" r=".6"/><circle cx="14.2" cy="14.2" r=".6"/></svg>`,
+  car: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 17H3v-5l2-5h11l3 5h2v5h-2"/><circle cx="7.5" cy="17" r="2"/><circle cx="16.5" cy="17" r="2"/><path d="M9.5 17h5M3 12h16"/></svg>`,
+  history: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8v4l2.5 2.5"/><path d="M3.1 11a9 9 0 1 1 .5 4M3 5v6h6"/></svg>`,
+  chev: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>`,
   check: `<svg viewBox="0 0 120 96" aria-hidden="true"><circle cx="60" cy="48" r="32"/><path d="m45 49 10 10 21-22"/></svg>`,
 };
 const ico = (k, cls = "") => `<span class="ic ${cls}">${IC[k] || ""}</span>`;
@@ -146,7 +155,7 @@ function bottomNav() {
     })();
   const it = (k, act, icon, l, extra = "") =>
     `<button class="${v === k ? "on" : ""}" data-act="${act}" ${v === k ? 'aria-current="page"' : ""}>${ico(icon)}<span>${l}</span>${extra}</button>`;
-  return `<nav class="bnav" aria-label="الأقسام">${it("list", "navlist", "sites", "المواقع")}${isAdmin() ? it("cust", "cuopen", "wallet", "العهدة", dot ? `<i class="tdot"></i>` : "") : ""}${isAdmin() ? it("docs", "docsopen", "receipt", "المستندات") : ""}${pplCan() ? it("ppl", "pplopen", "users", "الموظفين") : ""}${it("rep", "navrep", "report", "التقارير")}${it("settings", "navset", "gear", "الإعدادات")}</nav>`;
+  return `<nav class="bnav" aria-label="الأقسام">${it("list", "navlist", "sites", "المواقع")}${isAdmin() ? it("cust", "cuopen", "wallet", "العهدة", dot ? `<i class="tdot"></i>` : "") : ""}${isAdmin() ? it("docs", "docsopen", "receipt", "المستندات") : ""}${pplCan() ? it("ppl", "pplopen", "users", "الموظفين") : ""}${it("rep", "navrep", "report", "التقارير")}</nav>`;
 }
 /* ---- theme ---- */
 function themePref() {

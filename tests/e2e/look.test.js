@@ -64,7 +64,7 @@ test("old person-custody transfers: shown once with a delete button, then gone",
     "the invoice comes off the main custody; the transfer does not count");
   assert.ok(!(await app.text()).includes("العُهد"), "no per-person custody panel");
   assert.equal(await page.locator('[data-act="cuxfer"]').count(), 0, "no transfer-to-a-person button");
-  await page.click('[data-act="cuxferdel"]'); await page.click('[data-act="cuxferdel"]'); await page.waitForTimeout(600);
+  await page.click('[data-act="cusec"][data-k="old"]'); await page.click('[data-act="cuxferdel"]'); await page.click('[data-act="cuxferdel"]'); await page.waitForTimeout(600);
   assert.equal(await app.eval(() => Object.values(__T.S.cu).filter((x) => x.kind === "xfer").length), 0);
   assert.ok(!(await app.db()).custody.x1, "deleted on the server too");
   assert.equal(await page.locator('[data-act="cuxferdel"]').count(), 0, "the notice goes away");

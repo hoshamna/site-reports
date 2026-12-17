@@ -35,7 +35,7 @@ test("VAT report for a quarter", async (t) => {
   assert.equal(await app.eval(() => { const x = { vatCo: "no", vatCoHand: 1 }; __T.vatBuyerFrom(x, { buyer: "Aseel" }); return x.vatCo; }), "no", "a choice made by hand stays");
 
   await page.click('[data-act="cuopen"]'); await page.waitForTimeout(300);
-  await page.click('[data-act="vatopen"]'); await page.waitForTimeout(100);
+  await page.click('[data-act="cusec"][data-k="vat"]'); await page.waitForTimeout(100);
   assert.match(await app.text(), /المستحق للهيئة/);
   // totals: sales, purchases and the difference (before VAT, VAT, total)
   const rows = await page.$$eval(".vatsum tbody tr", (trs) => trs.map((r) => [...r.children].map((c) => c.textContent.trim())));
@@ -56,7 +56,7 @@ test("VAT: re-reading old invoices finds who they are made out to (amount and da
   await app.login("هشام", "1234");
   await app.eval(() => { window.__mediaBlob = async () => { const c = document.createElement("canvas"); c.width = 40; c.height = 40; return await new Promise((r) => c.toBlob(r, "image/jpeg")); }; });
   await page.click('[data-act="cuopen"]'); await page.waitForTimeout(300);
-  await page.click('[data-act="vatopen"]'); await app.eval(() => { __T.S.vatQ = "2026-Q4"; __T.S.vatOpen = true; __T.render(); });
+  await page.click('[data-act="cusec"][data-k="vat"]'); await app.eval(() => { __T.S.vatQ = "2026-Q4"; __T.S.vatOpen = true; __T.render(); });
   await page.click('[data-act="vatread"]');
   await page.waitForFunction(() => __T.S.cu.u1.vatCo === "yes", null, { timeout: 10000 });
   const x = await app.eval(() => __T.S.cu.u1);

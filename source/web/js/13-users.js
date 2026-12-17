@@ -116,7 +116,7 @@ function payProbeRun(uid) {
 }
 function userChip() {
   return S.user
-    ? `<span class="userchip"><bdi class="u">${esc(S.user.name)}</bdi><button class="ghost xs" data-act="aumypin" aria-label="تغيير رمز الدخول">🔑</button><button class="logoutbtn" data-act="aulogoutask"><span aria-hidden="true">🚪</span> <span>خروج</span></button></span>`
+    ? `<span class="userchip"><button class="gearbtn ${S.view === "settings" ? "on" : ""}" data-act="navset" aria-label="${tr("الإعدادات")}">${ico("gear")}</button><bdi class="u">${esc(S.user.name)}</bdi><button class="ghost xs" data-act="aumypin" aria-label="تغيير رمز الدخول">🔑</button><button class="logoutbtn" data-act="aulogoutask"><span aria-hidden="true">🚪</span> <span>خروج</span></button></span>`
     : "";
 }
 function logoutSheet() {

@@ -100,7 +100,7 @@ test("vehicle spending: fuel, maintenance and other per car, for a period", asyn
   });
   assert.deepEqual(r.nov, [["Mirage", 70, 300, 0, 370, 2], ["Victor", 50, 0, 0, 50, 1]]);
   assert.equal(r.victorAll, 90, "all periods include October");
-  await app.eval(() => { __T.S.view = "cust"; __T.S.carOpen = true; __T.render(); });
+  await app.eval(() => { __T.S.view = "cust"; __T.S.carOpen = true; __T.S.cuSec = "car"; __T.render(); });
   assert.match(await app.text(), /مصروف السيارات/);
   await app.page.click('[data-act="cucarshow"][data-k="Mirage"]');
   assert.equal(await app.page.locator(".cuent").count(), 2, "only Mirage's invoices listed");

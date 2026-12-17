@@ -155,14 +155,6 @@ function salaryBanner() {
   return `<div class="panel salbox"><div class="row" style="justify-content:space-between;align-items:center"><span><b>👔 ${tr("تذكير: مرتبات")} ${esc(monthName(k))}</b><br><span class="small muted">${tr("لم تُسجَّل بعد في العهدة.")}</span></span>
     ${staffActive().length ? `<button class="primary" data-act="paygoto" data-m="${k}">👔 ${tr("كشف المرتبات")}</button>` : `<button class="primary" data-act="cusalary" data-m="${k}">✍️ ${tr("سجّل المرتبات")}</button>`}</div></div>`;
 }
-function cuHome() {
-  const c = cuCalc();
-  return (
-    salaryBanner() +
-    `<button class="cuhome" data-act="cuopen"><span class="qic">💼</span><span class="cuh-t"><b>العهدة والموردون</b><span class="small muted">${c.isLow ? `<span class="chip bad">⚠️ رصيد العهدة منخفض</span> ` : ""}${c.miss ? `<span class="chip bad">🔎 <span class="num">${c.miss}</span> للمراجعة</span>` : c.isLow ? "" : tr("الفواتير والتوريدات وحسابات الموردين")}</span></span>
-    <span class="cuh-n"><span class="small muted">رصيد العهدة</span><b class="num">${money(c.mainBal)}</b>${c.owed > 0 ? `<span class="small muted">للموردين <b class="num">${money(c.owed)}</b></span>` : ""}</span></button>`
-  );
-}
 function meBox() {
   return !cuMe
     ? `<div class="panel notice"><b>اكتب اسمك مرة واحدة</b><span class="small">ليظهر من صوّر كل فاتورة.</span><label>اسمك<input id="cu-me" data-cume="1" value="" placeholder="مثال: أحمد"></label></div>`

@@ -480,9 +480,6 @@ function markHtml(s, m, act, list, faded, other) {
     top = mTop(m);
   return `<span class="mk ${mShape(s, m)} ${faded ? "faded" : ""} ${other ? "other" : ""} ${act && S.sel && S.sel.id === m.id ? "on" : ""}" ${act ? `data-mid="${m.id}" role="button" tabindex="0"` : ""} style="left:${m.x}%;top:${m.y}%;background:${MCOL[top]}"><bdi class="u">${esc(mLabel(s, m, list))}</bdi><span class="segs">${SK.map((k, i) => `<i style="background:${f[k] ? MCOL[i + 1] : "#ffffff"}"></i>`).join("")}</span></span>`;
 }
-function oldMarkHtml(s, m, act, list, faded) {
-  return `<span class="mk ${mShape(s, m)} ${faded ? "faded" : ""} ${act && S.sel && S.sel.id === m.id ? "on" : ""}" ${act ? `data-mid="${m.id}" role="button" tabindex="0"` : ""} style="left:${m.x}%;top:${m.y}%;background:${MCOL[m.stage || 0]}" title="${esc(MSTAGE[m.stage || 0])}"><bdi class="u">${esc(mLabel(s, m, list))}</bdi></span>`;
-}
 function faceRows(s, f) {
   const ms = f.marks || [];
   return s.items

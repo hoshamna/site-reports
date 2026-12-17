@@ -148,12 +148,6 @@ const salPaid = (id, m) => salEntries(id).find((x) => !x.salAdv && x.salMonth ==
 const carryEntry = (m) => Object.values(S.cu).find((x) => x.kind === "dep" && x.salCarry && x.salMonth === m);
 const salEntryOf = (m) =>
   Object.values(S.cu).find((x) => isExp(x) && x.cat === "salary" && x.salRows && x.salMonth === m && x.salCarryAmt != null);
-// months between two "YYYY-MM" keys
-const monDiff = (a, b) => {
-  const [y1, m1] = a.split("-").map(Number),
-    [y2, m2] = b.split("-").map(Number);
-  return (y2 - y1) * 12 + (m2 - m1);
-};
 const nextMonth = (k) => {
   const [y, m] = k.split("-").map(Number);
   return m === 12 ? ym(y + 1, 1) : ym(y, m + 1);
@@ -328,7 +322,6 @@ function payMonths() {
   }
   return out;
 }
-const empLbl = (e) => `${e.no ? `<span class="num muted">${esc(e.no)}</span> ` : ""}<bdi>${esc(e.name)}</bdi>`;
 function payRowHtml(r) {
   const id = r.e.id,
     dis = r.paid || S._payLock ? "disabled" : "";
@@ -1027,8 +1020,6 @@ function payLive(m) {
 }
 app.addEventListener("input", (e) => {
   const t = e.target;
-  if (t.id === "pay-adv") S.payAdvAmt = t.value;
-  if (t.id === "pay-advn") S.payAdvN = t.value;
   const m = S.payM || prevMonthOf(today());
   if (t.id === "pay-fee") {
     S.payFee = t.value;
@@ -1103,74 +1094,39 @@ app.addEventListener("change", (e) => {
 });
 // one advance: taken from the custody now, deducted from the salary from next month's sheet, in N equal instalments
 function payAdvRecord(s, v, A) {
-    const N = A.length;
-    const k = ym(+today().slice(0, 4), +today().slice(5, 7));
-    const k2 = nextMonth(k);
-    const x = {
-      id: uid(),
-      kind: "exp",
-      by: cuMe,
-      holder: "main",
-      hv: 2,
-      target: "gen",
-      cat: "salary",
-      pay: "cash",
-      supplier: s.name,
-      amount: v,
-      date: today(),
-      desc: `${tr("سلفة")} — ${s.name}${N > 1 ? ` (${N} ${tr("أقساط")})` : ""}`,
-      salEmp: s.id,
-      salMonth: k2,
-      salInstN: N,
-      salAmts: A,
-      salAdv: 1,
-      ok: true,
-      fileId: null,
-      fileType: null,
-      createdAt: Date.now(),
-    };
-    S.cu[x.id] = x;
-    cuPut(x, true);
-    toast(`✓ ${tr("سُجّلت سلفة")} ${money(v)} — ${s.name}${N > 1 ? ` · ${N} × ${money(advSched(x)[k2])}` : ""}`);
+  const N = A.length;
+  const k = ym(+today().slice(0, 4), +today().slice(5, 7));
+  const k2 = nextMonth(k);
+  const x = {
+    id: uid(),
+    kind: "exp",
+    by: cuMe,
+    holder: "main",
+    hv: 2,
+    target: "gen",
+    cat: "salary",
+    pay: "cash",
+    supplier: s.name,
+    amount: v,
+    date: today(),
+    desc: `${tr("سلفة")} — ${s.name}${N > 1 ? ` (${N} ${tr("أقساط")})` : ""}`,
+    salEmp: s.id,
+    salMonth: k2,
+    salInstN: N,
+    salAmts: A,
+    salAdv: 1,
+    ok: true,
+    fileId: null,
+    fileType: null,
+    createdAt: Date.now(),
+  };
+  S.cu[x.id] = x;
+  cuPut(x, true);
+  toast(`✓ ${tr("سُجّلت سلفة")} ${money(v)} — ${s.name}${N > 1 ? ` · ${N} × ${money(advSched(x)[k2])}` : ""}`);
 }
-app.addEventListener("click", async (e) => {
-  const b = e.target.closest("[data-act]");
-  if (!b) return;
-  const a = b.dataset.act;
-  if (!/^(pay|staff)/.test(a)) return;
-  if (a === "payopen" || a === "paygoto") {
-    e.preventDefault();
-    if (S.view !== "pay") S.payFrom = S.view;
-    S.view = "pay";
-    S.pick = null;
-    if (b.dataset.m) S.payM = b.dataset.m;
-    render();
-    window.scrollTo(0, 0);
-    return;
-  }
-  if (a === "payback") {
-    S.view = S.payFrom && S.payFrom !== "pay" ? S.payFrom : "list";
-    render();
-    window.scrollTo(0, 0);
-    return;
-  }
-  if (a === "staffopen") {
-    e.preventDefault();
-    S.staffOpen = !S.staffOpen;
-    render();
-    return;
-  }
-  if (!payCan()) return;
-  const m = S.payM || prevMonthOf(today());
-  const val = (id) => String((document.getElementById(id) || {}).value || "").trim();
-  if (a === "paysheet") {
-    paySheetApply();
-    S.payOpen = true;
-    render();
-    toast(`✓ ${tr("اعتُمد كشف أكتوبر")}: ${staffActive().length} ${tr("موظف")}`);
-    return;
-  }
-  if (a === "staffadd") {
+// what each button (data-act) does; the click listener below looks the button up here
+const PAY_ACTS = {
+  staffadd: async ({ val }) => {
     const nm = val("staff-new");
     if (!nm) {
       toast(tr("اكتب اسم الموظف"));
@@ -1196,50 +1152,32 @@ app.addEventListener("click", async (e) => {
     S.staffOpen = true;
     S.payOpen = true;
     render();
-  } else if (a === "staffoff") {
+  },
+  staffoff: async ({ b }) => {
     const s = staffById(b.dataset.id);
     if (!s) return;
     s.active = s.active === false;
     PS().staff = staffList();
     staffSave();
     render();
-  } else if (a === "payadv") {
-    S.payAdv = S.payAdv === b.dataset.id ? null : b.dataset.id;
-    S.staffOpen = true;
-    render();
-    setTimeout(() => {
-      const i = document.getElementById("pay-adv");
-      i && i.focus();
-    }, 50);
-  } else if (a === "payadvok") {
-    const s = staffById(b.dataset.id),
-      v = r2p((document.getElementById("pay-adv") || {}).value);
-    if (!s || !(v > 0)) {
-      toast(tr("اكتب مبلغ السلفة"));
-      return;
-    }
-    if (!cuMe) {
-      toast(tr("اكتب اسمك أولاً"));
-      return;
-    }
-    const N = Math.min(24, Math.max(1, parseInt((document.getElementById("pay-advn") || {}).value) || 1));
-    payAdvRecord(s, v, advSplit(v, N));
-    S.payAdv = null; S.payAdvAmt = ""; S.payAdvN = "";
-    render();
-  } else if (a === "payadvpg") {
+  },
+  payadvpg: async ({ e }) => {
     e.preventDefault();
     S.view = "adv";
     S.advOpen = null;
     render();
     window.scrollTo(0, 0);
-  } else if (a === "payadvback") {
+  },
+  payadvback: async () => {
     S.view = "ppl";
     render();
     window.scrollTo(0, 0);
-  } else if (a === "payadvn") {
+  },
+  payadvn: async ({ b }) => {
     S.advN = b.dataset.n;
     render();
-  } else if (a === "payadvdel") {
+  },
+  payadvdel: async ({ b }) => {
     const x = S.cu[b.dataset.id];
     if (!x || !x.salAdv || !cuEditor() || advStarted(x, b.dataset.emp)) return;
     const k = "cu" + x.id;
@@ -1259,17 +1197,20 @@ app.addEventListener("click", async (e) => {
     cuDel(x.id);
     undoToast("🗑️ " + tr("حُذفت السلفة وأُعيد مبلغها للعهدة"), snap);
     render();
-  } else if (a === "payadvby") {
+  },
+  payadvby: async ({ b }) => {
     S.advBy = b.dataset.by;
     render();
-  } else if (a === "payadvedit") {
+  },
+  payadvedit: async ({ b }) => {
     S.advEd = S.advEd && S.advEd.id === b.dataset.id && S.advEd.k === b.dataset.k ? null : { id: b.dataset.id, k: b.dataset.k };
     render();
     setTimeout(() => {
       const i = document.getElementById("adv-ed");
       i && (i.focus(), i.select());
     }, 50);
-  } else if (a === "payadvedok") {
+  },
+  payadvedok: async () => {
     const E = S.advEd,
       x = E && S.cu[E.id];
     if (!x || !cuEditor()) return;
@@ -1281,10 +1222,12 @@ app.addEventListener("click", async (e) => {
     S.advEd = null;
     toast(`✓ ${tr("عُدّل القسط")} — ${monthName(E.k)}: ${money(r.v)}`);
     render();
-  } else if (a === "payadvemp") {
+  },
+  payadvemp: async ({ b }) => {
     S.advOpen = S.advOpen === b.dataset.id ? null : b.dataset.id;
     render();
-  } else if (a === "payadvnew") {
+  },
+  payadvnew: async () => {
     const s = staffById((document.getElementById("adv-emp") || {}).value),
       v = r2p((document.getElementById("adv-amt") || {}).value);
     if (!s) return toast(tr("اختر الموظف"));
@@ -1298,13 +1241,15 @@ app.addEventListener("click", async (e) => {
     S.advN = "1";
     S.advOpen = s.id;
     render();
-  } else if (a === "payfeeok") {
+  },
+  payfeeok: async () => {
     const R = S.payRead || {};
     if (R.sug) {
       S.payFee = String(R.sug);
       render();
     }
-  } else if (a === "payskip") {
+  },
+  payskip: async ({ b }) => {
     const x = S.cu[b.dataset.id];
     if (!x) return;
     const k = b.dataset.m;
@@ -1313,7 +1258,8 @@ app.addEventListener("click", async (e) => {
     x.salSkip = [...sk];
     cuPut(x, true);
     render();
-  } else if (a === "payappr") {
+  },
+  payappr: async ({ m }) => {
     if (!isGM()) return;
     if (S.armed !== "payappr") {
       S.armed = "payappr";
@@ -1362,7 +1308,8 @@ app.addEventListener("click", async (e) => {
       "payok-" + m,
     );
     render();
-  } else if (a === "payask") {
+  },
+  payask: async ({ m }) => {
     const T = payTotals(m),
       ids = gmIds();
     if (!ids.length) {
@@ -1385,7 +1332,8 @@ app.addEventListener("click", async (e) => {
     staffSave();
     toast(`✓ ${tr("أُرسل التنبيه للمدير العام")}`);
     render();
-  } else if (a === "payunappr") {
+  },
+  payunappr: async ({ m }) => {
     if (!isGM()) return;
     if (S.payDb === true) {
       try {
@@ -1402,7 +1350,8 @@ app.addEventListener("click", async (e) => {
     PS().payAppr = ap;
     staffSave();
     render();
-  } else if (a === "paygo") {
+  },
+  paygo: async ({ m, b }) => {
     const A = payAppr(m);
     if (!A || !A.ok) {
       toast(tr("الكشف يحتاج اعتماد المدير العام أولاً"));
@@ -1431,7 +1380,8 @@ app.addEventListener("click", async (e) => {
       toast((err && err.message) || tr("تعذر الصرف"));
     }
     render();
-  } else if (a === "paypdf" || a === "payemp" || a === "payxlsx") {
+  },
+  paypdf: async ({ b, a, m }) => {
     if (S.busy) return;
     S.busy = true;
     b.classList.add("busy");
@@ -1444,5 +1394,47 @@ app.addEventListener("click", async (e) => {
     }
     S.busy = false;
     render();
+  },
+};
+PAY_ACTS.payemp = PAY_ACTS.paypdf;
+PAY_ACTS.payxlsx = PAY_ACTS.paypdf;
+app.addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-act]");
+  if (!b) return;
+  const a = b.dataset.act;
+  if (!/^(pay|staff)/.test(a)) return;
+  if (a === "payopen" || a === "paygoto") {
+    e.preventDefault();
+    if (S.view !== "pay") S.payFrom = S.view;
+    S.view = "pay";
+    S.pick = null;
+    if (b.dataset.m) S.payM = b.dataset.m;
+    render();
+    window.scrollTo(0, 0);
+    return;
   }
+  if (a === "payback") {
+    S.view = S.payFrom && S.payFrom !== "pay" ? S.payFrom : "list";
+    render();
+    window.scrollTo(0, 0);
+    return;
+  }
+  if (a === "staffopen") {
+    e.preventDefault();
+    S.staffOpen = !S.staffOpen;
+    render();
+    return;
+  }
+  if (!payCan()) return;
+  const m = S.payM || prevMonthOf(today());
+  const val = (id) => String((document.getElementById(id) || {}).value || "").trim();
+  if (a === "paysheet") {
+    paySheetApply();
+    S.payOpen = true;
+    render();
+    toast(`✓ ${tr("اعتُمد كشف أكتوبر")}: ${staffActive().length} ${tr("موظف")}`);
+    return;
+  }
+  const h = Object.prototype.hasOwnProperty.call(PAY_ACTS, a) ? PAY_ACTS[a] : null;
+  if (h) return h({ e, b, a, m, val });
 });

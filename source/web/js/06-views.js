@@ -701,12 +701,6 @@ function snapMark(m, along) {
   m.x = nb.x;
   m.y = nb.y;
 }
-function curFace(s) {
-  const fl = floors(s)[S.planIdx];
-  const f = fl.faces[S.face];
-  f.marks = f.marks || [];
-  return f;
-}
 function sheetHtml(s, f) {
   const isNew = S.sel.mode === "new";
   const m = isNew ? null : S.mk[S.sel.id];

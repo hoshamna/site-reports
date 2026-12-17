@@ -30,9 +30,16 @@ const docColor = (d) => {
   const n0 = docDays(d);
   return n0 == null ? "" : n0 < 30 ? "r" : n0 <= 60 ? "y" : "g";
 };
-const COLS = { r: ["var(--bad)", "#fbe9e7", "#8c1d15"], y: ["#a15c00", "#fff3d6", "#7a4a00"], g: ["var(--good)", "#dff3e6", "#0f5c34"], "": ["#9aa7ad", "#eef0ef", "#46524b"] };
+const COLS = {
+  r: ["var(--bad)", "#fbe9e7", "#8c1d15"],
+  y: ["#a15c00", "#fff3d6", "#7a4a00"],
+  g: ["var(--good)", "#dff3e6", "#0f5c34"],
+  "": ["#9aa7ad", "#eef0ef", "#46524b"],
+};
 function edWorst(e) {
-  const v = Object.values(e.docs || {}).map(docDays).filter((x) => x != null);
+  const v = Object.values(e.docs || {})
+    .map(docDays)
+    .filter((x) => x != null);
   return v.length ? Math.min(...v) : 1e9;
 }
 function edDue() {
@@ -45,7 +52,8 @@ function edDue() {
   );
   return out.sort((a, b) => a.days - b.days);
 }
-const dayTxt = (n0) => (n0 < 0 ? `${tr("منتهية منذ")} ${-n0} ${tr("يوماً")}` : n0 === 0 ? tr("تنتهي اليوم") : `${tr("بعد")} ${n0} ${tr("يوماً")}`);
+const dayTxt = (n0) =>
+  n0 < 0 ? `${tr("منتهية منذ")} ${-n0} ${tr("يوماً")}` : n0 === 0 ? tr("تنتهي اليوم") : `${tr("بعد")} ${n0} ${tr("يوماً")}`;
 const edKeys = (e) => [...DOC_T.map((x) => x[0]), ...Object.keys(e.docs || {}).filter((k) => !DOC_T.some((x) => x[0] === k))];
 const edFiles = (k, d) => (d ? [d.fileId, k === "eid" ? d.backId : null].filter(Boolean) : []);
 let edT = {};
@@ -54,7 +62,10 @@ function edSave(id) {
   edT[id] = setTimeout(() => {
     delete edT[id];
     const d = S.ed[id];
-    if (d) db.doc("emp_docs/" + id).set(JSON.parse(JSON.stringify(d))).catch(() => toast("تعذر حفظ الوثائق"));
+    if (d)
+      db.doc("emp_docs/" + id)
+        .set(JSON.parse(JSON.stringify(d)))
+        .catch(() => toast("تعذر حفظ الوثائق"));
   }, 500);
 }
 function edMerge(docs) {
@@ -76,7 +87,10 @@ function homeDocsStrip() {
     more = D.length - top.length,
     one = top.length === 1 ? ` data-id="${esc(D[0].e.id)}"` : "";
   return `<button class="duealert ${red ? "" : "duewarn"}" data-act="edopen"${one} style="width:100%;text-align:start;display:flex;flex-direction:column;gap:4px">${top
-    .map((x) => `<span>🪪 <b>${tr(docLabel(x.k, x.d))} <bdi>${esc(x.e.name || "")}</bdi></b> · <span style="color:var(${x.days < 30 ? "--bad" : "--warn"})">${dayTxt(x.days)}</span></span>`)
+    .map(
+      (x) =>
+        `<span>🪪 <b>${tr(docLabel(x.k, x.d))} <bdi>${esc(x.e.name || "")}</bdi></b> · <span style="color:var(${x.days < 30 ? "--bad" : "--warn"})">${dayTxt(x.days)}</span></span>`,
+    )
     .join("")}${more ? `<span class="small muted">${tr("و")}<b class="num">${more}</b> ${tr("غيرها")}</span>` : ""}</button>`;
 }
 const chipC = (c) => (c === "r" ? "bad" : c === "y" ? "ex" : c === "g" ? "done" : "");
@@ -99,11 +113,16 @@ function empDocsView() {
       shown.length
         ? `<div class="list">${shown
             .map(
-              (e) => `<button class="entry" data-act="edemp" data-id="${esc(e.id)}" style="text-align:start;cursor:pointer;display:grid"><div class="full row" style="justify-content:space-between"><b>${U(e.name || "—")}</b><span class="small muted">${U(e.job || "")}</span></div>
+              (
+                e,
+              ) => `<button class="entry" data-act="edemp" data-id="${esc(e.id)}" style="text-align:start;cursor:pointer;display:grid"><div class="full row" style="justify-content:space-between"><b>${U(e.name || "—")}</b><span class="small muted">${U(e.job || "")}</span></div>
           <div class="full row" style="gap:6px;flex-wrap:wrap">${
             Object.entries(e.docs || {})
               .filter(([, d]) => d.exp)
-              .map(([k, d]) => `<span class="chip ${chipC(docColor(d))}">${tr(docShort(k, d))} · <bdi dir="ltr" style="display:inline-block;direction:ltr">${esc(d.exp)}</bdi></span>`)
+              .map(
+                ([k, d]) =>
+                  `<span class="chip ${chipC(docColor(d))}">${tr(docShort(k, d))} · <bdi dir="ltr" style="display:inline-block;direction:ltr">${esc(d.exp)}</bdi></span>`,
+              )
               .join("") || `<span class="small muted">${tr("لا توجد وثائق بعد")}</span>`
           }</div></button>`,
             )
@@ -113,7 +132,9 @@ function empDocsView() {
     <div class="row"><button class="primary" data-act="edneweid" data-cam="1">🪪 ${tr("موظف جديد — صوّر هويته")}</button><button data-act="edneweid">${tr("من الجوال")}</button></div>
     <p class="small muted" style="margin:0">${tr("الاسم يُؤخذ من الهوية الإماراتية فقط. التطبيق يقرأ الاسم والرقم والتاريخين، وأنت تراجع قبل الحفظ.")}</p>
     <div class="row"><button class="${S.busy === "eds" ? "busy" : ""}" data-act="edstmt" ${S.busy ? "disabled" : ""}>📄 ${tr("كشف PDF")}</button>${
-      S.lastPdf === "eds" && window.__lastFile ? `${navigator.canShare ? `<button data-act="sharefile">📤 ${tr("مشاركة (واتساب…)")}</button>` : ""}<button data-act="dlagain">⬇️ ${tr("تحميل مرة أخرى")}</button>` : ""
+      S.lastPdf === "eds" && window.__lastFile
+        ? `${navigator.canShare ? `<button data-act="sharefile">📤 ${tr("مشاركة (واتساب…)")}</button>` : ""}<button data-act="dlagain">⬇️ ${tr("تحميل مرة أخرى")}</button>`
+        : ""
     }${cuEditor() && window.__push && window.__push.docsTest ? `<button class="ghost ${S.busy === "edt" ? "busy" : ""}" data-act="edpushtest" ${S.busy ? "disabled" : ""}>🔔 ${tr("جرّب إشعار الوثائق")}</button>` : ""}</div>
     ${S.edPushRes ? `<div class="notice small"><span>${S.edPushRes}</span></div>` : ""}</div>${edSheets()}`;
 }
@@ -137,9 +158,14 @@ function empView(id) {
     nDocs = Object.values(docs).filter((x) => x.exp || x.fileId).length;
   const total = d.issue && d.exp ? Math.max(1, -daysSince(d.exp) + daysSince(d.issue)) : null,
     used = n0 == null ? 0 : n0 < 0 ? 100 : total ? Math.min(100, Math.round((daysSince(d.issue) / total) * 100)) : 0;
-  const up = (act, l) => `<button class="small" data-act="${act}" data-k="${cur}" data-cam="1">📷 ${l}</button><button class="small ghost" data-act="${act}" data-k="${cur}">${tr("من الجوال")}</button>`;
+  const up = (act, l) =>
+    `<button class="small" data-act="${act}" data-k="${cur}" data-cam="1">📷 ${l}</button><button class="small ghost" data-act="${act}" data-k="${cur}">${tr("من الجوال")}</button>`;
   return `<div class="top top-site"><div class="brand"><button class="backbtn" data-act="edlist" aria-label="${tr("رجوع")}">${lang === "en" ? "←" : "→"}</button><span class="eyebrow">${tr("وثائق الموظفين")}</span>
-    <div class="row" style="gap:10px;align-items:center;flex-wrap:nowrap"><span style="width:44px;height:44px;border-radius:50%;background:#e8f3ec;color:#0f5c34;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:18px;flex:none">${esc(String(e.name || "؟").trim().charAt(0))}</span><span><h1 style="margin:0">${U(e.name || "—")}</h1><span class="small">${U(e.job || "")}${e.job ? " · " : ""}<span class="num">${nDocs}</span> ${tr("وثائق")}</span></span></div></div><div class="row">${userChip()}</div></div>
+    <div class="row" style="gap:10px;align-items:center;flex-wrap:nowrap"><span style="width:44px;height:44px;border-radius:50%;background:#e8f3ec;color:#0f5c34;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:18px;flex:none">${esc(
+      String(e.name || "؟")
+        .trim()
+        .charAt(0),
+    )}</span><span><h1 style="margin:0">${U(e.name || "—")}</h1><span class="small">${U(e.job || "")}${e.job ? " · " : ""}<span class="num">${nDocs}</span> ${tr("وثائق")}</span></span></div></div><div class="row">${userChip()}</div></div>
    <div class="panel" style="padding:6px"><div style="display:grid;grid-template-columns:repeat(${Math.min(4, keys.length)},minmax(0,1fr));gap:4px">${keys
      .map((k) => {
        const on = k === cur,
@@ -178,7 +204,8 @@ function edReviewSheet() {
   const isEid = R.kind === "eid",
     f = R.f;
   const list = edList();
-  const fld = (k, l, type, dir) => `<label>${tr(l)}<input id="edr-${k}" data-edr="${k}" ${type ? `type="${type}"` : ""} ${dir ? `dir="${dir}"` : ""} value="${esc(f[k] || "")}"></label>`;
+  const fld = (k, l, type, dir) =>
+    `<label>${tr(l)}<input id="edr-${k}" data-edr="${k}" ${type ? `type="${type}"` : ""} ${dir ? `dir="${dir}"` : ""} value="${esc(f[k] || "")}"></label>`;
   return `<div class="sheet" role="dialog" aria-label="${tr("مراجعة الوثيقة")}"><div class="row" style="justify-content:space-between"><h3>🔎 ${tr("راجع ما قُرئ")} — ${tr(docLabel(R.kind, ((S.ed[R.emp] || {}).docs || {})[R.kind]))}</h3><button class="ghost" data-act="edrevx" aria-label="${tr("إغلاق")}">✕</button></div>
    ${R.reading ? `<p class="small">${tr("جارٍ قراءة الوثيقة…")}</p>` : R.err ? `<p class="small" style="color:var(--bad)">${esc(R.err)}</p>` : `<p class="small muted" style="margin:0">${tr("صحّح أي خطأ ثم احفظ.")}</p>`}
    ${R.kind === "eid" && R.side === "back" ? `<p class="small" style="margin:0">ℹ️ ${tr("هذه الصورة للوجه الخلفي، ستُحفظ في خانة الخلفي.")}</p>` : ""}
@@ -206,7 +233,8 @@ function edDlSheet() {
        ? `<label style="flex-direction:row;align-items:center;gap:10px;min-height:44px"><input type="checkbox" data-edsel="*" ${all ? "checked" : ""} style="width:22px;height:22px"><b>${tr("الكل")}</b></label>
      ${have
        .map(
-         (k) => `<label style="flex-direction:row;align-items:center;gap:10px;min-height:44px"><input type="checkbox" data-edsel="${k}" ${D.sel[k] ? "checked" : ""} style="width:22px;height:22px">${tr(docLabel(k, e.docs[k]))}${k === "eid" ? ` <span class="small muted">(${tr("الأمامي والخلفي في صفحة واحدة")})</span>` : ""}</label>`,
+         (k) =>
+           `<label style="flex-direction:row;align-items:center;gap:10px;min-height:44px"><input type="checkbox" data-edsel="${k}" ${D.sel[k] ? "checked" : ""} style="width:22px;height:22px">${tr(docLabel(k, e.docs[k]))}${k === "eid" ? ` <span class="small muted">(${tr("الأمامي والخلفي في صفحة واحدة")})</span>` : ""}</label>`,
        )
        .join("")}
      <div class="row"><button class="primary big ${S.busy === "edb" ? "busy" : ""}" data-act="edbundle" ${S.busy || !have.some((k) => D.sel[k]) ? "disabled" : ""}>📄 ${S.busy === "edb" ? tr("جارٍ التجهيز…") : tr("ملف PDF واحد")}</button><button class="big ${S.busy === "edr" ? "busy" : ""}" data-act="edrnw" ${S.busy || !have.some((k) => D.sel[k]) ? "disabled" : ""}>🔄 ${S.busy === "edr" ? tr("جارٍ التجهيز…") : tr("ملف التجديد")}</button></div>
@@ -223,7 +251,10 @@ function edShareSheet() {
 }
 
 /* ---------- keeping documents as they are: no shrinking, same file type ---------- */
-const extOf = (f) => (/\.([a-z0-9]{2,5})$/i.exec(f.name || "") || [, ""])[1].toLowerCase() || ({ "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "application/pdf": "pdf", "image/heic": "heic" }[f.type] || "jpg");
+const extOf = (f) =>
+  (/\.([a-z0-9]{2,5})$/i.exec(f.name || "") || [, ""])[1].toLowerCase() ||
+  { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "application/pdf": "pdf", "image/heic": "heic" }[f.type] ||
+  "jpg";
 async function edUpload(file) {
   if (!assets) {
     toast("رفع الصور غير متاح في هذا العرض");
@@ -234,7 +265,13 @@ async function edUpload(file) {
     r = await assets.upload(file); // the original bytes, as they came
   } catch (e) {
     const c = e && e.code;
-    toast(c === "too_large" ? "الملف كبير جداً" : c === "rate_limited" ? "محاولات كثيرة، انتظر قليلاً" : "تعذر رفع الملف (" + (c || (e && e.message) || "خطأ") + ")");
+    toast(
+      c === "too_large"
+        ? "الملف كبير جداً"
+        : c === "rate_limited"
+          ? "محاولات كثيرة، انتظر قليلاً"
+          : "تعذر رفع الملف (" + (c || (e && e.message) || "خطأ") + ")",
+    );
     throw Object.assign(new Error("shown"), { shown: true });
   }
   const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name || "");
@@ -249,7 +286,9 @@ const NOR = (v) =>
     .replace(/\s+/g, " ")
     .trim();
 function edGuess(name) {
-  const w = NOR(name).split(" ").filter((x) => x.length > 1);
+  const w = NOR(name)
+    .split(" ")
+    .filter((x) => x.length > 1);
   if (!w.length) return "";
   let best = "",
     score = 0;
@@ -298,11 +337,19 @@ async function edIntake(file, kind, empId, share) {
     Object.assign(S.edRev, {
       kind: k,
       side: k === "eid" && d.side === "back" ? "back" : "front",
-      f: { nameAr: String(d.nameAr || "").slice(0, 80), nameEn: String(d.nameEn || d.name || "").slice(0, 80), no: String(d.no || "").slice(0, 40), issue: okDate(d.issue), exp: okDate(d.exp), job: String(d.job || "").slice(0, 60) },
+      f: {
+        nameAr: String(d.nameAr || "").slice(0, 80),
+        nameEn: String(d.nameEn || d.name || "").slice(0, 80),
+        no: String(d.no || "").slice(0, 40),
+        issue: okDate(d.issue),
+        exp: okDate(d.exp),
+        job: String(d.job || "").slice(0, 60),
+      },
     });
     if (!S.edRev.fixed) {
       const no = S.edRev.f.no.replace(/\D/g, "");
-      const byNo = k === "eid" && no ? edList().find((e) => ((e.docs || {}).eid || {}).no && e.docs.eid.no.replace(/\D/g, "") === no) : null;
+      const byNo =
+        k === "eid" && no ? edList().find((e) => ((e.docs || {}).eid || {}).no && e.docs.eid.no.replace(/\D/g, "") === no) : null;
       S.edRev.emp = byNo ? byNo.id : edGuess(S.edRev.f.nameAr || S.edRev.f.nameEn || d.name);
       S.edRev.guess = !!S.edRev.emp;
     }
@@ -333,7 +380,10 @@ function edRevSave() {
   const old = e.docs[R.kind] || {};
   // the ID's back read as such goes in the back slot
   const F = R.file,
-    pic = R.kind === "eid" && R.side === "back" ? { backId: F.id, backType: F.type, backMime: F.mime, backExt: F.ext } : { fileId: F.id, fileType: F.type, fileMime: F.mime, fileExt: F.ext };
+    pic =
+      R.kind === "eid" && R.side === "back"
+        ? { backId: F.id, backType: F.type, backMime: F.mime, backExt: F.ext }
+        : { fileId: F.id, fileType: F.type, fileMime: F.mime, fileExt: F.ext };
   e.docs[R.kind] = { ...old, no: f.no || old.no || "", issue: f.issue || old.issue || "", exp: f.exp || old.exp || "", ...pic };
   edSave(id);
   S.edRev = null;
@@ -341,7 +391,17 @@ function edRevSave() {
   S.edCur = id;
   S.edTab = R.kind;
   render();
-  toast(R.kind !== "eid" ? "✓ حُفظت الوثيقة" : R.side === "back" ? (old.fileId ? "✓ حُفظ الوجه الخلفي" : "✓ حُفظ الوجه الخلفي — ارفع الأمامي") : old.backId ? "✓ حُفظت الهوية" : "✓ حُفظت — ارفع الوجه الخلفي للهوية");
+  toast(
+    R.kind !== "eid"
+      ? "✓ حُفظت الوثيقة"
+      : R.side === "back"
+        ? old.fileId
+          ? "✓ حُفظ الوجه الخلفي"
+          : "✓ حُفظ الوجه الخلفي — ارفع الأمامي"
+        : old.backId
+          ? "✓ حُفظت الهوية"
+          : "✓ حُفظت — ارفع الوجه الخلفي للهوية",
+  );
 }
 
 /* ---------- PDFs ---------- */
@@ -375,7 +435,13 @@ async function edParts(k, d) {
   ]) {
     if (!fid) continue;
     const blob = await window.__mediaBlob(fid);
-    out.push({ blob, type, mime: mime || blob.type || (type === "pdf" ? "application/pdf" : "image/jpeg"), ext: ext || (type === "pdf" ? "pdf" : (blob.type.split("/")[1] || "jpg").replace("jpeg", "jpg")), side });
+    out.push({
+      blob,
+      type,
+      mime: mime || blob.type || (type === "pdf" ? "application/pdf" : "image/jpeg"),
+      ext: ext || (type === "pdf" ? "pdf" : (blob.type.split("/")[1] || "jpg").replace("jpeg", "jpg")),
+      side,
+    });
   }
   return out;
 }
@@ -478,7 +544,8 @@ async function edRenewal(id, keys) {
   for (const k of photos) {
     const d = (e.docs || {})[k];
     if (!d || !d.fileId) continue;
-    for (const p of await edParts(k, d)) files.push(new File([p.blob], `${e.name || ""} - ${docLabel(k, d)}.${p.ext}`.replace(/[\\/:*?"<>|]/g, "-"), { type: p.mime }));
+    for (const p of await edParts(k, d))
+      files.push(new File([p.blob], `${e.name || ""} - ${docLabel(k, d)}.${p.ext}`.replace(/[\\/:*?"<>|]/g, "-"), { type: p.mime }));
   }
   if (!files.length) throw new Error(tr("لا توجد صور وثائق لهذا الموظف"));
   window.__lastFiles = files;
@@ -549,60 +616,44 @@ app.addEventListener("change", (ev) => {
   if (t.dataset.edd && /\.(exp|issue)$/.test(t.dataset.edd)) setTimeout(render, 50);
   if (t.dataset.edsel && S.edDl && t.type === "checkbox" && S.edDl.sel[t.dataset.edsel] !== t.checked) edSel(t);
 });
-app.addEventListener("click", async (ev) => {
-  const b = ev.target.closest("[data-act]");
-  if (!b) return;
-  const a = b.dataset.act,
-    id = S.edCur,
-    e = id && S.ed[id];
-  if (a === "edpushtest") {
-    if (S.busy) return;
-    S.busy = "edt";
-    S.edPushRes = "";
-    render();
-    try {
-      const r = await window.__push.docsTest();
-      const P = (r && r.people) || [],
-        ok = P.filter((p) => p.phones > 0),
-        no = P.filter((p) => !p.phones);
-      S.edPushRes =
-        (ok.length ? `✓ ${tr("وصل إلى")}: ${ok.map((p) => `<bdi>${esc(p.name)}</bdi>${p.phones > 1 ? ` (<span class="num">${p.phones}</span> ${tr("أجهزة")})` : ""}`).join("، ")}` : `⚠️ ${tr("لم يصل لأي جوال")}`) +
-        (no.length ? `<br>🔕 ${tr("لم يصل إلى")}: ${no.map((p) => `<bdi>${esc(p.name)}</bdi>`).join("، ")} — ${tr("لم يفعّل الإشعارات على جواله (الإعدادات ← الإشعارات)")}` : "");
-    } catch (err) {
-      S.edPushRes = `⚠️ ${tr("تعذر إرسال الإشعار")}: ${esc(String(err.message || err))}`;
-    }
-    S.busy = null;
-    return render();
-  }
-  if (a === "pplopen") {
+// what each button (data-act) does; the click listener below looks the button up here
+const ED_ACTS = {
+  pplopen: async () => {
     S.view = "ppl";
     S.edCur = null;
     render();
     window.scrollTo(0, 0);
-  } else if (a === "edopen") {
+  },
+  edopen: async ({ b }) => {
     if (S.view !== "empdocs") S.edFrom = S.view;
     S.view = "empdocs";
     S.edCur = b.dataset.id && S.ed[b.dataset.id] ? b.dataset.id : null;
     render();
     window.scrollTo(0, 0);
-  } else if (a === "edback") {
+  },
+  edback: async () => {
     S.view = S.edFrom && S.edFrom !== "empdocs" ? S.edFrom : "list";
     render();
-  } else if (a === "edlist") {
+  },
+  edlist: async () => {
     S.edCur = null;
     render();
-  } else if (a === "edemp") {
+  },
+  edemp: async ({ b }) => {
     S.edCur = b.dataset.id;
     S.edTab = "eid";
     render();
     window.scrollTo(0, 0);
-  } else if (a === "edtab") {
+  },
+  edtab: async ({ b }) => {
     S.edTab = b.dataset.k;
     render();
-  } else if (a === "edf") {
+  },
+  edf: async ({ b }) => {
     S.edF = b.dataset.k;
     render();
-  } else if (a === "edneweid" || a === "edfile" || a === "edback2") {
+  },
+  edneweid: async ({ b, a, e, id }) => {
     CAM = b.dataset.cam === "1";
     const files = await pickFiles("image/*,application/pdf", false);
     CAM = false;
@@ -641,48 +692,72 @@ app.addEventListener("click", async (ev) => {
       return render();
     }
     await edIntake(files[0], a === "edneweid" ? "eid" : b.dataset.k, a === "edfile" ? id : "", false);
-  } else if (a === "edrevx") {
+  },
+  edrevx: async () => {
     S.edRev = null;
     render();
-  } else if (a === "edrevok") edRevSave();
-  else if (a === "edsharego" && S.edShareFile) await edIntake(S.edShareFile, "", "", true);
-  else if (a === "edsharex") {
+  },
+  edrevok: async () => {
+    edRevSave();
+  },
+  edsharego: async () => {
+    if (S.edShareFile) {
+      await edIntake(S.edShareFile, "", "", true);
+    }
+  },
+  edsharex: async () => {
     S.edShareFile = null;
     render();
-  } else if (a === "eddlopen" && e) {
-    const k = b.dataset.k,
-      sel = {};
-    edKeys(e).forEach((x) => (sel[x] = k === "*" || x === k));
-    S.edDl = { id, sel };
-    S.lastPdf = null;
-    render();
-  } else if (a === "eddlx") {
+  },
+  eddlopen: async ({ b, e, id }) => {
+    if (e) {
+      const k = b.dataset.k,
+        sel = {};
+      edKeys(e).forEach((x) => (sel[x] = k === "*" || x === k));
+      S.edDl = { id, sel };
+      S.lastPdf = null;
+      render();
+    }
+  },
+  eddlx: async () => {
     S.edDl = null;
     render();
-  } else if (a === "edadddoc" && e) {
-    const nm = ((document.getElementById("ed-newdoc") || {}).value || "").trim();
-    if (!nm) return toast("اكتب اسم الوثيقة");
-    const k = "x" + uid().slice(0, 6);
-    e.docs = e.docs || {};
-    e.docs[k] = { label: nm };
-    edSave(id);
-    S.edTab = k;
-    render();
-  } else if (a === "edrenew" && e) {
-    // renewed: the old dates go to the record, the fields open for the new ones
-    const k = b.dataset.k,
-      d = e.docs[k];
-    e.docs[k] = { label: d.label, no: d.no, hist: (d.hist || []).concat({ issue: d.issue || "", exp: d.exp || "", fileId: d.fileId || "", backId: d.backId || "" }).slice(-6) };
-    edSave(id);
-    render();
-    toast("✓ ارفع الصورة الجديدة أو اكتب التاريخين الجديدين");
-  } else if (a === "edshareall") {
+  },
+  edadddoc: async ({ e, id }) => {
+    if (e) {
+      const nm = ((document.getElementById("ed-newdoc") || {}).value || "").trim();
+      if (!nm) return toast("اكتب اسم الوثيقة");
+      const k = "x" + uid().slice(0, 6);
+      e.docs = e.docs || {};
+      e.docs[k] = { label: nm };
+      edSave(id);
+      S.edTab = k;
+      render();
+    }
+  },
+  edrenew: async ({ b, e, id }) => {
+    if (e) {
+      // renewed: the old dates go to the record, the fields open for the new ones
+      const k = b.dataset.k,
+        d = e.docs[k];
+      e.docs[k] = {
+        label: d.label,
+        no: d.no,
+        hist: (d.hist || []).concat({ issue: d.issue || "", exp: d.exp || "", fileId: d.fileId || "", backId: d.backId || "" }).slice(-6),
+      };
+      edSave(id);
+      render();
+      toast("✓ ارفع الصورة الجديدة أو اكتب التاريخين الجديدين");
+    }
+  },
+  edshareall: async () => {
     try {
       const fs = window.__lastFiles || [];
       if (fs.length && navigator.canShare && navigator.canShare({ files: fs })) await navigator.share({ files: fs });
       else toast("المشاركة غير متاحة في هذا المتصفح");
     } catch (err) {}
-  } else if (a === "edstmt" || a === "edbundle" || a === "edrnw") {
+  },
+  edstmt: async ({ a }) => {
     if (S.busy) return;
     S.busy = a === "edstmt" ? "eds" : a === "edrnw" ? "edr" : "edb";
     render();
@@ -699,22 +774,61 @@ app.addEventListener("click", async (ev) => {
     }
     S.busy = false;
     render();
-  } else if (a === "eddel" && e) {
-    // two taps: hidden, not deleted (the record stays for the history)
-    if (S.armed === "ed" + id) {
-      S.armed = null;
-      e.active = false;
-      edSave(id);
-      S.edCur = null;
-    } else {
-      S.armed = "ed" + id;
-      setTimeout(() => {
-        if (S.armed === "ed" + id) {
-          S.armed = null;
-          render();
-        }
-      }, 4000);
+  },
+  eddel: async ({ id, e }) => {
+    if (e) {
+      // two taps: hidden, not deleted (the record stays for the history)
+      if (S.armed === "ed" + id) {
+        S.armed = null;
+        e.active = false;
+        edSave(id);
+        S.edCur = null;
+      } else {
+        S.armed = "ed" + id;
+        setTimeout(() => {
+          if (S.armed === "ed" + id) {
+            S.armed = null;
+            render();
+          }
+        }, 4000);
+      }
+      render();
     }
+  },
+};
+ED_ACTS.edfile = ED_ACTS.edneweid;
+ED_ACTS.edback2 = ED_ACTS.edneweid;
+ED_ACTS.edbundle = ED_ACTS.edstmt;
+ED_ACTS.edrnw = ED_ACTS.edstmt;
+app.addEventListener("click", async (ev) => {
+  const b = ev.target.closest("[data-act]");
+  if (!b) return;
+  const a = b.dataset.act,
+    id = S.edCur,
+    e = id && S.ed[id];
+  if (a === "edpushtest") {
+    if (S.busy) return;
+    S.busy = "edt";
+    S.edPushRes = "";
     render();
+    try {
+      const r = await window.__push.docsTest();
+      const P = (r && r.people) || [],
+        ok = P.filter((p) => p.phones > 0),
+        no = P.filter((p) => !p.phones);
+      S.edPushRes =
+        (ok.length
+          ? `✓ ${tr("وصل إلى")}: ${ok.map((p) => `<bdi>${esc(p.name)}</bdi>${p.phones > 1 ? ` (<span class="num">${p.phones}</span> ${tr("أجهزة")})` : ""}`).join("، ")}`
+          : `⚠️ ${tr("لم يصل لأي جوال")}`) +
+        (no.length
+          ? `<br>🔕 ${tr("لم يصل إلى")}: ${no.map((p) => `<bdi>${esc(p.name)}</bdi>`).join("، ")} — ${tr("لم يفعّل الإشعارات على جواله (الإعدادات ← الإشعارات)")}`
+          : "");
+    } catch (err) {
+      S.edPushRes = `⚠️ ${tr("تعذر إرسال الإشعار")}: ${esc(String(err.message || err))}`;
+    }
+    S.busy = null;
+    return render();
   }
+  const h = Object.prototype.hasOwnProperty.call(ED_ACTS, a) ? ED_ACTS[a] : null;
+  if (h) return h({ ev, b, a, id, e });
 });

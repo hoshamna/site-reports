@@ -57,10 +57,6 @@ function advList() {
     .filter(Boolean)
     .sort((a, b) => b.left - a.left);
 }
-const advNOf = () => {
-  const c = document.getElementById("adv-n");
-  return Math.min(24, Math.max(1, parseInt((c && c.value) || S.advN) || 1));
-};
 // the new advance's instalments: by number of months, or by a monthly amount
 function advPlanOf(v) {
   return S.advBy === "per" ? advByPer(v, S.advPer) : advSplit(v, Math.min(24, Math.max(1, parseInt(S.advN) || 1)));

@@ -42,17 +42,6 @@ const role = () => (S.user ? S.user.role || "admin" : S.mode === "db" ? "" : "ad
 const isAdmin = () => role() === "admin",
   isEng = () => role() === "eng",
   isBuyer = () => role() === "buyer";
-async function pinHash(uidv, pin) {
-  const data = new TextEncoder().encode("aseel|" + uidv + "|" + pin);
-  try {
-    const h = await crypto.subtle.digest("SHA-256", data);
-    return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, "0")).join("");
-  } catch (e) {
-    let h = 0;
-    for (const c of data) h = (h * 31 + c) >>> 0;
-    return "x" + h.toString(16);
-  }
-}
 function checkLogin() {}
 function onAuth(st) {
   const was = S.user && S.user.id;
@@ -270,11 +259,20 @@ function permBoxes(u) {
       })
       .catch(() => {});
   }
-  const fixed = (S.cuEdNames || []).some((nm) => String(nm).trim().toLowerCase() === String(u.name || "").trim().toLowerCase()),
+  const fixed = (S.cuEdNames || []).some(
+      (nm) =>
+        String(nm).trim().toLowerCase() ===
+        String(u.name || "")
+          .trim()
+          .toLowerCase(),
+    ),
     can = typeof cuEditor === "function" && cuEditor();
   const box = (k, ic, l, note) =>
     `<label class="full small" style="display:flex;flex-direction:row;gap:8px;align-items:center;cursor:pointer;color:var(--fg)"><input type="checkbox" data-auperm="${esc(u.id)}" data-k="${k}" ${fixed || u[k] ? "checked" : ""} ${fixed || !can ? "disabled" : ""} style="width:auto;min-height:0"> ${ic} ${l}${fixed ? ` <span class="muted">(${tr("دائماً")})</span>` : ` <span class="muted">— ${note}</span>`}</label>`;
-  return box("permDocs", "🪪", tr("وثائق الموظفين"), tr("الإقامات والهويات وتواريخها، بدون الرواتب")) + box("permPay", "💰", tr("المرتبات"), tr("يرى ويعدّل، والاعتماد لـ GM وحده"));
+  return (
+    box("permDocs", "🪪", tr("وثائق الموظفين"), tr("الإقامات والهويات وتواريخها، بدون الرواتب")) +
+    box("permPay", "💰", tr("المرتبات"), tr("يرى ويعدّل، والاعتماد لـ GM وحده"))
+  );
 }
 function canBackup() {
   if (!S.user || !isAdmin()) return false;
@@ -343,7 +341,9 @@ async function unzipFirst(u) {
   if (e < 0) throw new Error("zip");
   const cd = v.getUint32(e + 16, true);
   if (v.getUint32(cd, true) !== 0x02014b50) throw new Error("zip");
-  const method = v.getUint16(cd + 10, true), size = v.getUint32(cd + 20, true), loc = v.getUint32(cd + 42, true);
+  const method = v.getUint16(cd + 10, true),
+    size = v.getUint32(cd + 20, true),
+    loc = v.getUint32(cd + 42, true);
   const start = loc + 30 + v.getUint16(loc + 26, true) + v.getUint16(loc + 28, true);
   const data = u.slice(start, start + size);
   if (method === 0) return data;
@@ -351,9 +351,17 @@ async function unzipFirst(u) {
   throw new Error("zip method");
 }
 async function decryptBackup(u, password) {
-  const salt = u.slice(8, 24), iv = u.slice(24, 36), ct = u.slice(36);
+  const salt = u.slice(8, 24),
+    iv = u.slice(24, 36),
+    ct = u.slice(36);
   const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveKey"]);
-  const key = await crypto.subtle.deriveKey({ name: "PBKDF2", salt, iterations: 310000, hash: "SHA-256" }, base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+  const key = await crypto.subtle.deriveKey(
+    { name: "PBKDF2", salt, iterations: 310000, hash: "SHA-256" },
+    base,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["decrypt"],
+  );
   const gz = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ct));
   return JSON.parse(new TextDecoder().decode(await inflate(gz, "gzip")));
 }
@@ -369,8 +377,12 @@ function backupPanel() {
    ${last ? `<p class="small" style="margin:0">آخر نسخة: <span class="num">${esc(ldate(new Date(last)))}</span>${S.settings.lastBackupBy ? " — " + esc(S.settings.lastBackupBy) : ""}</p>` : ""}
    <div class="row"><button class="primary" data-act="bkmake">💾 تنزيل نسخة احتياطية الآن</button><button data-act="bkpick">📂 استعادة من ملف</button></div>
    ${pdfNotice("backup")}
-   ${S.bkEnc ? `<div class="notice small"><b>🔒 ${tr("نسخة خارجية مشفّرة")}</b><span>${tr("اكتب كلمة مرور النسخ الخارجية (BACKUP_PASSWORD) لفتحها.")}</span>
-     <input id="bk-pw" type="password" autocomplete="off" dir="ltr"><div class="row"><button class="primary" data-act="bkdecrypt">🔓 ${tr("فتح النسخة")}</button><button class="ghost" data-act="bkenccancel">${tr("إلغاء")}</button></div></div>` : ""}
+   ${
+     S.bkEnc
+       ? `<div class="notice small"><b>🔒 ${tr("نسخة خارجية مشفّرة")}</b><span>${tr("اكتب كلمة مرور النسخ الخارجية (BACKUP_PASSWORD) لفتحها.")}</span>
+     <input id="bk-pw" type="password" autocomplete="off" dir="ltr"><div class="row"><button class="primary" data-act="bkdecrypt">🔓 ${tr("فتح النسخة")}</button><button class="ghost" data-act="bkenccancel">${tr("إلغاء")}</button></div></div>`
+       : ""
+   }
    ${autoBkHtml()}
    ${
      r
@@ -478,7 +490,18 @@ app.addEventListener("change", (e) => {
       upd(
         u.id,
         { [k]: t.checked },
-        (t.checked ? "✓ " : "") + u.name + ": " + tr(k === "permDocs" ? (t.checked ? "يرى وثائق الموظفين" : "لم يعد يرى وثائق الموظفين") : t.checked ? "يرى المرتبات" : "لم يعد يرى المرتبات"),
+        (t.checked ? "✓ " : "") +
+          u.name +
+          ": " +
+          tr(
+            k === "permDocs"
+              ? t.checked
+                ? "يرى وثائق الموظفين"
+                : "لم يعد يرى وثائق الموظفين"
+              : t.checked
+                ? "يرى المرتبات"
+                : "لم يعد يرى المرتبات",
+          ),
       );
     return;
   }
@@ -508,34 +531,34 @@ app.addEventListener("keydown", (e) => {
     b && b.click();
   }
 });
-app.addEventListener("click", async (e) => {
-  const b = e.target.closest("[data-act]");
-  if (!b) return;
-  const a = b.dataset.act;
-  if (!/^(au|bk)/.test(a)) return;
-  const id = b.dataset.id;
-  const val = (x) => (document.getElementById(x) || {}).value || "";
-  if (a === "aupick") {
+// what each button (data-act) does; the click listener below looks the button up here
+const USER_ACTS = {
+  aupick: async ({ id }) => {
     S.loginPick = id;
     render();
     setTimeout(() => {
       const el = document.getElementById("au-pin");
       el && el.focus();
     }, 50);
-  } else if (a === "aupickx") {
+  },
+  aupickx: async () => {
     S.loginPick = null;
     render();
-  } else if (a === "aulogoutask") {
+  },
+  aulogoutask: async () => {
     S.logoutAsk = true;
     render();
-  } else if (a === "aulogoutno") {
+  },
+  aulogoutno: async () => {
     S.logoutAsk = false;
     render();
-  } else if (a === "aulogout") {
+  },
+  aulogout: async () => {
     S.logoutAsk = false;
     S.pinView = false;
     logout();
-  } else if (a === "aupushon") {
+  },
+  aupushon: async ({ b, e }) => {
     b.disabled = true;
     try {
       await window.__push.enable(S.user.id, S.user.name);
@@ -544,13 +567,15 @@ app.addEventListener("click", async (e) => {
       toast(String(e && e.message) === "denied" ? "لم يُسمح بالإشعارات" : "تعذر التفعيل: " + ((e && e.message) || ""));
     }
     refreshPush();
-  } else if (a === "aupushoff") {
+  },
+  aupushoff: async ({ e }) => {
     try {
       await window.__push.disable();
     } catch (e) {}
     toast("تم إيقاف الإشعارات على هذا الجهاز");
     refreshPush();
-  } else if (a === "aupushtest") {
+  },
+  aupushtest: async ({ b, e }) => {
     b.disabled = true;
     try {
       const r = await window.__push.test();
@@ -559,67 +584,144 @@ app.addEventListener("click", async (e) => {
       toast("تعذر الإرسال: " + ((e && e.message) || ""));
     }
     b.disabled = false;
-  } else if (a === "bkopen") {
+  },
+  bkopen: async ({ b }) => {
     S.bkOpen = !b.closest("details").open;
-  } else if ((a === "bkmake" || a === "bkpick" || a === "bkrestore") && !canBackup()) {
-    toast("ليست لديك صلاحية النسخ الاحتياطي");
-    return;
-  } else if (a === "bkmake") {
-    if (S.busy) return;
-    S.busy = "bk";
-    b.disabled = true;
-    b.textContent = tr("جارٍ التجهيز…");
-    try {
-      await makeBackup();
-      toast("✓ تم تنزيل النسخة الاحتياطية");
-    } catch (err) {
-      toast("تعذر الحفظ: " + ((err && err.message) || ""));
-    }
-    S.busy = false;
-    S.bkOpen = true;
-    render();
-  } else if (a === "bkpick") {
-    const files = await pickFiles("application/json,.json,.aseelbk,.zip,application/zip,application/octet-stream", false);
-    if (!files.length) return;
-    try {
-      let bytes = new Uint8Array(await files[0].arrayBuffer());
-      if (isZip(bytes)) bytes = await unzipFirst(bytes); // the file as GitHub gives it for download
-      if (isEncBackup(bytes)) {
-        S.bkEnc = bytes; S.bkOpen = true; render();
-        setTimeout(() => { const el = document.getElementById("bk-pw"); el && el.focus(); }, 50);
-        return;
+  },
+  bkmake: async ({ b }) => {
+    if (!canBackup()) {
+      toast("ليست لديك صلاحية النسخ الاحتياطي");
+      return;
+    } else {
+      if (S.busy) return;
+      S.busy = "bk";
+      b.disabled = true;
+      b.textContent = tr("جارٍ التجهيز…");
+      try {
+        await makeBackup();
+        toast("✓ تم تنزيل النسخة الاحتياطية");
+      } catch (err) {
+        toast("تعذر الحفظ: " + ((err && err.message) || ""));
       }
-      const d = JSON.parse(new TextDecoder().decode(bytes));
-      if (d.app !== "aseel" || !d.sites) throw 0;
-      S.restore = d;
+      S.busy = false;
       S.bkOpen = true;
       render();
-    } catch (err) {
-      toast("هذا الملف ليس نسخة احتياطية من التطبيق");
     }
-  } else if (a === "bkdecrypt") {
+  },
+  bkpick: async () => {
+    if (!canBackup()) {
+      toast("ليست لديك صلاحية النسخ الاحتياطي");
+      return;
+    } else {
+      const files = await pickFiles("application/json,.json,.aseelbk,.zip,application/zip,application/octet-stream", false);
+      if (!files.length) return;
+      try {
+        let bytes = new Uint8Array(await files[0].arrayBuffer());
+        if (isZip(bytes)) bytes = await unzipFirst(bytes); // the file as GitHub gives it for download
+        if (isEncBackup(bytes)) {
+          S.bkEnc = bytes;
+          S.bkOpen = true;
+          render();
+          setTimeout(() => {
+            const el = document.getElementById("bk-pw");
+            el && el.focus();
+          }, 50);
+          return;
+        }
+        const d = JSON.parse(new TextDecoder().decode(bytes));
+        if (d.app !== "aseel" || !d.sites) throw 0;
+        S.restore = d;
+        S.bkOpen = true;
+        render();
+      } catch (err) {
+        toast("هذا الملف ليس نسخة احتياطية من التطبيق");
+      }
+    }
+  },
+  bkrestore: async ({ id }) => {
+    if (!canBackup()) {
+      toast("ليست لديك صلاحية النسخ الاحتياطي");
+      return;
+    } else {
+      const k = "bkrestore";
+      if (S.armed !== k) {
+        S.armed = k;
+        setTimeout(() => {
+          if (S.armed === k) {
+            S.armed = null;
+            render();
+          }
+        }, 5000);
+        render();
+        return;
+      }
+      S.armed = null;
+      const d = S.restore;
+      S.restore = null;
+      let n = 0;
+      Object.values(d.sites || {}).forEach((x) => {
+        S.sites[x.id] = x;
+        save(x);
+        n++;
+      });
+      Object.values(d.marks || {}).forEach((m) => {
+        delete tomb[m.id];
+        putMark(m);
+      });
+      Object.values(d.custody || {}).forEach((x) => {
+        delete cuTomb[x.id];
+        x.vForce = true; // a restore replaces what is there, whatever its version
+        S.cu[x.id] = x;
+        cuPut(x, true);
+      });
+      Object.values(d.docs || {}).forEach((x) => {
+        if (x && x.id) docPut({ ...x, vForce: true }).catch(() => {});
+      });
+      // payroll rows (approvals are GM's to give again: the server takes them only from his account)
+      if (d.payroll && S.payDb === true && db)
+        Object.entries(d.payroll).forEach(([id, v]) => {
+          if (/^(staff:|draft:|ask:|carry$)/.test(id)) track(db.doc("payroll/" + id).set(v)).catch(() => {});
+        });
+      if (d.settings) {
+        const st = { ...S.settings, ...d.settings };
+        delete st.users;
+        S.settings = st;
+        settingsSave();
+      }
+      toast(tr("✓ تمت الاستعادة: ") + n);
+      render();
+    }
+  },
+  bkdecrypt: async ({ b }) => {
     const pw = String((document.getElementById("bk-pw") || {}).value || "");
     if (!pw || !S.bkEnc) return;
     b.disabled = true;
     try {
       const d = await decryptBackup(S.bkEnc, pw);
       if (d.app !== "aseel" || !d.sites) throw new Error("bad");
-      S.bkEnc = null; S.restore = d; S.bkOpen = true; render();
+      S.bkEnc = null;
+      S.restore = d;
+      S.bkOpen = true;
+      render();
     } catch (err) {
       b.disabled = false;
       toast(tr("كلمة مرور النسخة غير صحيحة، أو الملف تالف"));
     }
-  } else if (a === "bkenccancel") {
+  },
+  bkenccancel: async () => {
     S.bkEnc = null;
     render();
-  } else if (a === "bkcancel") {
+  },
+  bkcancel: async () => {
     S.restore = null;
     render();
-  } else if (a === "bkautoall") {
+  },
+  bkautoall: async () => {
     S.autoBkAll = true;
     S.bkOpen = true;
     render();
-  } else if (a === "bkautodl") {
+  },
+  bkautodl: async ({ b, id }) => {
     b.disabled = true;
     try {
       const d = await getAutoBk(id);
@@ -632,7 +734,8 @@ app.addEventListener("click", async (e) => {
       b.disabled = false;
       toast(tr("تعذر تنزيل النسخة: ") + ((err && err.message) || ""));
     }
-  } else if (a === "bkautorestore") {
+  },
+  bkautorestore: async ({ b, id }) => {
     b.disabled = true;
     try {
       const d = await getAutoBk(id);
@@ -644,65 +747,20 @@ app.addEventListener("click", async (e) => {
       b.disabled = false;
       toast(tr("تعذر فتح النسخة: ") + ((err && err.message) || ""));
     }
-  } else if (a === "bkrestore") {
-    const k = "bkrestore";
-    if (S.armed !== k) {
-      S.armed = k;
-      setTimeout(() => {
-        if (S.armed === k) {
-          S.armed = null;
-          render();
-        }
-      }, 5000);
-      render();
-      return;
-    }
-    S.armed = null;
-    const d = S.restore;
-    S.restore = null;
-    let n = 0;
-    Object.values(d.sites || {}).forEach((x) => {
-      S.sites[x.id] = x;
-      save(x);
-      n++;
-    });
-    Object.values(d.marks || {}).forEach((m) => {
-      delete tomb[m.id];
-      putMark(m);
-    });
-    Object.values(d.custody || {}).forEach((x) => {
-      delete cuTomb[x.id];
-      x.vForce = true; // a restore replaces what is there, whatever its version
-      S.cu[x.id] = x;
-      cuPut(x, true);
-    });
-    Object.values(d.docs || {}).forEach((x) => {
-      if (x && x.id) docPut({ ...x, vForce: true }).catch(() => {});
-    });
-    // payroll rows (approvals are GM's to give again: the server takes them only from his account)
-    if (d.payroll && S.payDb === true && db)
-      Object.entries(d.payroll).forEach(([id, v]) => {
-        if (/^(staff:|draft:|ask:|carry$)/.test(id)) track(db.doc("payroll/" + id).set(v)).catch(() => {});
-      });
-    if (d.settings) {
-      const st = { ...S.settings, ...d.settings };
-      delete st.users;
-      S.settings = st;
-      settingsSave();
-    }
-    toast(tr("✓ تمت الاستعادة: ") + n);
-    render();
-  } else if (a === "aumypin") {
+  },
+  aumypin: async () => {
     S.pinView = true;
     render();
     setTimeout(() => {
       const el = document.getElementById("au-new1");
       el && el.focus();
     }, 50);
-  } else if (a === "aupinx") {
+  },
+  aupinx: async () => {
     S.pinView = false;
     render();
-  } else if (a === "aupinset") {
+  },
+  aupinset: async ({ val, b }) => {
     if (!S.user) return;
     const p1 = val("au-new1"),
       p2 = val("au-new2");
@@ -735,9 +793,11 @@ app.addEventListener("click", async (e) => {
       b.disabled = false;
       toast(authMsg(err));
     }
-  } else if (a === "auopen") {
+  },
+  auopen: async ({ b }) => {
     S.usersOpen = !b.closest("details").open;
-  } else if (a === "ausetup") {
+  },
+  ausetup: async ({ val, b }) => {
     const name = val("au-name").trim(),
       pin = val("au-pin");
     if (!name) {
@@ -757,7 +817,8 @@ app.addEventListener("click", async (e) => {
       b.disabled = false;
       toast(authMsg(err));
     }
-  } else if (a === "aulogin") {
+  },
+  aulogin: async ({ val, b }) => {
     const u = (S.loginList || []).find((x) => x.id === S.loginPick);
     const pin = val("au-pin");
     if (!u) return;
@@ -781,7 +842,8 @@ app.addEventListener("click", async (e) => {
         el.focus();
       }
     }
-  } else if (a === "auadd") {
+  },
+  auadd: async ({ val, b }) => {
     if (!isAdmin()) return;
     const name = val("au-add-name").trim(),
       pin = val("au-add-pin"),
@@ -812,7 +874,8 @@ app.addEventListener("click", async (e) => {
       b.disabled = false;
       toast(authMsg(err));
     }
-  } else if (a === "aunewpin") {
+  },
+  aunewpin: async ({ id, val, b }) => {
     if (!isAdmin()) return;
     const u = users().find((x) => x.id === id);
     const pin = val("au-np-" + id);
@@ -835,7 +898,8 @@ app.addEventListener("click", async (e) => {
       b.disabled = false;
       toast(authMsg(err));
     }
-  } else if (a === "audel") {
+  },
+  audel: async ({ id }) => {
     if (!isAdmin()) return;
     const k = "au" + id;
     if (S.armed === k) {
@@ -859,7 +923,17 @@ app.addEventListener("click", async (e) => {
       }, 4000);
       render();
     }
-  }
+  },
+};
+app.addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-act]");
+  if (!b) return;
+  const a = b.dataset.act;
+  if (!/^(au|bk)/.test(a)) return;
+  const id = b.dataset.id;
+  const val = (x) => (document.getElementById(x) || {}).value || "";
+  const h = Object.prototype.hasOwnProperty.call(USER_ACTS, a) ? USER_ACTS[a] : null;
+  if (h) return h({ e, b, a, id, val });
 });
 
 async function readCheque(p, file) {

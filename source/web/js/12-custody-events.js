@@ -79,52 +79,30 @@ app.addEventListener("change", (e) => {
   }
   if (t.dataset && t.dataset.cume && cuMe && S.view === "cust") render();
 });
-app.addEventListener("click", async (e) => {
-  const b = e.target.closest("[data-act]");
-  if (!b) return;
-  const a = b.dataset.act;
-  if (!/^cu/.test(a)) return;
-  const id = b.dataset.id;
-  const x = id && S.cu[id];
-  const needMe = () => {
-    if (cuMe) return true;
-    toast("اكتب اسمك أولاً");
-    const el = document.getElementById("cu-me") || document.getElementById("cu-me2");
-    el && el.focus();
-    return false;
-  };
-  if (a === "cusec") {
-    const k = b.dataset.k;
-    S.cuSec = S.cuSec === k ? null : k;
-    if (S.cuSec === "vat") S.vatOpen = true;
-    if (S.cuSec === "car") S.carOpen = true;
-    if (S.cuSec === "emp") S.cuHoldSet = S.cuHoldSet || !cuHolderList().length;
-    render();
-    return;
-  }
-  if (a === "cuold") {
-    S.cuOld = !S.cuOld;
-    render();
-    return;
-  }
-  if (a === "cuopen") {
+// what each button (data-act) does; the click listener below looks the button up here
+const CU_ACTS = {
+  cuopen: async () => {
     S.view = "cust";
     S.pick = null;
     S.cuSup = null;
     render();
     window.scrollTo(0, 0);
-  } else if (a === "cufilter") {
+  },
+  cufilter: async ({ b }) => {
     S.cuF = b.dataset.k;
     S.cuSup = null;
     S.cuCar = null;
     render();
-  } else if (a === "cucaropen") {
+  },
+  cucaropen: async ({ b }) => {
     S.carOpen = !b.closest("details").open;
-  } else if (a === "cucarp") {
+  },
+  cucarp: async ({ b }) => {
     S.carP = b.dataset.k;
     S.carOpen = true;
     render();
-  } else if (a === "cucarshow") {
+  },
+  cucarshow: async ({ b }) => {
     S.cuCar = b.dataset.k || null;
     S.cuF = "all";
     render();
@@ -133,15 +111,19 @@ app.addEventListener("click", async (e) => {
         const el = document.querySelector(".cuent");
         el && el.scrollIntoView({ block: "start" });
       }, 60);
-  } else if (a === "cusetopen") {
+  },
+  cusetopen: async ({ b }) => {
     S.cuSetOpen = !b.closest("details").open;
-  } else if (a === "cuview") {
+  },
+  cuview: async ({ id }) => {
     S.cuView = id;
     render();
-  } else if (a === "cuviewx") {
+  },
+  cuviewx: async () => {
     S.cuView = null;
     render();
-  } else if (a === "cuscan" || a === "cuscanc") {
+  },
+  cuscan: async ({ needMe, b, a }) => {
     if (!needMe()) return;
     CAM = b.dataset.cam === "1" || a === "cuscanc";
     const pre = b.dataset.site || (S.view === "site" ? S.cur : null);
@@ -192,7 +174,8 @@ app.addEventListener("click", async (e) => {
       b.classList.remove("busy");
       lbl.textContent = old;
     }
-  } else if (a === "cupick") {
+  },
+  cupick: async ({ b }) => {
     const y = S.cu[S.cuPick];
     S.cuPick = null;
     if (y) {
@@ -202,28 +185,37 @@ app.addEventListener("click", async (e) => {
       undoToast("✓ تم تسجيل الفاتورة", { [y.id]: null });
     }
     render();
-  } else if (a === "cupicknow") {
+  },
+  cupicknow: async () => {
     S.cuPickNow = S.cuPick;
     render();
-  } else if (a === "cupickx") {
+  },
+  cupickx: async () => {
     S.cuPick = null;
     toast("حُفظت الفاتورة، اختر الموقع لاحقاً");
     render();
-  } else if (a === "cureread" && x) {
-    try {
-      const r = await mediaFetch(x.fileId);
-      if (!r.ok) throw 0;
-      const bl = await r.blob();
-      const f = bl.type && bl.type.startsWith("image/") ? bl : new Blob([bl], { type: "image/jpeg" });
-      await cuRead(id, f);
-    } catch (err) {
-      toast("تعذر فتح صورة الفاتورة");
+  },
+  cureread: async ({ x, id }) => {
+    if (x) {
+      try {
+        const r = await mediaFetch(x.fileId);
+        if (!r.ok) throw 0;
+        const bl = await r.blob();
+        const f = bl.type && bl.type.startsWith("image/") ? bl : new Blob([bl], { type: "image/jpeg" });
+        await cuRead(id, f);
+      } catch (err) {
+        toast("تعذر فتح صورة الفاتورة");
+      }
     }
-  } else if (a === "cupickopen" && x) {
-    S.cuPick = id;
-    S.cuPre = null;
-    render();
-  } else if (a === "cumanual" || a === "cusalary") {
+  },
+  cupickopen: async ({ id, x }) => {
+    if (x) {
+      S.cuPick = id;
+      S.cuPre = null;
+      render();
+    }
+  },
+  cumanual: async ({ needMe, a, b }) => {
     if (!needMe()) return;
     const sk = a === "cusalary" ? b.dataset.m || salaryDue() || prevMonthOf(today()) : null;
     const nx = {
@@ -256,7 +248,8 @@ app.addEventListener("click", async (e) => {
         el.focus();
       }
     }, 80);
-  } else if (a === "cudep") {
+  },
+  cudep: async ({ needMe, b }) => {
     if (!needMe()) return;
     const files = await pickFiles("image/*,application/pdf", false);
     if (!files.length) return;
@@ -291,55 +284,62 @@ app.addEventListener("click", async (e) => {
       if (!(err && err.shown)) toast("تعذر رفع الإشعار");
       render();
     }
-  } else if (a === "cufile" && x) {
-    const files = await pickFiles("image/*,application/pdf", false);
-    if (!files.length) return;
-    b.classList.add("busy");
-    b.textContent = tr("جارٍ الرفع…");
-    try {
-      const u = await cuUpload(files[0]);
-      if (u) {
-        dropAsset(x.fileId);
-        x.fileId = u.r.id;
-        x.fileType = u.r.type;
-        cuPut(x, true);
-        if (u.r.type === "image" && !n(x.amount)) await cuReadDep(id, u.f);
-      }
-    } catch (err) {
-      if (!(err && err.shown)) toast("تعذر رفع الملف");
-    }
-    render();
-  } else if (a === "cudel" && x) {
-    if (isExp(x) && !cuEditor()) {
-      toast("حذف الفواتير لهشام وGM فقط");
-      return;
-    }
-    const key = "cu" + id;
-    if (S.armed === key) {
-      S.armed = null;
-      const ids = [
-        id,
-        ...(x.kind === "xfer"
-          ? Object.values(S.cu)
-              .filter((y) => y.xferId === id)
-              .map((y) => y.id)
-          : []),
-      ];
-      const snap = cuSnap(ids);
-      cuDel(id);
-      undoToast("🗑️ تم الحذف", snap);
-      render();
-    } else {
-      S.armed = key;
-      setTimeout(() => {
-        if (S.armed === key) {
-          S.armed = null;
-          render();
+  },
+  cufile: async ({ b, x, id }) => {
+    if (x) {
+      const files = await pickFiles("image/*,application/pdf", false);
+      if (!files.length) return;
+      b.classList.add("busy");
+      b.textContent = tr("جارٍ الرفع…");
+      try {
+        const u = await cuUpload(files[0]);
+        if (u) {
+          dropAsset(x.fileId);
+          x.fileId = u.r.id;
+          x.fileType = u.r.type;
+          cuPut(x, true);
+          if (u.r.type === "image" && !n(x.amount)) await cuReadDep(id, u.f);
         }
-      }, 4000);
+      } catch (err) {
+        if (!(err && err.shown)) toast("تعذر رفع الملف");
+      }
       render();
     }
-  } else if (a === "cuxferdel") {
+  },
+  cudel: async ({ x, id }) => {
+    if (x) {
+      if (isExp(x) && !cuEditor()) {
+        toast("حذف الفواتير لهشام وGM فقط");
+        return;
+      }
+      const key = "cu" + id;
+      if (S.armed === key) {
+        S.armed = null;
+        const ids = [
+          id,
+          ...(x.kind === "xfer"
+            ? Object.values(S.cu)
+                .filter((y) => y.xferId === id)
+                .map((y) => y.id)
+            : []),
+        ];
+        const snap = cuSnap(ids);
+        cuDel(id);
+        undoToast("🗑️ تم الحذف", snap);
+        render();
+      } else {
+        S.armed = key;
+        setTimeout(() => {
+          if (S.armed === key) {
+            S.armed = null;
+            render();
+          }
+        }, 4000);
+        render();
+      }
+    }
+  },
+  cuxferdel: async () => {
     if (!isAdmin()) return;
     if (S.armed === "cuxferdel") {
       S.armed = null;
@@ -360,19 +360,27 @@ app.addEventListener("click", async (e) => {
       }, 4000);
       render();
     }
-  } else if (a === "cuvat5" && x) {
-    x.vat = vat5(x.amount);
-    cuPut(x, true);
-    render();
-  } else if (a === "vatshowx") {
+  },
+  cuvat5: async ({ x }) => {
+    if (x) {
+      x.vat = vat5(x.amount);
+      cuPut(x, true);
+      render();
+    }
+  },
+  vatshowx: async () => {
     S.vatShow = null;
     render();
-  } else if (a === "curev" && x) {
-    if (!cuEditor()) return;
-    x.rev = { by: cuMe || "", at: new Date().toISOString() };
-    cuPut(x, true);
-    render();
-  } else if (a === "curevall") {
+  },
+  curev: async ({ x }) => {
+    if (x) {
+      if (!cuEditor()) return;
+      x.rev = { by: cuMe || "", at: new Date().toISOString() };
+      cuPut(x, true);
+      render();
+    }
+  },
+  curevall: async () => {
     if (!cuEditor()) return;
     const last = cuLast();
     const xs = Object.values(S.cu).filter((y) => unrev(y) && inPeriod(y, last, null));
@@ -383,20 +391,24 @@ app.addEventListener("click", async (e) => {
     });
     toast("✓ " + tr("رُوجعت") + " " + xs.length);
     render();
-  } else if (a === "curevopen") {
+  },
+  curevopen: async () => {
     S.view = "cust";
     S.cuF = "rev";
     S.cuSup = null;
     render();
     window.scrollTo(0, 0);
-  } else if (a === "cusup") {
+  },
+  cusup: async ({ b }) => {
     S.cuSup = b.dataset.k;
     render();
     window.scrollTo(0, 0);
-  } else if (a === "cusupx") {
+  },
+  cusupx: async () => {
     S.cuSup = null;
     render();
-  } else if (a === "cuspay") {
+  },
+  cuspay: async ({ needMe, b }) => {
     if (!needMe()) return;
     const s = cuSuppliers().find((v) => v.key === b.dataset.k);
     if (!s) return;
@@ -420,10 +432,12 @@ app.addEventListener("click", async (e) => {
       const el = document.getElementById(`cu-${nx.id}-amount`);
       el && (el.scrollIntoView({ block: "center" }), el.select());
     }, 40);
-  } else if (a === "curangex") {
+  },
+  curangex: async () => {
     S.cuRange = null;
     render();
-  } else if (a === "curangego") {
+  },
+  curangego: async ({ b }) => {
     const r = S.cuRange;
     if (!r || S.busy) return;
     let range = null;
@@ -457,24 +471,13 @@ app.addEventListener("click", async (e) => {
     }
     S.busy = false;
     render();
-  } else if (a === "cusuppdf" || a === "cupdf") {
+  },
+  cusuppdf: async ({ a, b }) => {
     if (S.busy) return;
     S.cuRange = { k: a === "cupdf" ? "cust" : "sup", key: b.dataset.k };
     render();
-  } else if (a === "cuoldpdf") {
-    if (S.busy) return;
-    S.busy = a === "cupdf" ? "cust" : "sup";
-    render();
-    try {
-      if (a === "cupdf") await makeCustPdf();
-      else await makeSupPdf(b.dataset.k);
-    } catch (err) {
-      console.error(err);
-      toast("تعذر إنشاء الملف: " + ((err && err.message) || ""));
-    }
-    S.busy = false;
-    render();
-  } else if (a === "culistadd") {
+  },
+  culistadd: async ({ b }) => {
     const inp = document.getElementById(b.dataset.in);
     const v = ((inp && inp.value) || "").trim();
     if (!v) return;
@@ -490,7 +493,8 @@ app.addEventListener("click", async (e) => {
     settingsSave();
     S.cuSetOpen = true;
     render();
-  } else if (a === "culistdel") {
+  },
+  culistdel: async ({ b }) => {
     const L = b.dataset.l;
     const cur = L === "cuCars" ? carList() : [...cuCredit()];
     const prev = JSON.parse(JSON.stringify(cur));
@@ -500,60 +504,74 @@ app.addEventListener("click", async (e) => {
     S.cuSetOpen = true;
     settingsUndo(L, prev, "🗑️ تم الحذف");
     render();
-  } else if (a === "cuedit" && x) {
-    if (cuLocked(x)) {
-      toast("هذه الفاتورة محفوظة. تعديلها لهشام وGM فقط");
-      return;
+  },
+  cuedit: async ({ x, id }) => {
+    if (x) {
+      if (cuLocked(x)) {
+        toast("هذه الفاتورة محفوظة. تعديلها لهشام وGM فقط");
+        return;
+      }
+      S.cuEdit = id;
+      render();
+      setTimeout(() => {
+        const el = document.getElementById(`cu-${id}-amount`);
+        el && el.scrollIntoView({ block: "center" });
+      }, 40);
     }
-    S.cuEdit = id;
-    render();
-    setTimeout(() => {
-      const el = document.getElementById(`cu-${id}-amount`);
-      el && el.scrollIntoView({ block: "center" });
-    }, 40);
-  } else if (a === "cuok2" && x) {
-    const miss = isExp(x) ? cuMissing(x) : [];
-    if (miss.length) {
-      toast(tr("أكمل أولاً: ") + miss.map((m) => tr(m)).join("، "));
-      return;
+  },
+  cuok2: async ({ x, id }) => {
+    if (x) {
+      const miss = isExp(x) ? cuMissing(x) : [];
+      if (miss.length) {
+        toast(tr("أكمل أولاً: ") + miss.map((m) => tr(m)).join("، "));
+        return;
+      }
+      if (!(n(x.amount) > 0)) {
+        toast("أدخل المبلغ أولاً");
+        return;
+      }
+      const snap = cuOrig[id] ? { [id]: JSON.parse(JSON.stringify(cuOrig[id])) } : cuSnap([id]);
+      x.ok = true;
+      cuPut(x, true);
+      if (S.cuEdit === id) S.cuEdit = null;
+      if (cuEditor()) undoToast("✓ تم الحفظ", snap);
+      else toast(tr("✓ حُفظت الفاتورة"));
+      render();
     }
-    if (!(n(x.amount) > 0)) {
-      toast("أدخل المبلغ أولاً");
-      return;
+  },
+  cucancel: async ({ id, x }) => {
+    if (x) {
+      if (cuOrig[id]) {
+        S.cu[id] = cuOrig[id];
+        delete cuOrig[id];
+      }
+      if (S.cuEdit === id) S.cuEdit = null;
+      toast(tr("↩️ أُلغي التعديل"));
+      render();
     }
-    const snap = cuOrig[id] ? { [id]: JSON.parse(JSON.stringify(cuOrig[id])) } : cuSnap([id]);
-    x.ok = true;
-    cuPut(x, true);
-    if (S.cuEdit === id) S.cuEdit = null;
-    if (cuEditor()) undoToast("✓ تم الحفظ", snap);
-    else toast(tr("✓ حُفظت الفاتورة"));
-    render();
-  } else if (a === "cucancel" && x) {
-    if (cuOrig[id]) {
-      S.cu[id] = cuOrig[id];
-      delete cuOrig[id];
-    }
-    if (S.cuEdit === id) S.cuEdit = null;
-    toast(tr("↩️ أُلغي التعديل"));
-    render();
-  } else if (a === "cuhold") {
+  },
+  cuhold: async ({ b }) => {
     S.cuH = b.dataset.h || null;
     render();
-  } else if (a === "cuholdsetopen") {
+  },
+  cuholdsetopen: async ({ e }) => {
     e.preventDefault();
     S.cuHoldSet = !S.cuHoldSet;
     render();
-  } else if (a === "cuhpdf") {
+  },
+  cuhpdf: async ({ b }) => {
     S.cuRangeH = b.dataset.h;
     S.cuRange = { k: "cust" };
     render();
-  } else if (a === "cuholdset") {
+  },
+  cuholdset: async ({ b }) => {
     const name = b.dataset.n;
     const L = cuHolderList();
     S.settings.cuHolders = L.includes(name) ? L.filter((v) => v !== name) : [...L, name];
     settingsSave();
     render();
-  } else if (a === "cuxferpic") {
+  },
+  cuxferpic: async ({ b }) => {
     // transfer from the bank: photo of the receipt first, amount and date are read from it
     const h = b.dataset.h || (S.cuH && S.cuH !== "main" ? S.cuH : holders()[0] || "");
     const files = await pickFiles("image/*,application/pdf", false);
@@ -597,7 +615,8 @@ app.addEventListener("click", async (e) => {
       const el = document.getElementById(`cu-${nx.id}-${h ? "amount" : "to"}`);
       el && el.scrollIntoView({ block: "center" });
     }, 60);
-  } else if (a === "cuxfer") {
+  },
+  cuxfer: async () => {
     const h = S.cuH && S.cuH !== "main" ? S.cuH : holders().filter((v) => v !== mainHolder())[0] || "";
     const nx = {
       id: uid(),
@@ -621,30 +640,34 @@ app.addEventListener("click", async (e) => {
       const el = document.getElementById(`cu-${nx.id}-${h ? "amount" : "to"}`);
       el && (el.scrollIntoView({ block: "center" }), el.focus());
     }, 40);
-  } else if (a === "cuxinv" && x) {
-    const nid = uid();
-    const snap = cuSnap([x.id, nid]);
-    const nx = {
-      id: nid,
-      kind: "xfer",
-      hv: 2,
-      dir: "out",
-      to: holderOf(x),
-      by: cuMe,
-      amount: Math.min(n(x.amount), holderShort(holderOf(x))),
-      date: today(),
-      desc: "",
-      inv: [x.id],
-      fileId: null,
-      fileType: null,
-      createdAt: Date.now(),
-    };
-    cuPut(nx, true);
-    x.xferId = nx.id;
-    cuPut(x, true);
-    undoToast("✓ سُجّل التحويل إلى " + holderOf(x), snap);
-    render();
-  } else if (a === "cuxall") {
+  },
+  cuxinv: async ({ x }) => {
+    if (x) {
+      const nid = uid();
+      const snap = cuSnap([x.id, nid]);
+      const nx = {
+        id: nid,
+        kind: "xfer",
+        hv: 2,
+        dir: "out",
+        to: holderOf(x),
+        by: cuMe,
+        amount: Math.min(n(x.amount), holderShort(holderOf(x))),
+        date: today(),
+        desc: "",
+        inv: [x.id],
+        fileId: null,
+        fileType: null,
+        createdAt: Date.now(),
+      };
+      cuPut(nx, true);
+      x.xferId = nx.id;
+      cuPut(x, true);
+      undoToast("✓ سُجّل التحويل إلى " + holderOf(x), snap);
+      render();
+    }
+  },
+  cuxall: async ({ b }) => {
     const h = b.dataset.h;
     const pend = Object.values(S.cu).filter((y) => needsXfer(y) && holderOf(y) === h);
     if (!pend.length) return;
@@ -673,13 +696,17 @@ app.addEventListener("click", async (e) => {
     });
     undoToast("✓ سُجّل تحويل " + money(amt) + " إلى " + h, snap);
     render();
-  } else if (a === "cudupok" && x) {
-    const snap = cuSnap([id]);
-    x.dupOk = true;
-    cuPut(x, true);
-    undoToast("تم: ليست مكررة", snap);
-    render();
-  } else if (a === "cuclose") {
+  },
+  cudupok: async ({ id, x }) => {
+    if (x) {
+      const snap = cuSnap([id]);
+      x.dupOk = true;
+      cuPut(x, true);
+      undoToast("تم: ليست مكررة", snap);
+      render();
+    }
+  },
+  cuclose: async () => {
     const k = "cuclose";
     if (S.armed !== k) {
       S.armed = k;
@@ -714,44 +741,52 @@ app.addEventListener("click", async (e) => {
     cuPut(cl, true);
     undoToast("🔒 تم إقفال الفترة، والرصيد المُرحَّل " + money(cl.bal), snap);
     render();
-  } else if (a === "cuunclose" && x) {
-    const k = "cuun" + id;
-    if (S.armed !== k) {
-      S.armed = k;
-      setTimeout(() => {
-        if (S.armed === k) {
-          S.armed = null;
-          render();
-        }
-      }, 4000);
+  },
+  cuunclose: async ({ id, x }) => {
+    if (x) {
+      const k = "cuun" + id;
+      if (S.armed !== k) {
+        S.armed = k;
+        setTimeout(() => {
+          if (S.armed === k) {
+            S.armed = null;
+            render();
+          }
+        }, 4000);
+        render();
+        return;
+      }
+      S.armed = null;
+      const snap = cuSnap([id]);
+      cuDel(id);
+      undoToast("تم إلغاء الإقفال", snap);
       render();
-      return;
     }
-    S.armed = null;
-    const snap = cuSnap([id]);
-    cuDel(id);
-    undoToast("تم إلغاء الإقفال", snap);
-    render();
-  } else if (a === "cupdfc" && x) {
-    if (S.busy) return;
-    S.busy = "cust";
-    render();
-    try {
-      await makeCustPdf(id);
-    } catch (err) {
-      console.error(err);
-      toast("تعذر إنشاء الملف: " + ((err && err.message) || ""));
+  },
+  cupdfc: async ({ id, x }) => {
+    if (x) {
+      if (S.busy) return;
+      S.busy = "cust";
+      render();
+      try {
+        await makeCustPdf(id);
+      } catch (err) {
+        console.error(err);
+        toast("تعذر إنشاء الملف: " + ((err && err.message) || ""));
+      }
+      S.busy = false;
+      render();
     }
-    S.busy = false;
-    render();
-  } else if (a === "cucatadd") {
+  },
+  cucatadd: async () => {
     const v = (document.getElementById("cu-newcat").value || "").trim();
     if (!v) return;
     S.settings.cuCatsX = [...(S.settings.cuCatsX || []), { k: "x" + uid(), l: v, t: document.getElementById("cu-newcatt").value }];
     settingsSave();
     S.cuSetOpen = true;
     render();
-  } else if (a === "cucatdel") {
+  },
+  cucatdel: async ({ b }) => {
     const k = b.dataset.k;
     {
       const pX = JSON.parse(JSON.stringify(S.settings.cuCatsX || [])),
@@ -767,10 +802,45 @@ app.addEventListener("click", async (e) => {
     settingsSave();
     S.cuSetOpen = true;
     render();
-  } else if (a === "cucatreset") {
+  },
+  cucatreset: async () => {
     S.settings.cuCatHide = [];
     settingsSave();
     S.cuSetOpen = true;
     render();
+  },
+};
+CU_ACTS.cuscanc = CU_ACTS.cuscan;
+CU_ACTS.cusalary = CU_ACTS.cumanual;
+CU_ACTS.cupdf = CU_ACTS.cusuppdf;
+app.addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-act]");
+  if (!b) return;
+  const a = b.dataset.act;
+  if (!/^cu/.test(a)) return;
+  const id = b.dataset.id;
+  const x = id && S.cu[id];
+  const needMe = () => {
+    if (cuMe) return true;
+    toast("اكتب اسمك أولاً");
+    const el = document.getElementById("cu-me") || document.getElementById("cu-me2");
+    el && el.focus();
+    return false;
+  };
+  if (a === "cusec") {
+    const k = b.dataset.k;
+    S.cuSec = S.cuSec === k ? null : k;
+    if (S.cuSec === "vat") S.vatOpen = true;
+    if (S.cuSec === "car") S.carOpen = true;
+    if (S.cuSec === "emp") S.cuHoldSet = S.cuHoldSet || !cuHolderList().length;
+    render();
+    return;
   }
+  if (a === "cuold") {
+    S.cuOld = !S.cuOld;
+    render();
+    return;
+  }
+  const h = Object.prototype.hasOwnProperty.call(CU_ACTS, a) ? CU_ACTS[a] : null;
+  if (h) return h({ e, b, a, id, x, needMe });
 });

@@ -37,4 +37,15 @@ run -f "$SB/vo-setup.sql"   # must be safe to run twice
 run -f "$SB/perms-setup.sql"
 run -f "$SB/perms-setup.sql"   # must be safe to run twice
 psql -q -v ON_ERROR_STOP=1 -d "$DB" -f checks.sql 2>&1 | sed -n -e 's/^.*NOTICE:  //p' -e 's/^.*ERROR:  /❌ /p'; [ "${PIPESTATUS[0]}" -eq 0 ] || exit 1
+# instalments: the server's adv_due must give what the app's advSched gives, case by case (tests/fixtures/advance-schedule.json)
+python3 -c '
+import json,sys
+c=json.load(open("../fixtures/advance-schedule.json"))
+print("do $chk$ declare c jsonb; bad int := 0; begin")
+print("for c in select * from jsonb_array_elements($fx$"+json.dumps(c)+"$fx$::jsonb) loop")
+print("if public.adv_due(c->\x27x\x27, c->>\x27m\x27) is distinct from (c->>\x27due\x27)::numeric then bad := bad + 1; if bad <= 5 then raise notice \x27mismatch: % gives % (app %)\x27, c->\x27x\x27, public.adv_due(c->\x27x\x27, c->>\x27m\x27), c->>\x27due\x27; end if; end if;")
+print("end loop; if bad > 0 then raise exception \x27instalments: % cases differ from the app\x27, bad; end if;")
+print("raise notice \x27ok: instalments: the server matches the app on % cases\x27, jsonb_array_length($fx$"+json.dumps(c)+"$fx$::jsonb); end $chk$;")
+' > "/tmp/advfx-$$.sql"
+psql -q -v ON_ERROR_STOP=1 -d "$DB" -f "/tmp/advfx-$$.sql" 2>&1 | sed -n -e 's/^.*NOTICE:  //p' -e 's/^.*ERROR:  /❌ /p'; st=${PIPESTATUS[0]}; rm -f "/tmp/advfx-$$.sql"; [ "$st" -eq 0 ] || exit 1
 echo "SQL checks passed"

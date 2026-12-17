@@ -636,18 +636,7 @@ app.addEventListener("click", async (e) => {
     S.busy = false;
     render();
   } else if (a === "docvoid") {
-    if (S.armed !== "docvoid") {
-      S.armed = "docvoid";
-      render();
-      setTimeout(() => {
-        if (S.armed === "docvoid") {
-          S.armed = null;
-          render();
-        }
-      }, 5000);
-      return;
-    }
-    S.armed = null;
+    if (!armTwice("docvoid", 5000)) return;
     const d = S.docEd;
     d.status = "void";
     d.voidAt = Date.now();

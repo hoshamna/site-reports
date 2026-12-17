@@ -27,6 +27,22 @@ const IC = {
   check: `<svg viewBox="0 0 120 96" aria-hidden="true"><circle cx="60" cy="48" r="32"/><path d="m45 49 10 10 21-22"/></svg>`,
 };
 const ico = (k, cls = "") => `<span class="ic ${cls}">${IC[k] || ""}</span>`;
+// two taps to confirm (delete, approve, pay…): the first tap arms the button for a few seconds and redraws it; true on the second
+function armTwice(k, ms = 4000) {
+  if (S.armed === k) {
+    S.armed = null;
+    return true;
+  }
+  S.armed = k;
+  render();
+  setTimeout(() => {
+    if (S.armed === k) {
+      S.armed = null;
+      render();
+    }
+  }, ms);
+  return false;
+}
 /* what kind of job a site is, from the items it has: facade work, doors only, or a handrail only */
 function jobType(s) {
   const its = (s.items || []).filter((it) => n(it.qty) > 0);

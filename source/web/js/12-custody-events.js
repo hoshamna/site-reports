@@ -708,18 +708,7 @@ const CU_ACTS = {
   },
   cuclose: async () => {
     const k = "cuclose";
-    if (S.armed !== k) {
-      S.armed = k;
-      setTimeout(() => {
-        if (S.armed === k) {
-          S.armed = null;
-          render();
-        }
-      }, 5000);
-      render();
-      return;
-    }
-    S.armed = null;
+    if (!armTwice(k, 5000)) return;
     const last = cuLast();
     const list = Object.values(S.cu).filter((y) => inPeriod(y, last, null));
     const pc = periodCalc(list, last ? n(last.bal) : 0);
@@ -745,18 +734,7 @@ const CU_ACTS = {
   cuunclose: async ({ id, x }) => {
     if (x) {
       const k = "cuun" + id;
-      if (S.armed !== k) {
-        S.armed = k;
-        setTimeout(() => {
-          if (S.armed === k) {
-            S.armed = null;
-            render();
-          }
-        }, 4000);
-        render();
-        return;
-      }
-      S.armed = null;
+      if (!armTwice(k)) return;
       const snap = cuSnap([id]);
       cuDel(id);
       undoToast("تم إلغاء الإقفال", snap);

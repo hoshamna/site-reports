@@ -644,18 +644,7 @@ const USER_ACTS = {
       return;
     } else {
       const k = "bkrestore";
-      if (S.armed !== k) {
-        S.armed = k;
-        setTimeout(() => {
-          if (S.armed === k) {
-            S.armed = null;
-            render();
-          }
-        }, 5000);
-        render();
-        return;
-      }
-      S.armed = null;
+      if (!armTwice(k, 5000)) return;
       const d = S.restore;
       S.restore = null;
       let n = 0;

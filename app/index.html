@@ -5779,6 +5779,22 @@ const IC = {
   check: `<svg viewBox="0 0 120 96" aria-hidden="true"><circle cx="60" cy="48" r="32"/><path d="m45 49 10 10 21-22"/></svg>`,
 };
 const ico = (k, cls = "") => `<span class="ic ${cls}">${IC[k] || ""}</span>`;
+// two taps to confirm (delete, approve, pay…): the first tap arms the button for a few seconds and redraws it; true on the second
+function armTwice(k, ms = 4000) {
+  if (S.armed === k) {
+    S.armed = null;
+    return true;
+  }
+  S.armed = k;
+  render();
+  setTimeout(() => {
+    if (S.armed === k) {
+      S.armed = null;
+      render();
+    }
+  }, ms);
+  return false;
+}
 /* what kind of job a site is, from the items it has: facade work, doors only, or a handrail only */
 function jobType(s) {
   const its = (s.items || []).filter((it) => n(it.qty) > 0);
@@ -6425,6 +6441,112 @@ const SITE_ACTS = {
     S.armed = null;
     render();
   },
+};
+app.addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-act]");
+  if (!b) return;
+  CAM = b.dataset.cam === "1";
+  let a = b.dataset.act;
+  let s = site();
+  const id = b.dataset.id;
+  const QA = ["qvoice", "qphoto", "qplan", "qinv", "qchq", "qiss", "repopen"];
+  if (S.view === "list" && QA.includes(a)) {
+    const act = activeSites();
+    if (act.length === 1) {
+      goSite(act[0].id);
+      s = site();
+    } else if (!act.length) {
+      toast("أضف موقعاً أولاً");
+      return;
+    } else {
+      S.pick = a;
+      render();
+      return;
+    }
+  }
+  if (a === "pickgo") {
+    goSite(id);
+    s = site();
+    a = b.dataset.q;
+    S.pick = null;
+  }
+  if (a === "pickclose") {
+    S.pick = null;
+    render();
+    return;
+  }
+  if (a === "qchq") {
+    S.payPick = true;
+    S.afterTab = "money";
+    render();
+    return;
+  }
+  if (a === "qvoice") {
+    if (!s) return;
+    S.tab = "summary";
+    S.voice = { siteId: s.id, text: "", stage: "text", rec: false };
+    render();
+    if (SR) recStart();
+    return;
+  }
+  if (a === "qphoto" || a === "qinv") {
+    const map = { qphoto: ["addph", "photos"], qinv: ["scanpur", "purchases"] };
+    S.afterTab = map[a][1];
+    a = map[a][0];
+    CAM = true;
+  }
+  const arm = (key, fn) => {
+    if (S.armed === key) {
+      S.armed = null;
+      const snapS = s && key !== "undo" ? JSON.parse(JSON.stringify(s)) : null;
+      const snapM = snapS
+        ? Object.values(S.mk)
+            .filter((m) => m.siteId === s.id)
+            .map((m) => ({ ...m }))
+        : null;
+      fn();
+      if (snapS) siteUndo(snapS, snapM, key === "site" ? "🗑️ تم حذف الموقع" : key === "olclr" ? "تم مسح الحدود" : "🗑️ تم الحذف");
+    } else {
+      S.armed = key;
+      setTimeout(() => {
+        if (S.armed === key) {
+          S.armed = null;
+          render();
+        }
+      }, 4000);
+    }
+    render();
+  };
+  if (
+    (a === "floorsel" ||
+      a === "facesel" ||
+      a === "tab" ||
+      a === "back" ||
+      a === "addfloor" ||
+      a === "delfloor" ||
+      a === "open" ||
+      a === "editstart") &&
+    (S.outline || S.crop)
+  ) {
+    toast("أكمل تحديد الحدود أو القص، أو اضغط إلغاء");
+    return;
+  }
+  if (
+    (a === "floorsel" || a === "facesel" || a === "tab" || a === "back" || a === "addfloor" || a === "delfloor" || a === "open") &&
+    S.edit &&
+    s &&
+    S.edit.siteId === s.id
+  ) {
+    toast("أنهِ تعديل الواجهة أو تراجع عنه أولاً");
+    const el = document.querySelector(".editbar");
+    el && el.scrollIntoView({ behavior: "smooth", block: "center" });
+    return;
+  }
+  const h = Object.prototype.hasOwnProperty.call(SITE_ACTS, a) ? SITE_ACTS[a] : null;
+  if (h) return h({ e, b, a, s, id, QA, arm });
+});
+// the site's plans and maps: floors and elevations, marks, crop and edit, selecting units
+Object.assign(SITE_ACTS, {
   olmanual: async ({ s }) => {
     if (S.edit) {
       toast("أنهِ تعديل الواجهة أولاً");
@@ -6743,6 +6865,10 @@ const SITE_ACTS = {
     }
     render();
   },
+});
+SITE_ACTS.faceimg = SITE_ACTS.floorimg;
+// the site itself, its items, payments and cheques, purchases, quotations, logos and tax invoices
+Object.assign(SITE_ACTS, {
   delsite: async ({ arm, s }) => {
     arm("site", () => {
       removeSite(s.id);
@@ -7069,6 +7195,9 @@ const SITE_ACTS = {
     S.busy = false;
     render();
   },
+});
+// viewing files, reports, scopes and extras, submittals and consultant links, messages, labels
+Object.assign(SITE_ACTS, {
   viewdoc: async ({ b, id }) => {
     S.view2 = { k: b.dataset.k, id };
     S.vz = 1;
@@ -7410,6 +7539,9 @@ const SITE_ACTS = {
       save(s);
     });
   },
+});
+// issues and snags, photos and uploads, copying and PDF reports
+Object.assign(SITE_ACTS, {
   phface: async ({ b }) => {
     S.phFace = b.dataset.face;
     render();
@@ -7593,117 +7725,13 @@ const SITE_ACTS = {
     S.busy = false;
     render();
   },
-};
-SITE_ACTS.faceimg = SITE_ACTS.floorimg;
+});
 SITE_ACTS.inv = SITE_ACTS.cover;
 SITE_ACTS.addph = SITE_ACTS.cover;
 SITE_ACTS.chq = SITE_ACTS.cover;
 SITE_ACTS.addquote = SITE_ACTS.cover;
 SITE_ACTS.addiss = SITE_ACTS.cover;
 SITE_ACTS.addissa = SITE_ACTS.cover;
-app.addEventListener("click", async (e) => {
-  const b = e.target.closest("[data-act]");
-  if (!b) return;
-  CAM = b.dataset.cam === "1";
-  let a = b.dataset.act;
-  let s = site();
-  const id = b.dataset.id;
-  const QA = ["qvoice", "qphoto", "qplan", "qinv", "qchq", "qiss", "repopen"];
-  if (S.view === "list" && QA.includes(a)) {
-    const act = activeSites();
-    if (act.length === 1) {
-      goSite(act[0].id);
-      s = site();
-    } else if (!act.length) {
-      toast("أضف موقعاً أولاً");
-      return;
-    } else {
-      S.pick = a;
-      render();
-      return;
-    }
-  }
-  if (a === "pickgo") {
-    goSite(id);
-    s = site();
-    a = b.dataset.q;
-    S.pick = null;
-  }
-  if (a === "pickclose") {
-    S.pick = null;
-    render();
-    return;
-  }
-  if (a === "qchq") {
-    S.payPick = true;
-    S.afterTab = "money";
-    render();
-    return;
-  }
-  if (a === "qvoice") {
-    if (!s) return;
-    S.tab = "summary";
-    S.voice = { siteId: s.id, text: "", stage: "text", rec: false };
-    render();
-    if (SR) recStart();
-    return;
-  }
-  if (a === "qphoto" || a === "qinv") {
-    const map = { qphoto: ["addph", "photos"], qinv: ["scanpur", "purchases"] };
-    S.afterTab = map[a][1];
-    a = map[a][0];
-    CAM = true;
-  }
-  const arm = (key, fn) => {
-    if (S.armed === key) {
-      S.armed = null;
-      const snapS = s && key !== "undo" ? JSON.parse(JSON.stringify(s)) : null;
-      const snapM = snapS
-        ? Object.values(S.mk)
-            .filter((m) => m.siteId === s.id)
-            .map((m) => ({ ...m }))
-        : null;
-      fn();
-      if (snapS) siteUndo(snapS, snapM, key === "site" ? "🗑️ تم حذف الموقع" : key === "olclr" ? "تم مسح الحدود" : "🗑️ تم الحذف");
-    } else {
-      S.armed = key;
-      setTimeout(() => {
-        if (S.armed === key) {
-          S.armed = null;
-          render();
-        }
-      }, 4000);
-    }
-    render();
-  };
-  if (
-    (a === "floorsel" ||
-      a === "facesel" ||
-      a === "tab" ||
-      a === "back" ||
-      a === "addfloor" ||
-      a === "delfloor" ||
-      a === "open" ||
-      a === "editstart") &&
-    (S.outline || S.crop)
-  ) {
-    toast("أكمل تحديد الحدود أو القص، أو اضغط إلغاء");
-    return;
-  }
-  if (
-    (a === "floorsel" || a === "facesel" || a === "tab" || a === "back" || a === "addfloor" || a === "delfloor" || a === "open") &&
-    S.edit &&
-    s &&
-    S.edit.siteId === s.id
-  ) {
-    toast("أنهِ تعديل الواجهة أو تراجع عنه أولاً");
-    const el = document.querySelector(".editbar");
-    el && el.scrollIntoView({ behavior: "smooth", block: "center" });
-    return;
-  }
-  const h = Object.prototype.hasOwnProperty.call(SITE_ACTS, a) ? SITE_ACTS[a] : null;
-  if (h) return h({ e, b, a, s, id, QA, arm });
-});
 /* ---------- custody (العهدة) ---------- */
 S.cu = {};
 S.cuF = "all";
@@ -9877,18 +9905,7 @@ app.addEventListener("click", async (e) => {
     return;
   }
   if (a === "vat5") {
-    if (S.armed !== "vat5") {
-      S.armed = "vat5";
-      setTimeout(() => {
-        if (S.armed === "vat5") {
-          S.armed = null;
-          render();
-        }
-      }, 4000);
-      render();
-      return;
-    }
-    S.armed = null;
+    if (!armTwice("vat5")) return;
     const miss = vatData(P).miss;
     miss.forEach((r) => {
       const x = S.cu[r.id];
@@ -10625,18 +10642,7 @@ const CU_ACTS = {
   },
   cuclose: async () => {
     const k = "cuclose";
-    if (S.armed !== k) {
-      S.armed = k;
-      setTimeout(() => {
-        if (S.armed === k) {
-          S.armed = null;
-          render();
-        }
-      }, 5000);
-      render();
-      return;
-    }
-    S.armed = null;
+    if (!armTwice(k, 5000)) return;
     const last = cuLast();
     const list = Object.values(S.cu).filter((y) => inPeriod(y, last, null));
     const pc = periodCalc(list, last ? n(last.bal) : 0);
@@ -10662,18 +10668,7 @@ const CU_ACTS = {
   cuunclose: async ({ id, x }) => {
     if (x) {
       const k = "cuun" + id;
-      if (S.armed !== k) {
-        S.armed = k;
-        setTimeout(() => {
-          if (S.armed === k) {
-            S.armed = null;
-            render();
-          }
-        }, 4000);
-        render();
-        return;
-      }
-      S.armed = null;
+      if (!armTwice(k)) return;
       const snap = cuSnap([id]);
       cuDel(id);
       undoToast("تم إلغاء الإقفال", snap);
@@ -11612,6 +11607,7 @@ function zipStore(files) {
   e.setUint32(16, off, true);
   return new Blob([...parts, ...cen, e.buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
 }
+// the payroll sheet as an Excel file (built by hand: a few XML parts zipped)
 // styles: 1 title, 2 header, 3 text, 4 number, 5 net, 6 group total, 7 group label, 8 box label, 9 box number, 10 box total label, 11 box total number, 12 note
 const XSTY = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0.##"/></numFmts>
 <fonts count="5"><font><sz val="11"/><name val="Arial"/></font><font><b/><sz val="16"/><color rgb="FF5A3A1E"/><name val="Arial"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Arial"/></font><font><b/><sz val="11"/><name val="Arial"/></font><font><b/><sz val="12"/><color rgb="FF5A3A1E"/><name val="Arial"/></font></fonts>
@@ -11753,7 +11749,7 @@ async function makeEmpPdf(id) {
   ];
   await cuPdf(`${tr("كشف الموظف")} — ${esc(e.name)}`, blocks, `${tr("كشف الموظف")} ${e.name}.pdf`, "pay");
 }
-
+// payroll: what typing and the buttons do
 function payLive(m) {
   const T = payTotals(m);
   T.rows.forEach((r) => {
@@ -11944,18 +11940,7 @@ const PAY_ACTS = {
     const x = S.cu[b.dataset.id];
     if (!x || !x.salAdv || !cuEditor() || advStarted(x, b.dataset.emp)) return;
     const k = "cu" + x.id;
-    if (S.armed !== k) {
-      S.armed = k;
-      render();
-      setTimeout(() => {
-        if (S.armed === k) {
-          S.armed = null;
-          render();
-        }
-      }, 4000);
-      return;
-    }
-    S.armed = null;
+    if (!armTwice(k)) return;
     const snap = cuSnap([x.id]);
     cuDel(x.id);
     undoToast("🗑️ " + tr("حُذفت السلفة وأُعيد مبلغها للعهدة"), snap);
@@ -12024,18 +12009,7 @@ const PAY_ACTS = {
   },
   payappr: async ({ m }) => {
     if (!isGM()) return;
-    if (S.armed !== "payappr") {
-      S.armed = "payappr";
-      render();
-      setTimeout(() => {
-        if (S.armed === "payappr") {
-          S.armed = null;
-          render();
-        }
-      }, 5000);
-      return;
-    }
-    S.armed = null;
+    if (!armTwice("payappr", 5000)) return;
     const rec = { total: payTotals(m).total, sig: paySig(m) };
     if (S.payDb === true) {
       try {
@@ -12124,18 +12098,7 @@ const PAY_ACTS = {
       toast(tr("اكتب اسمك أولاً"));
       return;
     }
-    if (S.armed !== "paygo") {
-      S.armed = "paygo";
-      render();
-      setTimeout(() => {
-        if (S.armed === "paygo") {
-          S.armed = null;
-          render();
-        }
-      }, 5000);
-      return;
-    }
-    S.armed = null;
+    if (!armTwice("paygo", 5000)) return;
     b.classList.add("busy");
     try {
       await payGo(m);
@@ -12847,18 +12810,7 @@ const USER_ACTS = {
       return;
     } else {
       const k = "bkrestore";
-      if (S.armed !== k) {
-        S.armed = k;
-        setTimeout(() => {
-          if (S.armed === k) {
-            S.armed = null;
-            render();
-          }
-        }, 5000);
-        render();
-        return;
-      }
-      S.armed = null;
+      if (!armTwice(k, 5000)) return;
       const d = S.restore;
       S.restore = null;
       let n = 0;
@@ -14892,18 +14844,7 @@ app.addEventListener("click", async (e) => {
     S.busy = false;
     render();
   } else if (a === "docvoid") {
-    if (S.armed !== "docvoid") {
-      S.armed = "docvoid";
-      render();
-      setTimeout(() => {
-        if (S.armed === "docvoid") {
-          S.armed = null;
-          render();
-        }
-      }, 5000);
-      return;
-    }
-    S.armed = null;
+    if (!armTwice("docvoid", 5000)) return;
     const d = S.docEd;
     d.status = "void";
     d.voidAt = Date.now();

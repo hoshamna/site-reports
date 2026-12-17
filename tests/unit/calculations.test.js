@@ -105,3 +105,11 @@ test("vehicle spending: fuel, maintenance and other per car, for a period", asyn
   await app.page.click('[data-act="cucarshow"][data-k="Mirage"]');
   assert.equal(await app.page.locator(".cuent").count(), 2, "only Mirage's invoices listed");
 });
+
+test("instalments: the app gives the schedule the server also checks against (tests/fixtures/advance-schedule.json)", async (t) => {
+  const app = await openApp(); t.after(() => app.close());
+  await app.login("هشام", "1234");
+  const cases = JSON.parse(require("fs").readFileSync(require("path").join(__dirname, "../fixtures/advance-schedule.json"), "utf8"));
+  const bad = await app.eval((C) => C.filter((c) => (__T.advSched(c.x)[c.m] || 0) !== c.due).length, cases);
+  assert.equal(bad, 0, "change both the app (advSched) and the server (adv_due), then rebuild the fixture");
+});

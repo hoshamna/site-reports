@@ -402,18 +402,7 @@ app.addEventListener("click", async (e) => {
     return;
   }
   if (a === "vat5") {
-    if (S.armed !== "vat5") {
-      S.armed = "vat5";
-      setTimeout(() => {
-        if (S.armed === "vat5") {
-          S.armed = null;
-          render();
-        }
-      }, 4000);
-      render();
-      return;
-    }
-    S.armed = null;
+    if (!armTwice("vat5")) return;
     const miss = vatData(P).miss;
     miss.forEach((r) => {
       const x = S.cu[r.id];

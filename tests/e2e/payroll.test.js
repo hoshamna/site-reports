@@ -106,18 +106,20 @@ test("payroll: the company's October sheet is adopted in one tap, figures match 
   assert.match(await app.eval(() => window.__lastFile && window.__lastFile.name), /\.xlsx$/);
   // an advance of 1,200 over 3 months, given in November: 400 from December, January, February; January postponed
   const vic = await app.eval(() => __T.PS().staff.find((e) => e.name === "VICTOR ASANTE").id);
-  await page.click(`[data-act="staffopen"]`); await page.waitForTimeout(100);
-  await page.click(`[data-act="payadv"][data-id="${vic}"]`); await page.fill("#pay-adv", "1200"); await page.fill("#pay-advn", "3");
-  await page.click(`[data-act="payadvok"][data-id="${vic}"]`); await page.waitForTimeout(200);
+  await app.eval(() => { __T.S.view = "adv"; __T.render(); });
+  await page.selectOption("#adv-emp", vic); await page.fill("#adv-amt", "1200"); await page.click('[data-act="payadvn"][data-n="3"]');
+  await page.click('[data-act="payadvnew"]'); await page.waitForTimeout(200);
   const adv = await app.eval(() => Object.values(__T.S.cu).find((x) => x.salAdv));
-  assert.equal(adv.salMonth, "2026-12"); assert.equal(adv.salInstN, 3);
+  assert.equal(adv.salMonth, "2026-12"); assert.equal(adv.salInstN, 3); assert.deepEqual(adv.salAmts, [400, 400, 400]);
+  // postponed from the advances page: the next instalment (December) moves to the end
+  await page.click('[data-act="payskip"]'); await page.waitForTimeout(200);
+  assert.deepEqual(await app.eval((id) => Object.values(__T.S.cu).find((x) => x.salAdv && x.salEmp === id).salSkip, vic), ["2026-12"]);
+  await app.eval(() => { __T.S.view = "pay"; __T.render(); });
   await page.selectOption("select[data-paym]", "2026-10");
   await app.eval(() => { __T.S.payM = "2026-12"; __T.render(); });
-  assert.match(await page.textContent(`tr.payrow[data-emp="${vic}"] [data-adv]`), /400/);
-  await app.eval(() => { __T.S.payM = "2027-01"; __T.render(); });
-  await page.click(`[data-act="payskip"]`); await page.waitForTimeout(200);
-  assert.deepEqual(await app.eval((id) => Object.values(__T.S.cu).find((x) => x.salAdv && x.salEmp === id).salSkip, vic), ["2027-01"]);
   assert.match(await page.textContent(`tr.payrow[data-emp="${vic}"] [data-adv]`), /^0/);
+  await app.eval(() => { __T.S.payM = "2027-01"; __T.render(); });
+  assert.match(await page.textContent(`tr.payrow[data-emp="${vic}"] [data-adv]`), /400/);
   assert.equal(await page.locator('[data-act="paysheet"]').count(), 0);
   assert.equal(await page.locator("table.paytbl tbody tr").count(), 9);
   // the month's figures survive closing the app (kept in settings)
@@ -211,6 +213,7 @@ test("advances page: from the employees section, a new advance in 3 instalments,
   await page.click('[data-act="payadvn"][data-n="3"]');
   assert.equal(await page.inputValue("#adv-amt"), "1500", "the amount kept");
   assert.match(await page.locator("#adv-prev").innerText(), /500.*500.*500/s);
+  assert.equal(await page.locator('[data-act="payadv"]').count(), 0, "the old advance button is gone");
   await page.click('[data-act="payadvnew"]'); await page.waitForTimeout(400);
   const x = await app.eval(() => Object.values(__T.S.cu).find((y) => y.salAdv));
   assert.equal(x.amount, 1500); assert.equal(x.salInstN, 3); assert.equal(x.salEmp, id);
@@ -219,6 +222,27 @@ test("advances page: from the employees section, a new advance in 3 instalments,
   assert.equal(await page.locator('.advdet [data-act="payskip"]').count(), 1, "opened after recording, with postpone");
   await page.click('[data-act="payadvback"]'); await page.waitForTimeout(200);
   assert.match(await page.locator('[data-act="payadvpg"]').innerText(), /1,500/);
+  // whole dirhams, by a monthly amount, and one month edited by hand
+  await page.click('[data-act="payadvpg"]'); await page.waitForTimeout(200);
+  await page.selectOption("#adv-emp", id); await page.fill("#adv-amt", "100"); await page.click('[data-act="payadvn"][data-n="3"]');
+  assert.match(await page.locator("#adv-prev").innerText(), /33 · .*33 · .*34/s, "whole dirhams, the last takes the rest");
+  await page.click('[data-act="payadvby"][data-by="per"]');
+  assert.equal(await page.inputValue("#adv-amt"), "100");
+  await page.fill("#adv-per", "40");
+  assert.match(await page.locator("#adv-prev").innerText(), /40 · .*40 · .*20/s);
+  await page.fill("#adv-amt", "1000"); await page.fill("#adv-per", "300"); await page.click('[data-act="payadvnew"]'); await page.waitForTimeout(300);
+  const y = await app.eval(() => Object.values(__T.S.cu).filter((z) => z.salAdv).sort((a, b) => b.createdAt - a.createdAt)[0]);
+  assert.deepEqual(y.salAmts, [300, 300, 300, 100]); assert.equal(y.salInstN, 4);
+  const k0 = await app.eval((i) => Object.keys(__T.advSched(__T.S.cu[i]))[0], y.id);
+  await page.click(`[data-act="payadvedit"][data-id="${y.id}"][data-k="${k0}"]`);
+  await page.fill("#adv-ed", "200"); await page.click('[data-act="payadvedok"]'); await page.waitForTimeout(300);
+  assert.deepEqual(await app.eval((i) => __T.S.cu[i].salAmts, y.id), [200, 266, 266, 268], "the rest spread over the months after it");
+  await page.click(`[data-act="payadvedit"][data-id="${y.id}"][data-k="${k0}"]`);
+  await page.fill("#adv-ed", "5000"); await page.click('[data-act="payadvedok"]');
+  assert.deepEqual(await app.eval((i) => __T.S.cu[i].salAmts, y.id), [200, 266, 266, 268], "more than the advance: refused");
+  await app.eval((i) => { __T.S.armed = null; }, y.id);
+  await page.click(`[data-act="payadvdel"][data-id="${y.id}"]`); await page.click(`[data-act="payadvdel"][data-id="${y.id}"]`); await page.waitForTimeout(300);
+  await page.click('[data-act="payadvback"]'); await page.waitForTimeout(200);
   // entered by mistake: deleted with two taps while nothing was deducted
   await page.click('[data-act="payadvpg"]'); await page.waitForTimeout(200);
   await page.click('[data-act="payadvemp"]'); await page.waitForTimeout(200);

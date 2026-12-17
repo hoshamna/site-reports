@@ -61,11 +61,33 @@ const advNOf = () => {
   const c = document.getElementById("adv-n");
   return Math.min(24, Math.max(1, parseInt((c && c.value) || S.advN) || 1));
 };
+// the new advance's instalments: by number of months, or by a monthly amount
+function advPlanOf(v) {
+  return S.advBy === "per" ? advByPer(v, S.advPer) : advSplit(v, Math.min(24, Math.max(1, parseInt(S.advN) || 1)));
+}
+// one month's instalment changed by hand: what is left is spread over the months after it (a month added if none)
+function advEditMonth(x, k, val) {
+  const sc = advSched(x),
+    months = Object.keys(sc),
+    i = months.indexOf(k),
+    A = advAmts(x),
+    v = r2p(val);
+  if (i < 0) return { err: tr("هذا الشهر ليس في جدول السلفة") };
+  if (salPaid(x.salEmp, k)) return { err: tr("صُرف راتب هذا الشهر، لا يُعدّل قسطه") };
+  if (!(String(val).trim() !== "" && v >= 0)) return { err: tr("اكتب مبلغ القسط") };
+  const before = r2p(A.slice(0, i).reduce((a, y) => a + y, 0)),
+    rest = r2p(n(x.amount) - before - v);
+  if (rest < -0.005) return { err: `${tr("أكبر من المتبقي من السلفة")} (${money(r2p(n(x.amount) - before))})` };
+  const after = rest > 0.005 ? advSplit(rest, Math.max(1, A.length - i - 1)) : [];
+  const amts = A.slice(0, i).concat([v], after);
+  while (amts.length > 1 && amts[amts.length - 1] === 0) amts.pop();
+  return { amts, v };
+}
 function advPreview() {
-  const v = r2p(S.advAmt),
-    N = Math.min(24, Math.max(1, parseInt(S.advN) || 1));
+  const v = r2p(S.advAmt);
   if (!(v > 0)) return tr("اكتب المبلغ ليظهر جدول الخصم");
-  const sc = advSched({ amount: v, salInstN: N, salMonth: nextMonth(curMonth()) });
+  if (S.advBy === "per" && !(n(S.advPer) > 0)) return tr("اكتب مبلغ القسط ليظهر جدول الخصم");
+  const sc = advSched({ amount: v, salAmts: advPlanOf(v), salMonth: nextMonth(curMonth()) });
   return `${Object.entries(sc)
     .map(([k, x]) => `${esc(monthName(k))} <span class="num">${money(x)}</span>`)
     .join(" · ")} — ${tr("تُخصم من العهدة الآن")}`;
@@ -73,14 +95,20 @@ function advPreview() {
 function advView() {
   const L = advList(),
     N = String(S.advN || "1"),
+    by = S.advBy === "per" ? "per" : "n",
     chip = (k) => `<button class="${N === k ? "primary" : ""}" data-act="payadvn" data-n="${k}" style="flex:1">${k}</button>`;
   return `<div class="top top-site"><div class="brand"><button class="backbtn" data-act="payadvback" aria-label="${tr("رجوع")}">${lang === "en" ? "←" : "→"}</button><span class="eyebrow u">${esc(coName())}</span><h1>💵 ${tr("السلف")}</h1></div><div class="row">${userChip()}</div></div>
   <div class="panel advnew"><h3 style="margin:0">➕ ${tr("سلفة جديدة")}</h3>
    <label>${tr("الموظف")}<select id="adv-emp"><option value="">${tr("— اختر الموظف —")}</option>${staffActive()
      .map((e) => `<option value="${esc(e.id)}" ${S.advEmp === e.id ? "selected" : ""}>${esc(e.name)}</option>`)
      .join("")}</select></label>
-   <div class="row" style="align-items:end"><label style="flex:1">${tr("المبلغ")}<input id="adv-amt" type="number" inputmode="decimal" dir="ltr" placeholder="0" value="${esc(S.advAmt || "")}"></label>
-    <label style="flex:1.3">${tr("الأقساط (شهر)")}<span class="row" style="gap:4px;flex-wrap:nowrap">${chip("1")}${chip("3")}${chip("6")}<input id="adv-n" type="number" inputmode="numeric" dir="ltr" min="1" max="24" value="${esc(N)}" style="width:56px" aria-label="${tr("عدد آخر")}"></span></label></div>
+   <label>${tr("المبلغ")}<input id="adv-amt" type="number" inputmode="decimal" dir="ltr" placeholder="0" value="${esc(S.advAmt || "")}"></label>
+   <div class="seg" role="group"><button class="${by === "n" ? "on" : ""}" data-act="payadvby" data-by="n">${tr("بعدد الأشهر")}</button><button class="${by === "per" ? "on" : ""}" data-act="payadvby" data-by="per">${tr("بمبلغ القسط")}</button></div>
+   ${
+     by === "per"
+       ? `<label>${tr("يُخصم كل شهر")}<input id="adv-per" type="number" inputmode="decimal" dir="ltr" placeholder="0" value="${esc(S.advPer || "")}"></label>`
+       : `<span class="row" style="gap:4px;flex-wrap:nowrap">${chip("1")}${chip("3")}${chip("6")}<input id="adv-n" type="number" inputmode="numeric" dir="ltr" min="1" max="24" value="${esc(N)}" style="width:64px" aria-label="${tr("عدد آخر")}"></span>`
+   }
    <p class="small muted advprev" id="adv-prev" style="margin:0">${advPreview()}</p>
    <button class="primary big" data-act="payadvnew">✓ ${tr("تسجيل السلفة")}</button></div>
   <div class="panel">${
@@ -99,10 +127,21 @@ function advView() {
                      const sc = advSched(x),
                        skipped = o.nk && (x.salSkip || []).includes(o.nk);
                      return `<div class="small advline"><span><span class="num">${esc(x.date || "")}</span> · ${tr("سلفة")} <b class="num">${money(x.amount)}</b></span>
-                <span class="muted">${Object.entries(sc)
-                  .map(([k, v]) => `${salPaid(o.e.id, k) ? "✓ " : ""}${esc(monthName(k))}: <span class="num">${money(v)}</span>`)
-                  .join(" · ")}</span>
-                ${advDelBtn(x, o.e.id)}${o.nk && (sc[o.nk] || skipped) ? `<button class="xs ghost" data-act="payskip" data-id="${esc(x.id)}" data-m="${o.nk}">${skipped ? tr("إلغاء التأجيل") : `${tr("تأجيل قسط")} ${esc(monthName(o.nk))}`}</button>` : ""}</div>`;
+                <span class="advmonths">${Object.entries(sc)
+                  .map(([k, v]) =>
+                    salPaid(o.e.id, k)
+                      ? `<span class="advm paid">✓ ${esc(monthName(k))} <span class="num">${money(v)}</span></span>`
+                      : cuEditor()
+                        ? `<button class="advm ${S.advEd && S.advEd.id === x.id && S.advEd.k === k ? "on" : ""}" data-act="payadvedit" data-id="${esc(x.id)}" data-k="${k}">${esc(monthName(k))} <span class="num">${money(v)}</span> ✎</button>`
+                        : `<span class="advm">${esc(monthName(k))} <span class="num">${money(v)}</span></span>`,
+                  )
+                  .join("")}</span>
+                ${
+                  S.advEd && S.advEd.id === x.id && sc[S.advEd.k] != null
+                    ? `<div class="row" style="align-items:end"><label style="flex:1">${tr("قسط")} ${esc(monthName(S.advEd.k))}<input id="adv-ed" type="number" inputmode="decimal" dir="ltr" value="${esc(String(sc[S.advEd.k]))}"></label><button class="primary" data-act="payadvedok">✓ ${tr("حفظ")}</button></div><span class="small muted">${tr("الباقي يُقسم على الأشهر التي بعده.")}</span>`
+                    : ""
+                }
+                <span class="row" style="gap:6px">${o.nk && (sc[o.nk] || skipped) ? `<button class="xs advskip" data-act="payskip" data-id="${esc(x.id)}" data-m="${o.nk}">${skipped ? `↩️ ${tr("إلغاء التأجيل")}` : `⏸️ ${tr("تأجيل قسط")} ${esc(monthName(o.nk))}`}</button>` : ""}${advDelBtn(x, o.e.id)}</span></div>`;
                    })
                    .join("")}</div>`
                : ""
@@ -114,7 +153,8 @@ function advView() {
 // the new-advance form: amount and instalments kept while typing, the schedule refreshed in place
 app.addEventListener("input", (e) => {
   const t = e.target;
-  if (!t || !["adv-amt", "adv-n", "adv-emp"].includes(t.id)) return;
+  if (!t || !["adv-amt", "adv-n", "adv-emp", "adv-per"].includes(t.id)) return;
+  if (t.id === "adv-per") S.advPer = t.value;
   if (t.id === "adv-amt") S.advAmt = t.value;
   if (t.id === "adv-n") S.advN = t.value;
   if (t.id === "adv-emp") S.advEmp = t.value;

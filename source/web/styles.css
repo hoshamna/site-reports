@@ -709,3 +709,12 @@ body.with-nav .toast{bottom:calc(88px + env(safe-area-inset-bottom,0px))!importa
 .advbar i{display:block;height:6px;border-radius:3px;background:var(--warn)}
 .advdet{padding:0 12px 12px;display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--line)}
 .advdet .advline{display:flex;flex-direction:column;gap:4px;padding-top:8px}
+.advmonths{display:flex;flex-wrap:wrap;gap:6px}
+.advm{border:1px solid var(--line);border-radius:8px;padding:4px 8px;font-size:13px;background:none;color:var(--fg)}
+button.advm{cursor:pointer;border-color:color-mix(in srgb,var(--warn) 55%,var(--line))}
+.advm.on{background:color-mix(in srgb,var(--warn) 18%,transparent)}
+.advm.paid{color:var(--good);border-style:dashed}
+.advskip{border:1px solid var(--warn);color:var(--fg);background:color-mix(in srgb,var(--warn) 12%,transparent)}
+.seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{flex:1;border:0;border-radius:0;background:none;padding:8px;color:var(--fg)}
+.seg button.on{background:var(--accent);color:var(--accent-ink);font-weight:600}

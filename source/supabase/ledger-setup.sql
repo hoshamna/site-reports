@@ -125,13 +125,19 @@ language plpgsql immutable as $fn$
 declare n int := greatest(1, coalesce(nullif(trunc(public.js_num(x -> 'salInstN')), 0), 1)::int);
         amt numeric := public.js_num(x -> 'amount'); per numeric; k text; i int := 0; g int := 0;
         skip text[] := coalesce((select array(select jsonb_array_elements_text(case when jsonb_typeof(x -> 'salSkip') = 'array' then x -> 'salSkip' else '[]'::jsonb end))), '{}');
+        amts jsonb := case when jsonb_typeof(x -> 'salAmts') = 'array' and jsonb_array_length(x -> 'salAmts') > 0 then x -> 'salAmts' else null end;
 begin
+  -- an advance with its own list of instalments (whole dirhams, by monthly amount, or edited by hand)
+  if amts is not null then n := jsonb_array_length(amts); end if;
   per := floor(amt / n * 100) / 100;
   k := coalesce(nullif(x ->> 'salMonth', ''), to_char(now() at time zone 'Asia/Dubai', 'YYYY-MM'));
   while i < n and g < 120 loop
     g := g + 1;
     if not (k = any(skip)) then
-      if k = m then return case when i = n - 1 then round(amt - per * (n - 1), 2) else per end; end if;
+      if k = m then
+        if amts is not null then return public.js_num(amts -> i); end if;
+        return case when i = n - 1 then round(amt - per * (n - 1), 2) else per end;
+      end if;
       i := i + 1;
     end if;
     k := to_char(to_date(k || '-01', 'YYYY-MM-DD') + interval '1 month', 'YYYY-MM');

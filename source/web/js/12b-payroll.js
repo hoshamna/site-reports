@@ -160,22 +160,44 @@ const nextMonth = (k) => {
 };
 const curMonth = () => ym(+today().slice(0, 4), +today().slice(5, 7));
 // an advance's schedule: n equal instalments from its start month (salMonth), skipping months it was postponed
-function advSched(x) {
+// an advance's schedule: its instalments from its start month (salMonth), skipping months it was postponed.
+// instalments: its own list (salAmts — whole dirhams, by a monthly amount, or edited by hand), else n equal parts (older advances)
+function advAmts(x) {
+  if (Array.isArray(x.salAmts) && x.salAmts.length) return x.salAmts.map((v) => n(v));
   const N = Math.max(1, parseInt(x.salInstN) || 1),
+    per = Math.floor((n(x.amount) / N) * 100) / 100;
+  return Array.from({ length: N }, (_, i) => (i === N - 1 ? r2p(n(x.amount) - per * (N - 1)) : per));
+}
+function advSched(x) {
+  const A = advAmts(x),
     skip = new Set(x.salSkip || []),
-    per = Math.floor((n(x.amount) / N) * 100) / 100,
     out = {};
   let k = x.salMonth || curMonth(),
     i = 0,
     g = 0;
-  while (i < N && g++ < 120) {
+  while (i < A.length && g++ < 120) {
     if (!skip.has(k)) {
-      out[k] = i === N - 1 ? r2p(n(x.amount) - per * (N - 1)) : per;
+      out[k] = A[i];
       i++;
     }
     k = nextMonth(k);
   }
   return out;
+}
+// whole dirhams: n parts, the last one takes what is left
+function advSplit(amt, N) {
+  amt = r2p(amt);
+  N = Math.max(1, Math.min(N, Math.floor(amt) || 1));
+  const per = Math.floor(amt / N);
+  return Array.from({ length: N }, (_, i) => (i === N - 1 ? r2p(amt - per * (N - 1)) : per));
+}
+// by a monthly amount: as many months as it takes, the last one takes what is left
+function advByPer(amt, per) {
+  amt = r2p(amt);
+  per = r2p(per);
+  if (!(per > 0) || per >= amt) return [amt];
+  const N = Math.min(60, Math.ceil(amt / per - 1e-9));
+  return Array.from({ length: N }, (_, i) => (i === N - 1 ? r2p(amt - per * (N - 1)) : per));
 }
 const advDue = (x, m) => advSched(x)[m] || 0;
 // what is still owed on an employee's advances: all advances − what his paid salaries deducted
@@ -469,9 +491,8 @@ function payrollPanel(m, T, A, lock, apprBox) {
       <label>${tr("الأساسي")}<input type="number" inputmode="decimal" dir="ltr" data-staff="${esc(e.id)}" data-sk="salary" value="${esc(e.salary ?? "")}" placeholder="0"></label>
       <label>${tr("البدلات")}<input type="number" inputmode="decimal" dir="ltr" data-staff="${esc(e.id)}" data-sk="allow" value="${esc(e.allow ?? "")}" placeholder="0"></label>
       <label>${tr("النوع")}<select data-staff="${esc(e.id)}" data-sk="mode">${PAYMODES.map(([k, l]) => `<option value="${k}" ${staffMode(e) === k ? "selected" : ""}>${tr(l)}</option>`).join("")}</select></label>
-      <div class="row"><button class="xs" data-act="payadv" data-id="${esc(e.id)}">💵 ${tr("سلفة")}</button><button class="xs ghost" data-act="payemp" data-id="${esc(e.id)}">📄 ${tr("كشفه")}</button>
+      <div class="row"><button class="xs ghost" data-act="payemp" data-id="${esc(e.id)}">📄 ${tr("كشفه")}</button>
        <button class="xs ghost" data-act="staffoff" data-id="${esc(e.id)}">${e.active === false ? tr("إعادة تفعيل") : tr("إيقاف")}</button></div>
-      ${S.payAdv === e.id ? `<div class="row" style="align-items:end"><label style="flex:1">${tr("مبلغ السلفة")}<input id="pay-adv" type="number" inputmode="decimal" dir="ltr" placeholder="0" value="${esc(S.payAdvAmt || "")}"></label><label style="width:110px">${tr("تُقسَّط على (شهر)")}<input id="pay-advn" type="number" inputmode="numeric" dir="ltr" min="1" max="24" value="${esc(S.payAdvN || "1")}"></label><button class="primary" data-act="payadvok" data-id="${esc(e.id)}">✓ ${tr("تسجيل")}</button></div><span class="small muted">${tr("تُخصم من العهدة الآن، ويبدأ خصمها من راتبه من كشف شهر")} ${esc(monthName(nextMonth(curMonth())))}.</span>` : ""}
      </div>`,
       )
       .join("")}</div>
@@ -483,34 +504,10 @@ function payrollPanel(m, T, A, lock, apprBox) {
 
 // open advances: amount, instalments, what is left; postpone the sheet month's instalment
 function advPanel() {
-  const m = S.payM || prevMonthOf(today());
-  const L = staffList()
-    .map((e) => ({
-      e,
-      adv: salEntries(e.id)
-        .filter((x) => x.salAdv)
-        .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0)),
-      left: advLeft(e.id),
-    }))
-    .filter((o) => o.left > 0.005);
+  const L = advList();
   if (!L.length) return "";
-  return `<div class="panel"><h3 style="margin:0">💵 ${tr("السلف والأقساط")}</h3>${L.map(
-    (o) => `<div class="advemp"><b>${empLbl(o.e)}</b> <span class="small">${tr("المتبقي عليه")}: <b class="num">${money(o.left)}</b></span>
-    ${o.adv
-      .filter((x) => Object.keys(advSched(x)).some((k) => k >= m))
-      .map((x) => {
-        const sc = advSched(x),
-          N = Math.max(1, parseInt(x.salInstN) || 1),
-          due = sc[m],
-          skipped = (x.salSkip || []).includes(m);
-        return `<div class="small advline"><span><span class="num">${esc(x.date || "")}</span> · ${money(x.amount)}${N > 1 ? ` · ${N} ${tr("أقساط")}` : ""}</span>
-       <span class="muted">${Object.entries(sc)
-         .map(([k, v]) => `${esc(monthName(k))}: <span class="num">${money(v)}</span>`)
-         .join(" · ")}</span>
-       ${(due || skipped) && !salPaid(x.salEmp, m) ? `<button class="xs ghost" data-act="payskip" data-id="${esc(x.id)}" data-m="${m}">${skipped ? tr("إلغاء التأجيل") : `${tr("تأجيل قسط")} ${esc(monthName(m))}`}</button>` : ""}</div>`;
-      })
-      .join("")}</div>`,
-  ).join("")}</div>`;
+  const left = r2p(L.reduce((a, o) => a + o.left, 0));
+  return `<button class="duealert duewarn" data-act="payadvpg" style="width:100%;text-align:start">💵 <b>${tr("السلف القائمة")}</b>: <span class="num">${L.length}</span> ${tr("موظفين")} · <b class="num">${money(left)}</b> ${tr("درهم")} ←</button>`;
 }
 // what the bank receipt says: total taken from the account, and the bank's charges (editable)
 function payFeeBox(bankT) {
@@ -1105,7 +1102,8 @@ app.addEventListener("change", (e) => {
   }
 });
 // one advance: taken from the custody now, deducted from the salary from next month's sheet, in N equal instalments
-function payAdvRecord(s, v, N) {
+function payAdvRecord(s, v, A) {
+    const N = A.length;
     const k = ym(+today().slice(0, 4), +today().slice(5, 7));
     const k2 = nextMonth(k);
     const x = {
@@ -1124,6 +1122,7 @@ function payAdvRecord(s, v, N) {
       salEmp: s.id,
       salMonth: k2,
       salInstN: N,
+      salAmts: A,
       salAdv: 1,
       ok: true,
       fileId: null,
@@ -1224,7 +1223,7 @@ app.addEventListener("click", async (e) => {
       return;
     }
     const N = Math.min(24, Math.max(1, parseInt((document.getElementById("pay-advn") || {}).value) || 1));
-    payAdvRecord(s, v, N);
+    payAdvRecord(s, v, advSplit(v, N));
     S.payAdv = null; S.payAdvAmt = ""; S.payAdvN = "";
     render();
   } else if (a === "payadvpg") {
@@ -1260,17 +1259,40 @@ app.addEventListener("click", async (e) => {
     cuDel(x.id);
     undoToast("🗑️ " + tr("حُذفت السلفة وأُعيد مبلغها للعهدة"), snap);
     render();
+  } else if (a === "payadvby") {
+    S.advBy = b.dataset.by;
+    render();
+  } else if (a === "payadvedit") {
+    S.advEd = S.advEd && S.advEd.id === b.dataset.id && S.advEd.k === b.dataset.k ? null : { id: b.dataset.id, k: b.dataset.k };
+    render();
+    setTimeout(() => {
+      const i = document.getElementById("adv-ed");
+      i && (i.focus(), i.select());
+    }, 50);
+  } else if (a === "payadvedok") {
+    const E = S.advEd,
+      x = E && S.cu[E.id];
+    if (!x || !cuEditor()) return;
+    const r = advEditMonth(x, E.k, (document.getElementById("adv-ed") || {}).value);
+    if (r.err) return toast(r.err);
+    x.salAmts = r.amts;
+    x.salInstN = r.amts.length;
+    cuPut(x, true);
+    S.advEd = null;
+    toast(`✓ ${tr("عُدّل القسط")} — ${monthName(E.k)}: ${money(r.v)}`);
+    render();
   } else if (a === "payadvemp") {
     S.advOpen = S.advOpen === b.dataset.id ? null : b.dataset.id;
     render();
   } else if (a === "payadvnew") {
     const s = staffById((document.getElementById("adv-emp") || {}).value),
-      v = r2p((document.getElementById("adv-amt") || {}).value),
-      N = advNOf();
+      v = r2p((document.getElementById("adv-amt") || {}).value);
     if (!s) return toast(tr("اختر الموظف"));
     if (!(v > 0)) return toast(tr("اكتب مبلغ السلفة"));
+    if (S.advBy === "per" && !(n(S.advPer) > 0)) return toast(tr("اكتب مبلغ القسط"));
     if (!cuMe) return toast(tr("اكتب اسمك أولاً"));
-    payAdvRecord(s, v, N);
+    payAdvRecord(s, v, advPlanOf(v));
+    S.advPer = "";
     S.advAmt = "";
     S.advEmp = "";
     S.advN = "1";

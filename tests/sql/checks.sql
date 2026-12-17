@@ -520,3 +520,10 @@ select pg_temp.expect((select v from r where k = 'pp_eng2')::int = (select count
 select pg_temp.expect((select v from r where k = 'pd_hes') = '1' and (select v from r where k = 'pd_buy') = '0', 'rights: Hesham always; a buyer without the right never');
 select pg_temp.expect(jsonb_array_length((select v::jsonb from r where k = 'dx')) = 1 and (select v::jsonb -> 0 ->> 'doc' from r where k = 'dx') = 'res', 'documents: only the one ending within 30 days (or ended) is reported');
 select pg_temp.expect((select v from r where k = 'dids') like '%u1%' and (select v from r where k = 'dids') like '%u3%' and (select v from r where k = 'dids') not like '%u2%', 'documents: the notice goes to Hesham, GM and those with the right');
+
+-- an advance's own list of instalments (whole dirhams, by monthly amount, edited by hand) is what the sheet deducts
+do $$ begin
+  assert public.adv_due('{"amount":1000,"salInstN":4,"salMonth":"2027-01","salAmts":[200,266,266,268]}'::jsonb, '2027-02') = 266, 'salAmts instalment';
+  assert public.adv_due('{"amount":1000,"salInstN":4,"salMonth":"2027-01","salAmts":[200,266,266,268],"salSkip":["2027-02"]}'::jsonb, '2027-05') = 268, 'salAmts with a postponed month';
+  assert public.adv_due('{"amount":100,"salInstN":3,"salMonth":"2027-01"}'::jsonb, '2027-03') = 33.34, 'older advances keep their equal parts';
+end $$;

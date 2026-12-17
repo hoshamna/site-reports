@@ -519,6 +519,7 @@ select pg_temp.expect((select v from r where k = 'pd_eng1') = '1' and (select v 
 select pg_temp.expect((select v from r where k = 'pp_eng2')::int = (select count(*) from payroll), 'rights: with the payroll right he sees the payroll');
 select pg_temp.expect((select v from r where k = 'pd_hes') = '1' and (select v from r where k = 'pd_buy') = '0', 'rights: Hesham always; a buyer without the right never');
 select pg_temp.expect(jsonb_array_length((select v::jsonb from r where k = 'dx')) = 1 and (select v::jsonb -> 0 ->> 'doc' from r where k = 'dx') = 'res', 'documents: only the one ending within 30 days (or ended) is reported');
+select pg_temp.expect((select v::jsonb -> 0 ->> 'label' from r where k = 'dx') = 'الإقامة', 'documents: the notice names the document in Arabic (الإقامة, not res)');
 select pg_temp.expect((select v from r where k = 'dids') like '%u1%' and (select v from r where k = 'dids') like '%u3%' and (select v from r where k = 'dids') not like '%u2%', 'documents: the notice goes to Hesham, GM and those with the right');
 
 -- an advance's own list of instalments (whole dirhams, by monthly amount, edited by hand) is what the sheet deducts

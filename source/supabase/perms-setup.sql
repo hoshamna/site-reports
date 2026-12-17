@@ -54,7 +54,7 @@ create policy media_read on storage.objects for select to authenticated using (
 -- documents ending within 30 days, or ended: for the daily phone notice
 create or replace function public.docs_expiring() returns jsonb
 language sql stable security definer set search_path = public as $fn$
-  select coalesce(jsonb_agg(jsonb_build_object('name', e.data ->> 'name', 'doc', k.key, 'label', coalesce(k.value ->> 'label', k.key),
+  select coalesce(jsonb_agg(jsonb_build_object('name', e.data ->> 'name', 'doc', k.key, 'label', coalesce(nullif(k.value ->> 'label', ''), case k.key when 'eid' then 'الهوية' when 'pass' then 'الجواز' when 'wp' then 'بطاقة العمل' when 'res' then 'الإقامة' else 'وثيقة' end),
            'exp', k.value ->> 'exp', 'days', (k.value ->> 'exp')::date - (now() at time zone 'Asia/Dubai')::date)
          order by (k.value ->> 'exp')::date), '[]'::jsonb)
   from public.emp_docs e, jsonb_each(case when jsonb_typeof(e.data -> 'docs') = 'object' then e.data -> 'docs' else '{}'::jsonb end) k

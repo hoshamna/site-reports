@@ -25,7 +25,7 @@ test("bottom bar, settings, theme, filters and search", async (t) => {
   await page.fill("#site-q", "سالم");
   assert.deepEqual(await page.$$eval(".scard:not([hidden])", (c) => c.map((x) => x.dataset.id)), ["s2"], "search matches the engineer");
   await page.fill("#site-q", "zzz");
-  assert.ok(await page.isVisible(".qmiss"), "nothing found message");
+  await page.waitForSelector(".qmiss", { state: "visible", timeout: 5000 }); assert.ok(await page.isVisible(".qmiss"), "nothing found message");
   await page.fill("#site-q", "");
 
   await page.click('[data-act="navset"]');

@@ -18,6 +18,13 @@ language sql immutable as $fn$
     else 0 end
 $fn$;
 
+-- the part of an invoice on credit paid at once: «paid», never below 0 nor above the invoice (paidNow in the app)
+create or replace function public.paid_now(d jsonb) returns numeric
+language sql immutable as $fn$
+  select case when d ->> 'pay' = 'credit'
+    then least(greatest(public.js_num(d -> 'paid'), 0), greatest(public.js_num(d -> 'amount'), 0)) else 0 end
+$fn$;
+
 -- every movement's effect on each custody: main (العهدة الرئيسية) or an employee's, as the app's delta()
 create or replace function public.custody_deltas() returns table (holder text, amount numeric)
 language sql stable security definer set search_path = public as $fn$
@@ -34,6 +41,11 @@ language sql stable security definer set search_path = public as $fn$
   -- invoices paid from a custody (not on credit, not paid by the general manager directly)
   select case when person_on and coalesce(d ->> 'holder', '') not in ('', 'main') then d ->> 'holder' else 'main' end, -a
     from x where k in ('', 'exp') and coalesce(d ->> 'pay', '') not in ('credit', 'gm')
+  union all
+  -- invoices on credit with a part paid at once (paidNow in the app): that part off the buyer's custody (Dec 2026)
+  select case when person_on and coalesce(d ->> 'holder', '') not in ('', 'main') then d ->> 'holder' else 'main' end,
+         -public.paid_now(d)
+    from x where k in ('', 'exp') and d ->> 'pay' = 'credit' and public.paid_now(d) > 0
   union all
   -- supplier payments in cash: out of the main custody
   select 'main', -a from x where k = 'spay' and d ->> 'method' = 'cash'
@@ -108,7 +120,8 @@ begin
   select coalesce(jsonb_object_agg(k, round(b, 2)), '{}'::jsonb) into out from (
     select coalesce(nullif(public.sup_key(c), ''), c) as k, sum(a) as b from (
       select public.sup_canon(data ->> 'supplier', cr) as c,
-             case when coalesce(data ->> 'kind', '') = 'spay' then -public.js_num(data -> 'amount') else public.js_num(data -> 'amount') end as a
+             case when coalesce(data ->> 'kind', '') = 'spay' then -public.js_num(data -> 'amount')
+                  else public.js_num(data -> 'amount') - public.paid_now(data) end as a
       from public.custody
       where (coalesce(data ->> 'kind', '') in ('', 'exp') and data ->> 'pay' = 'credit') or data ->> 'kind' = 'spay') t
     group by 1) g;

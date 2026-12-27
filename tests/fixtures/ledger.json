@@ -249,6 +249,24 @@
    "vat": 0,
    "vatCo": "yes",
    "date": "2026-11-11"
+  },
+  "s9": {
+   "id": "s9",
+   "kind": "exp",
+   "pay": "credit",
+   "supplier": "Gulf Extrusions",
+   "amount": 2000,
+   "paid": 500,
+   "date": "2026-11-09"
+  },
+  "s10": {
+   "id": "s10",
+   "kind": "exp",
+   "pay": "credit",
+   "supplier": "MIH",
+   "amount": 300,
+   "paid": "900",
+   "date": "2026-11-10"
   }
  },
  "payroll": {
@@ -566,7 +584,7 @@
  "expect": {
   "suppliers": {
    "mih": 3500,
-   "gulf extrusions": 1800,
+   "gulf extrusions": 3300,
    "glass": 1050,
    "الأمل": 1000,
    "dreamland": -500

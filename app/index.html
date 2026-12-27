@@ -1607,6 +1607,28 @@ const dirty = {},
   chains = {};
 const app = document.getElementById("app");
 const EN = {
+  "جزء نقداً والباقي آجل": "Part cash, rest on credit",
+  "منها متأخر": "of which overdue",
+  "🤝 آجل، كله أو جزء منه (على حساب المورد)": "🤝 Credit, all or part (supplier account)",
+  "من دفع؟": "Who paid?",
+  "الباقي على حساب المورد": "Left on the supplier's account",
+  "المدفوع الآن من العهدة (درهم)": "Paid now from custody (AED)",
+  "تاريخ الاستحقاق": "Due date",
+  مسدّدة: "Paid",
+  متأخرة: "Overdue",
+  باقي: "Left",
+  يستحق: "Due",
+  "مشتريات هذه السنة": "Purchases this year",
+  "متأخر عن موعده": "Past due",
+  "أقرب استحقاق": "Next due",
+  في: "on",
+  "السداد يُغطّي أقدم الفواتير أولاً.": "Payments cover the oldest invoices first.",
+  رقم: "No.",
+  "دُفع نقداً": "Paid in cash",
+  متأخر: "Overdue",
+  "مدة الآجل المعتادة (أيام)": "Usual credit term (days)",
+  "دُفع مع الفاتورة نقداً من العهدة": "Paid with the invoice in cash from custody",
+  "فاتورة رقم": "Invoice no.",
   "📥 حفظ في الملفات / فتح": "📥 Save to Files / open",
   "✓ التقرير جاهز.": "✓ Report ready.",
   "✓ الفاتورة جاهزة.": "✓ Invoice ready.",
@@ -7909,6 +7931,8 @@ function cuPut(x, now) {
     return;
   }
   delete cuOrig[x.id];
+  // the part paid at once can never be more than the invoice (the server refuses it too)
+  if (isExp(x) && x.paid != null && n(x.amount) > 0 && n(x.paid) > n(x.amount)) x.paid = n(x.amount);
   x.updatedAt = Date.now();
   S.cu[x.id] = x;
   invAlert(x);
@@ -8209,8 +8233,8 @@ const inPeriod = (x, from, to) =>
 function periodCalc(list, opening) {
   const sum = (f) => list.filter(f).reduce((a, x) => a + n(x.amount), 0);
   const dep = sum((x) => x.kind === "dep"),
-    cash = sum(isCashX),
-    credit = sum((x) => isExp(x) && x.pay === "credit"),
+    cash = list.reduce((a, x) => a + fromCu(x), 0),
+    credit = list.reduce((a, x) => a + onCredit(x), 0),
     spCash = sum((x) => x.kind === "spay" && x.method === "cash");
   return { opening, dep, cash, credit, spCash, closing: opening + dep - cash - spCash };
 }
@@ -8276,8 +8300,8 @@ function cuCalc() {
   const all = Object.values(S.cu);
   const sum = (f) => all.filter(f).reduce((a, x) => a + n(x.amount), 0);
   const dep = sum((x) => x.kind === "dep"),
-    cash = sum(isCashX),
-    credit = sum((x) => isExp(x) && x.pay === "credit");
+    cash = all.reduce((a, x) => a + fromCu(x), 0),
+    credit = all.reduce((a, x) => a + onCredit(x), 0);
   const spCash = sum((x) => x.kind === "spay" && x.method === "cash"),
     spAll = sum((x) => x.kind === "spay");
   const low = n(S.settings.cuLow ?? 1000);
@@ -8291,6 +8315,7 @@ function cuCalc() {
     bal: dep - cash - spCash,
     mainBal,
     owed: credit - spAll,
+    late: cuSuppliers().reduce((a, s) => a + s.late, 0),
     miss: all.filter((x) => isExp(x) && (!cuLast() || (x.createdAt || 0) > cuLast().createdAt) && needsReview(x)).length,
     low,
     isLow: low > 0 && mainBal < low,
@@ -8336,7 +8361,7 @@ function holderIdle(h) {
 function delta(x, h) {
   const a = n(x.amount);
   if (x.kind === "dep") return h === "all" || h === "main" ? a : 0;
-  if (isExp(x)) return x.pay === "credit" || x.pay === "gm" ? 0 : h === "all" || holderOf(x) === h ? -a : 0;
+  if (isExp(x)) return h === "all" || holderOf(x) === h ? -fromCu(x) : 0;
   if (x.kind === "spay") return x.method === "cash" && (h === "all" || h === "main") ? -a : 0;
   // transfers to an employee: out of the main custody, into his (older ones from before 10 Nov 2026 move nothing)
   if (x.kind === "xfer") {
@@ -8352,11 +8377,30 @@ const holderBal = (h) =>
     .filter((x) => x.kind !== "close")
     .reduce((a, x) => a + delta(x, h), 0);
 const payLbl = (x) =>
-  x.pay === "credit" ? tr("آجل") : x.pay === "gm" ? tr("تحويل مباشر") : x.pay === "bank" ? tr("تحويل بنكي من العهدة") : tr("نقداً");
+  x.pay === "credit"
+    ? paidNow(x) > 0
+      ? tr("جزء نقداً والباقي آجل")
+      : tr("آجل")
+    : x.pay === "gm"
+      ? tr("تحويل مباشر")
+      : x.pay === "bank"
+        ? tr("تحويل بنكي من العهدة")
+        : tr("نقداً");
 const isCashX = (x) => isExp(x) && x.pay !== "credit" && x.pay !== "gm";
+/* part paid, the rest on credit (Dec 2026): an invoice on credit may carry «paid», what was paid at once from the custody
+   of whoever bought it. The custody loses that part; the supplier is owed the rest. Same rules in ledger-setup.sql. */
+const paidNow = (x) => (isExp(x) && x.pay === "credit" ? Math.min(Math.max(0, n(x.paid)), Math.max(0, n(x.amount))) : 0);
+const fromCu = (x) => (isCashX(x) ? n(x.amount) : paidNow(x)); // what an invoice takes out of a custody
+const onCredit = (x) => (isExp(x) && x.pay === "credit" ? n(x.amount) - paidNow(x) : 0); // what it leaves owed to the supplier
+// when an invoice on credit falls due: its own date, else the supplier's terms (settings, 30 days by default) after the invoice
+const cuTermDays = () => Math.max(0, Math.round(n(S.settings.cuTerms ?? 30)));
+function dueOf(x) {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(x.due || "")) return x.due;
+  return ldate(new Date(Date.parse(dateOf(x) + "T12:00:00") + cuTermDays() * 864e5));
+}
 const holderShort = (h) => Math.round(Math.max(0, -holderBal(h)) * 100) / 100;
 // a person's invoices come off his custody; the transfer question appears only when his balance does not cover them (kept as is, 4 Nov 2026)
-const needsXfer = (x) => isCashX(x) && holderOf(x) !== "main" && !x.xferId && n(x.amount) > 0 && holderShort(holderOf(x)) > 0;
+const needsXfer = (x) => isExp(x) && holderOf(x) !== "main" && !x.xferId && fromCu(x) > 0 && holderShort(holderOf(x)) > 0;
 // spending per car in a date range (all payment types): fuel / maintenance / other
 function carSpend(from, to) {
   const rows = {};
@@ -8401,13 +8445,59 @@ function cuSuppliers() {
   };
   cuCredit().forEach(add);
   Object.values(S.cu).forEach((x) => {
-    if (isExp(x) && x.pay === "credit") add(x.supplier).inv.push(x);
-    else if (x.kind === "spay") add(x.supplier).pay.push(x);
+    if (isExp(x) && x.pay === "credit") {
+      const s = add(x.supplier);
+      s.inv.push(x);
+      // the part paid at once shows in the supplier's statement as a payment on the invoice's day
+      if (paidNow(x) > 0)
+        s.pay.push({
+          id: x.id + ":paid",
+          kind: "spay",
+          virt: x.id,
+          supplier: x.supplier,
+          amount: paidNow(x),
+          method: "cash",
+          date: x.date,
+          createdAt: x.createdAt,
+          holder: x.holder,
+          hv: x.hv,
+        });
+    } else if (x.kind === "spay") add(x.supplier).pay.push(x);
   });
+  const t = today();
   return Object.values(g)
     .map((s) => ({ ...s, invSum: s.inv.reduce((a, x) => a + n(x.amount), 0), paySum: s.pay.reduce((a, x) => a + n(x.amount), 0) }))
-    .map((s) => ({ ...s, bal: s.invSum - s.paySum }))
+    .map((s) => {
+      // what is paid covers the oldest invoices first: each invoice's remaining amount, and which are past due
+      let left = s.paySum;
+      const open = s.inv
+        .slice()
+        .sort((a, b) => dateOf(a).localeCompare(dateOf(b)) || (a.createdAt || 0) - (b.createdAt || 0))
+        .map((x) => {
+          const take = Math.min(Math.max(0, left), n(x.amount));
+          left -= take;
+          return { x, rest: Math.round((n(x.amount) - take) * 100) / 100, due: dueOf(x) };
+        });
+      const owing = open.filter((o) => o.rest > 0.004);
+      const late = owing.filter((o) => o.due < t).reduce((a, o) => a + o.rest, 0);
+      const next = owing.filter((o) => o.due >= t).sort((a, b) => a.due.localeCompare(b.due))[0] || null;
+      return { ...s, bal: s.invSum - s.paySum, open, late: Math.round(late * 100) / 100, next };
+    })
     .sort((a, b) => b.bal - a.bal);
+}
+// a supplier's own details from its invoices: the latest TRN read or typed, and this year's purchases of every kind
+function supInfo(s) {
+  const y = today().slice(0, 4);
+  const mine = Object.values(S.cu).filter(
+    (x) => isExp(x) && !x.reading && x.supplier && (supKey(supCanon(x.supplier)) || supCanon(x.supplier)) === s.key,
+  );
+  const trn =
+    mine
+      .filter((x) => digits(x.supTrn).length === 15)
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+      .map((x) => digits(x.supTrn))[0] || "";
+  const year = mine.filter((x) => dateOf(x).startsWith(y)).reduce((a, x) => a + n(x.amount), 0);
+  return { trn, year };
 }
 function cuTargetName(x) {
   if (String(x.target || "").startsWith("car:")) return "🚗 " + x.target.slice(4);
@@ -8415,7 +8505,7 @@ function cuTargetName(x) {
   const s = S.sites[x.target];
   return s ? "🏗️ " + (s.name || "") : "— بدون موقع —";
 }
-const PAYM = { cheque: "شيك", transfer: "تحويل بنكي", cash: "نقداً من العهدة" };
+const PAYM = { transfer: "تحويل مباشر من المدير العام", cheque: "شيك", cash: "نقداً من العهدة" };
 /* ---- UI ---- */
 const cf = (x, k, l, t = "text", extra = "") =>
   `<label>${l}<input id="cu-${x.id}-${k}" data-cu="${x.id}.${k}" type="${t}" ${t === "number" ? 'inputmode="decimal" min="0"' : ""} value="${esc(x[k] ?? "")}" ${extra}></label>`;
@@ -8517,8 +8607,9 @@ function cuCard(x) {
     <div class="full small muted">${esc(cuTargetName(x))}${x.autoCar && x.target === "car:" + x.autoCar ? " (" + tr("من رقم اللوحة") + ")" : ""}${c ? " · " + esc(c.l) : ""}${x.by ? ` · صوّرها: <b>${esc(x.by)}</b>` : ""}${x.plate && !String(x.target || "").startsWith("car:") ? ` · 🚗 لوحة <bdi dir="ltr">${esc(x.plate)}</bdi> غير مسجّلة في السيارات` : ""}</div>
     ${dup ? `<div class="full notice small dupbox"><b>⚠️ قد تكون مكررة</b><span>تشبه فاتورة <bdi class="u">${esc(dup.supplier || "")}</bdi> بمبلغ <span class="num">${money(dup.amount)}</span> بتاريخ <span class="num">${esc(dup.date || "")}</span>${dup.by ? " — " + tr("صوّرها: ") + esc(dup.by) : ""}.</span><div class="row">${delBtn(x)}<button class="ghost" data-act="cudupok" data-id="${x.id}">ليست مكررة</button></div></div>` : ""}
     ${csel(x, "target", "على حساب", targetOpts(x))}${csel(x, "cat", "البند", catOpts())}
-    ${cf(x, "supplier", "المورد")}${csel(x, "pay", "الدفع", [["cash", "💵 نقداً (من العهدة)"], ["credit", "🤝 آجل (على حساب المورد)"], ["gm", "🏦 تحويل مباشر من المدير العام (لا يُخصم من العهدة)"], ...(x.pay === "bank" ? [["bank", "🏦 تحويل بنكي من العهدة"]] : [])])}
+    ${cf(x, "supplier", "المورد")}${csel(x, "pay", "من دفع؟", [["cash", "💵 نقداً (من العهدة)"], ["credit", "🤝 آجل، كله أو جزء منه (على حساب المورد)"], ["gm", "🏦 تحويل مباشر من المدير العام (لا يُخصم من العهدة)"], ...(x.pay === "bank" ? [["bank", "🏦 تحويل بنكي من العهدة"]] : [])])}
     ${cf(x, "amount", "المبلغ شامل الضريبة (درهم)", "number")}${cf(x, "date", "التاريخ", "date")}
+    ${x.pay === "credit" ? creditBox(x) : ""}
     ${cf(x, "invNo", "رقم الفاتورة", "text", 'dir="ltr"')}${cf(x, "desc", "البيان")}
     ${
       vatOut(x)
@@ -8535,10 +8626,17 @@ function cuCard(x) {
           ])}${x.buyer ? `<span class="small muted full">${tr("المشتري المكتوب في الفاتورة")}: <bdi>${esc(x.buyer)}</bdi></span>` : ""}`
         : ""
     }
-    ${cuEditor() && x.pay !== "credit" && x.pay !== "gm" && (holders().length || holderOf(x) !== "main") ? csel(x, "holder", "دُفعت من", [["main", "💼 العهدة الرئيسية"], ...holders().map((h) => [h, "🧾 " + tr("عهدة ") + h])]) : ""}
+    ${cuEditor() && x.pay !== "gm" && (x.pay !== "credit" || paidNow(x) > 0) && (holders().length || holderOf(x) !== "main") ? csel(x, "holder", "دُفعت من", [["main", "💼 العهدة الرئيسية"], ...holders().map((h) => [h, "🧾 " + tr("عهدة ") + h])]) : ""}
     ${needsXfer(x) ? `<div class="full notice small xferbox"><b>⏳ ${tr("عهدة")} <bdi class="u">${esc(holderOf(x))}</bdi> ${tr("لا تكفي — المستحق له")} <span class="num">${money(Math.min(n(x.amount), holderShort(holderOf(x))))}</span></b><button class="primary" data-act="cuxinv" data-id="${x.id}">↔️ تم تحويل <span class="num">${money(Math.min(n(x.amount), holderShort(holderOf(x))))}</span> إلى <bdi class="u">${esc(holderOf(x))}</bdi></button></div>` : ""}
     ${x.xferId && S.cu[x.xferId] ? `<div class="full small" style="color:var(--ok)">✓ حُوِّلت قيمتها إلى <bdi class="u">${esc(holderOf(x))}</bdi> بتاريخ <span class="num">${esc(S.cu[x.xferId].date || "")}</span></div>` : ""}
     <div class="full row">${cuThumb(x)}${x.fileId && x.fileType === "image" && !x.reading && (!n(x.amount) || !x.supplier) ? `<button class="primary" data-act="cureread" data-id="${x.id}">🔄 قراءة الفاتورة</button>` : ""}${miss.includes("الموقع") && !x.reading ? `<button data-act="cupickopen" data-id="${x.id}">📍 اختر الموقع</button>` : ""}${x.reading ? "" : okBtn(x)}${delBtn(x)}</div></div>`;
+}
+// an invoice on credit: what was paid at once from the custody, the rest owed to the supplier, and when it falls due
+const restTxt = (x) => tr("الباقي على حساب المورد") + ": " + money(onCredit(x)) + " " + tr("درهم");
+function creditBox(x) {
+  return `${cf(x, "paid", "المدفوع الآن من العهدة (درهم)", "number", 'placeholder="0"')}
+    <label>${tr("تاريخ الاستحقاق")}<input id="cu-${x.id}-due" data-cu="${x.id}.due" type="date" value="${esc(dueOf(x))}"></label>
+    <div class="full small muted" id="cu-${x.id}-rest">${esc(restTxt(x))}</div>`;
 }
 function cuPickHtml() {
   const x = S.cu[S.cuPick];
@@ -8718,11 +8816,16 @@ function cuView() {
       head = `<p class="small muted cuweek" style="margin:0 0 8px">${tr("آخر ٧ أيام")}: <b class="num">${wk.length}</b> ${tr("حركة")} · ${tr("مصروف")} <b class="num">${money(spent)}</b> ${tr("درهم")}</p>`;
       if (!S.cuOld) {
         shown = wk;
-        if (old) more = `<button class="big" data-act="cuold" style="width:100%;margin-top:8px">⬇️ ${tr("عرض الأقدم")} (<span class="num">${old}</span> ${tr("حركة")})</button>`;
+        if (old)
+          more = `<button class="big" data-act="cuold" style="width:100%;margin-top:8px">⬇️ ${tr("عرض الأقدم")} (<span class="num">${old}</span> ${tr("حركة")})</button>`;
       } else if (old) more = `<button class="ghost" data-act="cuold" style="width:100%;margin-top:8px">⬆️ ${tr("آخر ٧ أيام فقط")}</button>`;
     }
     body = list.length
-      ? head + (shown.length ? `<div class="list">${shown.map(cuCard).join("")}</div>` : `<div class="empty">${tr("لا حركة في آخر ٧ أيام.")}</div>`) + more
+      ? head +
+        (shown.length
+          ? `<div class="list">${shown.map(cuCard).join("")}</div>`
+          : `<div class="empty">${tr("لا حركة في آخر ٧ أيام.")}</div>`) +
+        more
       : `<div class="empty">${cur[0] === "miss" ? "لا توجد فواتير تحتاج مراجعة. ✓" : "لا يوجد شيء هنا بعد في الفترة الحالية."}</div>`;
   }
   if (cur[0] === "rev") {
@@ -8742,7 +8845,7 @@ function cuView() {
     <div class="hl"><span class="small">${HS.length ? "رصيد العهدة الرئيسية" : "رصيد العهدة"}</span><b class="num">${money(c.mainBal)}</b></div>
     <div><span class="muted small">التوريدات${last ? " (الفترة)" : ""}</span><b class="num">${money(pc.dep)}</b></div>
     <div><span class="muted small">المصروف النقدي${last ? " (الفترة)" : ""}</span><b class="num">${money(pc.cash + pc.spCash)}</b></div>
-    <div ${c.owed > 0 ? 'class="warn" data-act="cufilter" data-k="sup" role="button"' : ""}><span class="small">مستحق للموردين (آجل)</span><b class="num">${money(c.owed)}</b></div></div>
+    <div ${c.owed > 0 ? 'class="warn" data-act="cufilter" data-k="sup" role="button"' : ""}><span class="small">مستحق للموردين (آجل)</span><b class="num">${money(c.owed)}</b>${c.late > 0 ? `<span class="small neg">${tr("منها متأخر")} <span class="num">${money(c.late)}</span></span>` : ""}</div></div>
     ${empSum(c)}
     ${last ? `<p class="small muted" style="margin:8px 0 0">الرصيد المُرحَّل من إقفال <span class="num">${esc(last.date)}</span>: <b class="num">${money(last.bal)}</b> درهم</p>` : ""}
     ${
@@ -8758,31 +8861,37 @@ function cuView() {
     <button class="cutile" data-act="cudep"><span class="tic t-purple">${ico("inbox")}</span><span class="tt"><b>${tr("إشعار توريد")}</b><span class="small muted">${tr("صورة التحويل")}</span></span></button></div>
   ${cuSecList(HS)}
   ${pdfNotice("cust")}
-  ${S.cuSec === "old" ? (() => {
-    const xs = Object.values(S.cu).filter((x) => x.kind === "xfer" && !personOn(x));
-    if (!xs.length) return "";
-    const tot = xs.reduce((a, x) => a + n(x.amount), 0);
-    return `<div class="panel notice small dupbox"><b>${tr("تحويلات عُهد قديمة")}: <span class="num">${xs.length}</span> · <span class="num">${money(tot)}</span> ${tr("درهم")}</b>
+  ${
+    S.cuSec === "old"
+      ? (() => {
+          const xs = Object.values(S.cu).filter((x) => x.kind === "xfer" && !personOn(x));
+          if (!xs.length) return "";
+          const tot = xs.reduce((a, x) => a + n(x.amount), 0);
+          return `<div class="panel notice small dupbox"><b>${tr("تحويلات عُهد قديمة")}: <span class="num">${xs.length}</span> · <span class="num">${money(tot)}</span> ${tr("درهم")}</b>
      <span>${tr("تحويلات من قبل نظام عهد الموظفين الحالي. لا تؤثر على أي رصيد، ويمكنك حذفها نهائياً.")}</span>
      <div class="row"><button class="danger ${S.armed === "cuxferdel" ? "armed" : ""}" data-act="cuxferdel">${S.armed === "cuxferdel" ? tr("اضغط مرة أخرى لتأكيد الحذف") : "🗑️ " + tr("حذف التحويلات القديمة")}</button></div></div>`;
-  })() : ""}
+        })()
+      : ""
+  }
   ${S.cuSec === "vat" ? `<div class="cusecbody">${vatPanel()}</div>` : ""}
   ${S.cuSec === "car" ? `<div class="cusecbody">${carPanel()}</div>` : ""}
-  ${S.cuSec === "emp" ? `<div class="panel"><h2>${tr("عهد الموظفين")}</h2>${
-    HS.length
-      ? `<div class="holders">${["main", ...HS]
-          .map((h) => {
-            const bal = holderBal(h),
-              owe = h !== "main" && bal < 0;
-            const pend = Object.values(S.cu).filter((x) => needsXfer(x) && holderOf(x) === h);
-            return `<div class="hold ${S.cuH === h ? "on" : ""}"><button class="holdbtn" data-act="cuhold" data-h="${esc(h)}"><span>${esc(hName(h))}</span><b class="num ${owe ? "neg" : ""}">${money(owe ? -bal : bal)}</b><span class="small muted">${owe ? tr("مستحق له") : h === "main" ? tr("رصيدك") : tr("معه بدون فواتير")}</span>${h !== "main" && bal > 0 && holderIdle(h) > 0 ? `<span class="small ${holderIdle(h) >= idleDays() ? "neg" : "muted"}">${tr("منذ")} <span class="num">${daysTxt(holderIdle(h))}</span></span>` : ""}</button>
+  ${
+    S.cuSec === "emp"
+      ? `<div class="panel"><h2>${tr("عهد الموظفين")}</h2>${
+          HS.length
+            ? `<div class="holders">${["main", ...HS]
+                .map((h) => {
+                  const bal = holderBal(h),
+                    owe = h !== "main" && bal < 0;
+                  const pend = Object.values(S.cu).filter((x) => needsXfer(x) && holderOf(x) === h);
+                  return `<div class="hold ${S.cuH === h ? "on" : ""}"><button class="holdbtn" data-act="cuhold" data-h="${esc(h)}"><span>${esc(hName(h))}</span><b class="num ${owe ? "neg" : ""}">${money(owe ? -bal : bal)}</b><span class="small muted">${owe ? tr("مستحق له") : h === "main" ? tr("رصيدك") : tr("معه بدون فواتير")}</span>${h !== "main" && bal > 0 && holderIdle(h) > 0 ? `<span class="small ${holderIdle(h) >= idleDays() ? "neg" : "muted"}">${tr("منذ")} <span class="num">${daysTxt(holderIdle(h))}</span></span>` : ""}</button>
       ${h !== "main" ? `<div class="row"><button class="xs" data-act="cuxferpic" data-h="${esc(h)}">💸 ${tr("تحويل عهدة")}</button><button class="xs ghost" data-act="cuhpdf" data-h="${esc(h)}">📄 ${tr("كشف حساب")}</button></div>` : ""}
       ${pend.length ? `<button class="primary" data-act="cuxall" data-h="${esc(h)}">↔️ حوّلت له المستحق <span class="num">${money(holderShort(h))}</span></button>` : ""}</div>`;
-          })
-          .join("")}</div>
+                })
+                .join("")}</div>
     <div class="row"><button data-act="cuxfer">↔️ تحويل من الرئيسية إلى عهدة شخص</button></div>`
-      : `<p class="small muted" style="margin:0">${tr("لا يوجد موظف له عهدة بعد. اختر الموظفين من القائمة أدناه.")}</p>`
-  }
+            : `<p class="small muted" style="margin:0">${tr("لا يوجد موظف له عهدة بعد. اختر الموظفين من القائمة أدناه.")}</p>`
+        }
     <details ${S.cuHoldSet ? "open" : ""}><summary style="cursor:pointer" data-act="cuholdsetopen">👥 ${tr("الموظفون الذين لهم عهدة")}</summary>
      <div class="list">${
        users()
@@ -8794,7 +8903,9 @@ function cuView() {
          .join("") || `<span class="small muted">${tr("لا يوجد مستخدمون آخرون")}</span>`
      }</div>
      <p class="small muted" style="margin:0">${tr("فواتير الموظف المختار تُخصم من عهدته، وتظهر في الكشف العام مع اسمه.")}</p>
-     <label>${tr("التنبيه إذا بقي المبلغ مع الموظف بدون فواتير (أيام)")}<input type="number" inputmode="numeric" min="1" data-set="cuIdleDays" value="${esc(idleDays())}"></label></details></div>` : ""}
+     <label>${tr("التنبيه إذا بقي المبلغ مع الموظف بدون فواتير (أيام)")}<input type="number" inputmode="numeric" min="1" data-set="cuIdleDays" value="${esc(idleDays())}"></label></details></div>`
+      : ""
+  }
   ${S.cuCar ? `<p class="small" style="margin:0 0 6px">${tr("عرض فواتير")}: <b>🚗 ${esc(S.cuCar)}</b> <button class="ghost xs" data-act="cucarshow" data-k="">✕ إلغاء التصفية</button></p>` : ""}
   ${S.vatShow ? `<p class="small" style="margin:0 0 6px">${tr("عرض الفواتير التي لم تُسجَّل ضريبتها")} <button class="ghost xs" data-act="vatshowx">✕ إلغاء التصفية</button></p>` : ""}
   ${S.cuH ? `<p class="small" style="margin:0 0 6px">عرض حركات: <b>${esc(hName(S.cuH))}</b> <button class="ghost xs" data-act="cuhold" data-h="">✕ إلغاء التصفية</button></p>` : ""}
@@ -8816,22 +8927,34 @@ function cuView() {
   }`
   );
 }
+const supDue = (o) =>
+  o.rest <= 0.004
+    ? `<span class="chip done">✓ ${tr("مسدّدة")}</span>`
+    : o.due < today()
+      ? `<span class="chip bad">${tr("متأخرة")} · ${tr("باقي")} <span class="num">${money(o.rest)}</span></span>`
+      : `<span class="chip ex">${tr("باقي")} <span class="num">${money(o.rest)}</span> · ${tr("يستحق")} <span class="num">${esc(o.due)}</span></span>`;
 function supView() {
   const sups = cuSuppliers();
   if (S.cuSup) {
     const s = sups.find((x) => x.key === S.cuSup);
     if (s) {
-      const rows = [...s.inv.map((x) => ({ d: x.date, x, t: "inv" })), ...s.pay.map((x) => ({ d: x.date, x, t: "pay" }))].sort((a, b) =>
-        (b.d || "").localeCompare(a.d || ""),
-      );
+      const info = supInfo(s);
+      const st = Object.fromEntries(s.open.map((o) => [o.x.id, o]));
+      const rows = [
+        ...s.inv.map((x) => ({ d: x.date, x, t: "inv" })),
+        ...s.pay.filter((x) => !x.virt).map((x) => ({ d: x.date, x, t: "pay" })),
+      ].sort((a, b) => (b.d || "").localeCompare(a.d || ""));
       return `<div class="panel"><div class="row" style="justify-content:space-between"><h2>🤝 <bdi class="u">${esc(s.name)}</bdi></h2><button class="ghost" data-act="cusupx">→ كل الموردين</button></div>
-      <div class="mini cumini"><div><span class="muted small">فواتير آجلة (<span class="num">${s.inv.length}</span>)</span><b class="num">${money(s.invSum)}</b></div><div><span class="muted small">المسدّد</span><b class="num">${money(s.paySum)}</b></div><div class="hl"><span class="small">الرصيد المستحق</span><b class="num">${money(s.bal)}</b></div></div>
-      <div class="row" style="margin-top:10px"><button class="primary" data-act="cuspay" data-k="${esc(s.key)}">💳 تسجيل سداد</button><button class="${S.busy === "sup" ? "busy" : ""}" data-act="cusuppdf" data-k="${esc(s.key)}">📄 كشف حساب المورد</button></div>${pdfNotice("sup")}</div>
-      ${rows.length ? `<div class="list">${rows.map((r) => (r.t === "pay" ? cuCard(r.x) : `<div class="entry cuent cred"><div class="full row" style="justify-content:space-between"><span><span class="num">${esc(r.x.date || "")}</span> · ${esc(cuTargetName(r.x))}</span><b class="num">${money(r.x.amount)}</b></div><div class="full small muted">${esc(r.x.desc || "")}</div><div class="full row">${cuThumb(r.x)}</div></div>`)).join("")}</div>` : `<div class="empty">لا توجد حركات لهذا المورد بعد.</div>`}`;
+      ${info.trn ? `<p class="small muted" style="margin:0 0 6px">TRN <bdi dir="ltr" class="num">${esc(info.trn)}</bdi></p>` : ""}
+      <div class="mini cumini"><div><span class="muted small">${tr("مشتريات هذه السنة")}</span><b class="num">${money(info.year)}</b></div><div><span class="muted small">فواتير آجلة (<span class="num">${s.inv.length}</span>)</span><b class="num">${money(s.invSum)}</b></div><div><span class="muted small">المسدّد</span><b class="num">${money(s.paySum)}</b></div><div class="hl"><span class="small">الرصيد المستحق</span><b class="num">${money(s.bal)}</b></div></div>
+      ${s.late > 0 ? `<p class="small neg" style="margin:8px 0 0">⚠️ ${tr("متأخر عن موعده")}: <b class="num">${money(s.late)}</b> ${tr("درهم")}</p>` : s.next ? `<p class="small muted" style="margin:8px 0 0">${tr("أقرب استحقاق")}: <b class="num">${money(s.next.rest)}</b> ${tr("في")} <span class="num">${esc(s.next.due)}</span></p>` : ""}
+      <div class="row" style="margin-top:10px"><button class="primary" data-act="cuspay" data-k="${esc(s.key)}">💳 تسجيل سداد</button><button class="${S.busy === "sup" ? "busy" : ""}" data-act="cusuppdf" data-k="${esc(s.key)}">📄 كشف حساب المورد</button></div>${pdfNotice("sup")}
+      <p class="small muted" style="margin:6px 0 0">${tr("السداد يُغطّي أقدم الفواتير أولاً.")}</p></div>
+      ${rows.length ? `<div class="list">${rows.map((r) => (r.t === "pay" ? cuCard(r.x) : `<div class="entry cuent cred"><div class="full row" style="justify-content:space-between"><span><span class="num">${esc(r.x.date || "")}</span> · ${esc(cuTargetName(r.x))}${r.x.invNo ? ` · ${tr("رقم")} <bdi dir="ltr">${esc(r.x.invNo)}</bdi>` : ""}</span><b class="num">${money(r.x.amount)}</b></div><div class="full small muted">${esc(r.x.desc || "")}${paidNow(r.x) > 0 ? `${r.x.desc ? " · " : ""}${tr("دُفع نقداً")} <span class="num">${money(paidNow(r.x))}</span>${holderOf(r.x) !== "main" ? " " + tr("من عهدة ") + esc(holderOf(r.x)) : ""}` : ""}</div><div class="full row">${st[r.x.id] ? supDue(st[r.x.id]) : ""}${cuThumb(r.x)}</div></div>`)).join("")}</div>` : `<div class="empty">لا توجد حركات لهذا المورد بعد.</div>`}`;
     }
     S.cuSup = null;
   }
-  return `<div class="list">${sups.map((s) => `<button class="entry supbtn" data-act="cusup" data-k="${esc(s.key)}"><span class="row" style="justify-content:space-between;width:100%"><b>🤝 <bdi class="u">${esc(s.name)}</bdi></b><span>المستحق <b class="num">${money(s.bal)}</b></span></span><span class="small muted">فواتير <span class="num">${s.inv.length}</span> · مسدّد <span class="num">${money(s.paySum)}</span></span></button>`).join("")}</div>
+  return `<div class="list">${sups.map((s) => `<button class="entry supbtn" data-act="cusup" data-k="${esc(s.key)}"><span class="row" style="justify-content:space-between;width:100%"><b>🤝 <bdi class="u">${esc(s.name)}</bdi></b><span>المستحق <b class="num">${money(s.bal)}</b></span></span><span class="small muted">فواتير <span class="num">${s.inv.length}</span> · مسدّد <span class="num">${money(s.paySum)}</span>${s.late > 0 ? ` · <span class="neg">${tr("متأخر")} <span class="num">${money(s.late)}</span></span>` : s.next ? ` · ${tr("يستحق")} <span class="num">${esc(s.next.due)}</span>` : ""}</span></button>`).join("")}</div>
    <p class="small muted">أي فاتورة من مورد في هذه القائمة تُحسب «آجل» تلقائياً. تعدّل القائمة من «إعدادات العهدة».</p>`;
 }
 function cuSettings() {
@@ -8858,6 +8981,7 @@ function cuSettings() {
      )
      .join("")}</div>
    <div class="row"><input id="cu-newsup" placeholder="اسم المورد" style="flex:1"><button data-act="culistadd" data-l="cuCredit" data-in="cu-newsup">+ إضافة</button></div>
+   <label>${tr("مدة الآجل المعتادة (أيام)")}<input type="number" inputmode="numeric" min="0" data-set="cuTerms" value="${esc(cuTermDays())}"></label>
    <h3>🏷️ البنود</h3>
    ${Object.entries(CTYPE)
      .map(
@@ -9204,10 +9328,7 @@ const fmtD = (d) => {
 };
 function owedUntil(to) {
   const L = Object.values(S.cu).filter((x) => x.kind !== "close" && dateOf(x) <= to);
-  return (
-    L.filter((x) => isExp(x) && x.pay === "credit").reduce((a, x) => a + n(x.amount), 0) -
-    L.filter((x) => x.kind === "spay").reduce((a, x) => a + n(x.amount), 0)
-  );
+  return L.reduce((a, x) => a + onCredit(x), 0) - L.filter((x) => x.kind === "spay").reduce((a, x) => a + n(x.amount), 0);
 }
 function supsUntil(to) {
   return cuSuppliers()
@@ -9265,7 +9386,7 @@ async function makeHolderPdf(h, range) {
       `<tr><th colspan="5">${tr("الرصيد الختامي")}</th><th class="num">${money(closing)}</th></tr>`,
     )}</div>`,
   );
-  const ex = all.filter((x) => isCashX(x) && holderOf(x) === h);
+  const ex = all.filter((x) => fromCu(x) > 0 && holderOf(x) === h);
   if (h === "main") {
     const cr = carSpend(range && range.from, range && range.to).filter((r) => r.count);
     if (cr.length)
@@ -9283,7 +9404,7 @@ async function makeHolderPdf(h, range) {
     const g = {};
     ex.forEach((x) => {
       const k = cuTargetName(x);
-      g[k] = (g[k] || 0) + n(x.amount);
+      g[k] = (g[k] || 0) + fromCu(x);
     });
     B.push(
       `<div class="rb"><h2>المصروف حسب الموقع والسيارة</h2>${tbl(
@@ -9291,7 +9412,7 @@ async function makeHolderPdf(h, range) {
         Object.entries(g)
           .sort((a, b) => b[1] - a[1])
           .map(([k, v]) => `<tr><td>${U(k)}</td><td class="num">${money(v)}</td></tr>`),
-        `<tr><th>الإجمالي</th><th class="num">${money(ex.reduce((a, x) => a + n(x.amount), 0))}</th></tr>`,
+        `<tr><th>الإجمالي</th><th class="num">${money(ex.reduce((a, x) => a + fromCu(x), 0))}</th></tr>`,
       )}</div>`,
     );
   }
@@ -9367,7 +9488,8 @@ async function makeCustPdf(closeId, range) {
         const k = f(x);
         g[k] = g[k] || { c: 0, cash: 0, cr: 0 };
         g[k].c++;
-        g[k][x.pay === "credit" ? "cr" : "cash"] += n(x.amount);
+        g[k].cash += n(x.amount) - onCredit(x);
+        g[k].cr += onCredit(x);
       });
       return Object.entries(g).sort((a, b) => b[1].cash + b[1].cr - (a[1].cash + a[1].cr));
     };
@@ -9483,7 +9605,7 @@ async function makeSupPdf(key, range) {
       rows.map((r) => {
         const a = n(r.x.amount);
         run += r.t === "inv" ? a : -a;
-        return `<tr><td class="num">${esc(r.d || "")}</td><td>${r.t === "inv" ? U(r.x.desc || tr("فاتورة")) : tr("سداد") + " — " + tr(PAYM[r.x.method] || "") + (r.x.desc ? " — " + U(r.x.desc) : "")}</td><td>${r.t === "inv" ? U(cuTargetName(r.x)) : "—"}</td><td class="num">${r.t === "inv" ? money(a) : ""}</td><td class="num">${r.t === "pay" ? money(a) : ""}</td><td class="num">${money(run)}</td></tr>`;
+        return `<tr><td class="num">${esc(r.d || "")}</td><td>${r.t === "inv" ? U([r.x.invNo ? tr("فاتورة رقم") + " " + r.x.invNo : "", r.x.desc || (r.x.invNo ? "" : tr("فاتورة"))].filter(Boolean).join(" — ")) : r.x.virt ? tr("دُفع مع الفاتورة نقداً من العهدة") : tr("سداد") + " — " + tr(PAYM[r.x.method] || "") + (r.x.desc ? " — " + U(r.x.desc) : "")}</td><td>${r.t === "inv" ? U(cuTargetName(r.x)) : "—"}</td><td class="num">${r.t === "inv" ? money(a) : ""}</td><td class="num">${r.t === "pay" ? money(a) : ""}</td><td class="num">${money(run)}</td></tr>`;
       }),
       `<tr><th colspan="5">الرصيد المستحق</th><th class="num">${money(closing)}</th></tr>`,
     )}</div>`,
@@ -9992,6 +10114,10 @@ app.addEventListener("input", (e) => {
     if (!String(x.desc || "").trim()) x.desc = salaryDesc(x.salMonth);
   }
   x.updatedAt = Date.now();
+  if (k === "paid" || k === "amount") {
+    const el = document.getElementById(`cu-${id}-rest`);
+    if (el) el.textContent = restTxt(x);
+  }
   if (t.tagName === "SELECT") render();
   else {
     const card = t.closest(".cuent");
@@ -10353,7 +10479,7 @@ const CU_ACTS = {
       supplier: s.name,
       amount: Math.max(0, s.bal),
       date: today(),
-      method: "cheque",
+      method: "transfer",
       desc: "",
       fileId: null,
       fileType: null,

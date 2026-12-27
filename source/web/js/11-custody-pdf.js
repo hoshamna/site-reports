@@ -74,10 +74,7 @@ const fmtD = (d) => {
 };
 function owedUntil(to) {
   const L = Object.values(S.cu).filter((x) => x.kind !== "close" && dateOf(x) <= to);
-  return (
-    L.filter((x) => isExp(x) && x.pay === "credit").reduce((a, x) => a + n(x.amount), 0) -
-    L.filter((x) => x.kind === "spay").reduce((a, x) => a + n(x.amount), 0)
-  );
+  return L.reduce((a, x) => a + onCredit(x), 0) - L.filter((x) => x.kind === "spay").reduce((a, x) => a + n(x.amount), 0);
 }
 function supsUntil(to) {
   return cuSuppliers()
@@ -135,7 +132,7 @@ async function makeHolderPdf(h, range) {
       `<tr><th colspan="5">${tr("الرصيد الختامي")}</th><th class="num">${money(closing)}</th></tr>`,
     )}</div>`,
   );
-  const ex = all.filter((x) => isCashX(x) && holderOf(x) === h);
+  const ex = all.filter((x) => fromCu(x) > 0 && holderOf(x) === h);
   if (h === "main") {
     const cr = carSpend(range && range.from, range && range.to).filter((r) => r.count);
     if (cr.length)
@@ -153,7 +150,7 @@ async function makeHolderPdf(h, range) {
     const g = {};
     ex.forEach((x) => {
       const k = cuTargetName(x);
-      g[k] = (g[k] || 0) + n(x.amount);
+      g[k] = (g[k] || 0) + fromCu(x);
     });
     B.push(
       `<div class="rb"><h2>المصروف حسب الموقع والسيارة</h2>${tbl(
@@ -161,7 +158,7 @@ async function makeHolderPdf(h, range) {
         Object.entries(g)
           .sort((a, b) => b[1] - a[1])
           .map(([k, v]) => `<tr><td>${U(k)}</td><td class="num">${money(v)}</td></tr>`),
-        `<tr><th>الإجمالي</th><th class="num">${money(ex.reduce((a, x) => a + n(x.amount), 0))}</th></tr>`,
+        `<tr><th>الإجمالي</th><th class="num">${money(ex.reduce((a, x) => a + fromCu(x), 0))}</th></tr>`,
       )}</div>`,
     );
   }
@@ -237,7 +234,8 @@ async function makeCustPdf(closeId, range) {
         const k = f(x);
         g[k] = g[k] || { c: 0, cash: 0, cr: 0 };
         g[k].c++;
-        g[k][x.pay === "credit" ? "cr" : "cash"] += n(x.amount);
+        g[k].cash += n(x.amount) - onCredit(x);
+        g[k].cr += onCredit(x);
       });
       return Object.entries(g).sort((a, b) => b[1].cash + b[1].cr - (a[1].cash + a[1].cr));
     };
@@ -353,7 +351,7 @@ async function makeSupPdf(key, range) {
       rows.map((r) => {
         const a = n(r.x.amount);
         run += r.t === "inv" ? a : -a;
-        return `<tr><td class="num">${esc(r.d || "")}</td><td>${r.t === "inv" ? U(r.x.desc || tr("فاتورة")) : tr("سداد") + " — " + tr(PAYM[r.x.method] || "") + (r.x.desc ? " — " + U(r.x.desc) : "")}</td><td>${r.t === "inv" ? U(cuTargetName(r.x)) : "—"}</td><td class="num">${r.t === "inv" ? money(a) : ""}</td><td class="num">${r.t === "pay" ? money(a) : ""}</td><td class="num">${money(run)}</td></tr>`;
+        return `<tr><td class="num">${esc(r.d || "")}</td><td>${r.t === "inv" ? U([r.x.invNo ? tr("فاتورة رقم") + " " + r.x.invNo : "", r.x.desc || (r.x.invNo ? "" : tr("فاتورة"))].filter(Boolean).join(" — ")) : r.x.virt ? tr("دُفع مع الفاتورة نقداً من العهدة") : tr("سداد") + " — " + tr(PAYM[r.x.method] || "") + (r.x.desc ? " — " + U(r.x.desc) : "")}</td><td>${r.t === "inv" ? U(cuTargetName(r.x)) : "—"}</td><td class="num">${r.t === "inv" ? money(a) : ""}</td><td class="num">${r.t === "pay" ? money(a) : ""}</td><td class="num">${money(run)}</td></tr>`;
       }),
       `<tr><th colspan="5">الرصيد المستحق</th><th class="num">${money(closing)}</th></tr>`,
     )}</div>`,

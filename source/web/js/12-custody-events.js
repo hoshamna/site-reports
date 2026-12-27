@@ -58,6 +58,10 @@ app.addEventListener("input", (e) => {
     if (!String(x.desc || "").trim()) x.desc = salaryDesc(x.salMonth);
   }
   x.updatedAt = Date.now();
+  if (k === "paid" || k === "amount") {
+    const el = document.getElementById(`cu-${id}-rest`);
+    if (el) el.textContent = restTxt(x);
+  }
   if (t.tagName === "SELECT") render();
   else {
     const card = t.closest(".cuent");
@@ -419,7 +423,7 @@ const CU_ACTS = {
       supplier: s.name,
       amount: Math.max(0, s.bal),
       date: today(),
-      method: "cheque",
+      method: "transfer",
       desc: "",
       fileId: null,
       fileType: null,

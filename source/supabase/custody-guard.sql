@@ -51,6 +51,13 @@ begin
   if jsonb_typeof(new.data->'vat') = 'number' and (new.data->>'vat')::numeric < 0 then
     raise exception 'bad amount: VAT cannot be negative' using errcode = '22023';
   end if;
+  -- the part paid at once on a credit invoice: a number, not negative, never more than the invoice
+  if jsonb_typeof(new.data->'paid') is not null and jsonb_typeof(new.data->'paid') <> 'null'
+     and (jsonb_typeof(new.data->'paid') <> 'number' or (new.data->>'paid')::numeric < 0
+          or (jsonb_typeof(new.data->'amount') = 'number' and (new.data->>'amount')::numeric > 0
+              and (new.data->>'paid')::numeric > (new.data->>'amount')::numeric)) then
+    raise exception 'bad amount: the part paid must be a number, not negative, not more than the invoice' using errcode = '22023';
+  end if;
   -- the VAT is part of the invoice's total, so it can never be more than it
   if jsonb_typeof(new.data->'vat') = 'number' and jsonb_typeof(new.data->'amount') = 'number'
      and (new.data->>'amount')::numeric > 0 and (new.data->>'vat')::numeric > (new.data->>'amount')::numeric then

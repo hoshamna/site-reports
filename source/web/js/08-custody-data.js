@@ -175,6 +175,8 @@ function cuPut(x, now) {
     return;
   }
   delete cuOrig[x.id];
+  // the part paid at once can never be more than the invoice (the server refuses it too)
+  if (isExp(x) && x.paid != null && n(x.amount) > 0 && n(x.paid) > n(x.amount)) x.paid = n(x.amount);
   x.updatedAt = Date.now();
   S.cu[x.id] = x;
   invAlert(x);
@@ -475,8 +477,8 @@ const inPeriod = (x, from, to) =>
 function periodCalc(list, opening) {
   const sum = (f) => list.filter(f).reduce((a, x) => a + n(x.amount), 0);
   const dep = sum((x) => x.kind === "dep"),
-    cash = sum(isCashX),
-    credit = sum((x) => isExp(x) && x.pay === "credit"),
+    cash = list.reduce((a, x) => a + fromCu(x), 0),
+    credit = list.reduce((a, x) => a + onCredit(x), 0),
     spCash = sum((x) => x.kind === "spay" && x.method === "cash");
   return { opening, dep, cash, credit, spCash, closing: opening + dep - cash - spCash };
 }
@@ -542,8 +544,8 @@ function cuCalc() {
   const all = Object.values(S.cu);
   const sum = (f) => all.filter(f).reduce((a, x) => a + n(x.amount), 0);
   const dep = sum((x) => x.kind === "dep"),
-    cash = sum(isCashX),
-    credit = sum((x) => isExp(x) && x.pay === "credit");
+    cash = all.reduce((a, x) => a + fromCu(x), 0),
+    credit = all.reduce((a, x) => a + onCredit(x), 0);
   const spCash = sum((x) => x.kind === "spay" && x.method === "cash"),
     spAll = sum((x) => x.kind === "spay");
   const low = n(S.settings.cuLow ?? 1000);
@@ -557,6 +559,7 @@ function cuCalc() {
     bal: dep - cash - spCash,
     mainBal,
     owed: credit - spAll,
+    late: cuSuppliers().reduce((a, s) => a + s.late, 0),
     miss: all.filter((x) => isExp(x) && (!cuLast() || (x.createdAt || 0) > cuLast().createdAt) && needsReview(x)).length,
     low,
     isLow: low > 0 && mainBal < low,
@@ -602,7 +605,7 @@ function holderIdle(h) {
 function delta(x, h) {
   const a = n(x.amount);
   if (x.kind === "dep") return h === "all" || h === "main" ? a : 0;
-  if (isExp(x)) return x.pay === "credit" || x.pay === "gm" ? 0 : h === "all" || holderOf(x) === h ? -a : 0;
+  if (isExp(x)) return h === "all" || holderOf(x) === h ? -fromCu(x) : 0;
   if (x.kind === "spay") return x.method === "cash" && (h === "all" || h === "main") ? -a : 0;
   // transfers to an employee: out of the main custody, into his (older ones from before 10 Nov 2026 move nothing)
   if (x.kind === "xfer") {
@@ -618,11 +621,30 @@ const holderBal = (h) =>
     .filter((x) => x.kind !== "close")
     .reduce((a, x) => a + delta(x, h), 0);
 const payLbl = (x) =>
-  x.pay === "credit" ? tr("آجل") : x.pay === "gm" ? tr("تحويل مباشر") : x.pay === "bank" ? tr("تحويل بنكي من العهدة") : tr("نقداً");
+  x.pay === "credit"
+    ? paidNow(x) > 0
+      ? tr("جزء نقداً والباقي آجل")
+      : tr("آجل")
+    : x.pay === "gm"
+      ? tr("تحويل مباشر")
+      : x.pay === "bank"
+        ? tr("تحويل بنكي من العهدة")
+        : tr("نقداً");
 const isCashX = (x) => isExp(x) && x.pay !== "credit" && x.pay !== "gm";
+/* part paid, the rest on credit (Dec 2026): an invoice on credit may carry «paid», what was paid at once from the custody
+   of whoever bought it. The custody loses that part; the supplier is owed the rest. Same rules in ledger-setup.sql. */
+const paidNow = (x) => (isExp(x) && x.pay === "credit" ? Math.min(Math.max(0, n(x.paid)), Math.max(0, n(x.amount))) : 0);
+const fromCu = (x) => (isCashX(x) ? n(x.amount) : paidNow(x)); // what an invoice takes out of a custody
+const onCredit = (x) => (isExp(x) && x.pay === "credit" ? n(x.amount) - paidNow(x) : 0); // what it leaves owed to the supplier
+// when an invoice on credit falls due: its own date, else the supplier's terms (settings, 30 days by default) after the invoice
+const cuTermDays = () => Math.max(0, Math.round(n(S.settings.cuTerms ?? 30)));
+function dueOf(x) {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(x.due || "")) return x.due;
+  return ldate(new Date(Date.parse(dateOf(x) + "T12:00:00") + cuTermDays() * 864e5));
+}
 const holderShort = (h) => Math.round(Math.max(0, -holderBal(h)) * 100) / 100;
 // a person's invoices come off his custody; the transfer question appears only when his balance does not cover them (kept as is, 4 Nov 2026)
-const needsXfer = (x) => isCashX(x) && holderOf(x) !== "main" && !x.xferId && n(x.amount) > 0 && holderShort(holderOf(x)) > 0;
+const needsXfer = (x) => isExp(x) && holderOf(x) !== "main" && !x.xferId && fromCu(x) > 0 && holderShort(holderOf(x)) > 0;
 // spending per car in a date range (all payment types): fuel / maintenance / other
 function carSpend(from, to) {
   const rows = {};
@@ -667,13 +689,59 @@ function cuSuppliers() {
   };
   cuCredit().forEach(add);
   Object.values(S.cu).forEach((x) => {
-    if (isExp(x) && x.pay === "credit") add(x.supplier).inv.push(x);
-    else if (x.kind === "spay") add(x.supplier).pay.push(x);
+    if (isExp(x) && x.pay === "credit") {
+      const s = add(x.supplier);
+      s.inv.push(x);
+      // the part paid at once shows in the supplier's statement as a payment on the invoice's day
+      if (paidNow(x) > 0)
+        s.pay.push({
+          id: x.id + ":paid",
+          kind: "spay",
+          virt: x.id,
+          supplier: x.supplier,
+          amount: paidNow(x),
+          method: "cash",
+          date: x.date,
+          createdAt: x.createdAt,
+          holder: x.holder,
+          hv: x.hv,
+        });
+    } else if (x.kind === "spay") add(x.supplier).pay.push(x);
   });
+  const t = today();
   return Object.values(g)
     .map((s) => ({ ...s, invSum: s.inv.reduce((a, x) => a + n(x.amount), 0), paySum: s.pay.reduce((a, x) => a + n(x.amount), 0) }))
-    .map((s) => ({ ...s, bal: s.invSum - s.paySum }))
+    .map((s) => {
+      // what is paid covers the oldest invoices first: each invoice's remaining amount, and which are past due
+      let left = s.paySum;
+      const open = s.inv
+        .slice()
+        .sort((a, b) => dateOf(a).localeCompare(dateOf(b)) || (a.createdAt || 0) - (b.createdAt || 0))
+        .map((x) => {
+          const take = Math.min(Math.max(0, left), n(x.amount));
+          left -= take;
+          return { x, rest: Math.round((n(x.amount) - take) * 100) / 100, due: dueOf(x) };
+        });
+      const owing = open.filter((o) => o.rest > 0.004);
+      const late = owing.filter((o) => o.due < t).reduce((a, o) => a + o.rest, 0);
+      const next = owing.filter((o) => o.due >= t).sort((a, b) => a.due.localeCompare(b.due))[0] || null;
+      return { ...s, bal: s.invSum - s.paySum, open, late: Math.round(late * 100) / 100, next };
+    })
     .sort((a, b) => b.bal - a.bal);
+}
+// a supplier's own details from its invoices: the latest TRN read or typed, and this year's purchases of every kind
+function supInfo(s) {
+  const y = today().slice(0, 4);
+  const mine = Object.values(S.cu).filter(
+    (x) => isExp(x) && !x.reading && x.supplier && (supKey(supCanon(x.supplier)) || supCanon(x.supplier)) === s.key,
+  );
+  const trn =
+    mine
+      .filter((x) => digits(x.supTrn).length === 15)
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+      .map((x) => digits(x.supTrn))[0] || "";
+  const year = mine.filter((x) => dateOf(x).startsWith(y)).reduce((a, x) => a + n(x.amount), 0);
+  return { trn, year };
 }
 function cuTargetName(x) {
   if (String(x.target || "").startsWith("car:")) return "🚗 " + x.target.slice(4);
@@ -681,4 +749,4 @@ function cuTargetName(x) {
   const s = S.sites[x.target];
   return s ? "🏗️ " + (s.name || "") : "— بدون موقع —";
 }
-const PAYM = { cheque: "شيك", transfer: "تحويل بنكي", cash: "نقداً من العهدة" };
+const PAYM = { transfer: "تحويل مباشر من المدير العام", cheque: "شيك", cash: "نقداً من العهدة" };

@@ -138,6 +138,9 @@ do $$ begin insert into custody (id, data) values ('g6', '{"kind":"exp","amount"
 do $$ begin insert into custody (id, data) values ('g7', '{"kind":"exp","amount":"300"}'); insert into r values ('g_txt', 'allowed'); exception when others then insert into r values ('g_txt', 'denied'); end $$;
 do $$ begin insert into custody (id, data) values ('g8', '{"kind":"exp","amount":30,"vat":-2}'); insert into r values ('g_vat', 'allowed'); exception when others then insert into r values ('g_vat', 'denied'); end $$;
 do $$ begin insert into custody (id, data) values ('g8b', '{"kind":"exp","amount":30,"vat":300}'); insert into r values ('g_vat2', 'allowed'); exception when others then insert into r values ('g_vat2', 'denied'); end $$;
+do $$ begin insert into custody (id, data) values ('g8c', '{"kind":"exp","amount":30,"pay":"credit","paid":40}'); insert into r values ('g_paid', 'allowed'); exception when others then insert into r values ('g_paid', 'denied'); end $$;
+do $$ begin insert into custody (id, data) values ('g8d', '{"kind":"exp","amount":30,"pay":"credit","paid":-1}'); insert into r values ('g_paidn', 'allowed'); exception when others then insert into r values ('g_paidn', 'denied'); end $$;
+do $$ begin insert into custody (id, data) values ('g8e', '{"kind":"exp","amount":30,"pay":"credit","paid":10}'); insert into r values ('g_paidok', 'allowed'); exception when others then insert into r values ('g_paidok', 'denied'); end $$;
 insert into custody (id, data) values ('g9', '{"kind":"exp","amount":0}');
 do $$ begin update custody set data = data || '{"amount":-60}' where id = 'g9'; insert into r values ('g_negu', 'allowed'); exception when others then insert into r values ('g_negu', 'denied'); end $$;
 reset role;
@@ -145,6 +148,7 @@ select pg_temp.expect((select v from r where k = 'g_future') = 'true' and (selec
 select pg_temp.expect((select v from r where k = 'g_neg') = 'denied' and (select v from r where k = 'g_negu') = 'denied', 'an employee cannot record a negative invoice amount');
 select pg_temp.expect((select v from r where k = 'g_txt') = 'denied' and (select v from r where k = 'g_vat') = 'denied', 'an invoice amount must be a number, its VAT not negative');
 select pg_temp.expect((select v from r where k = 'g_vat2') = 'denied', 'an invoice''s VAT cannot be more than its total');
+select pg_temp.expect((select v from r where k = 'g_paid') = 'denied' and (select v from r where k = 'g_paidn') = 'denied' and (select v from r where k = 'g_paidok') = 'allowed', 'the part paid at once on a credit invoice: not negative, not more than the invoice');
 select pg_temp.expect(exists (select 1 from custody where id = 'g9'), 'an invoice with no amount yet (still being read) is accepted');
 select pg_temp.expect((select data->>'holder' from custody where id = 'g1') = 'أحمد', 'an employee who holds custody: his invoice goes to his own custody, whatever the app sent');
 select pg_temp.expect((select data->>'by' from custody where id = 'g1') = 'أحمد', 'an invoice is recorded in the name of who uploaded it');
@@ -291,17 +295,19 @@ insert into custody (id, data) values
   ('l13','{"kind":"close","amount":12345}'),
   ('l14','{"kind":"exp","amount":"abc"}'),                              -- unreadable amount: 0
   ('l15','{"kind":"dep","amount":"1,200.5"}'),                          -- thousands separator: 1200.5 (not 1)
-  ('l16','{"kind":"dep","amount":"١٬٠٠٠"}');                            -- Arabic digits and separator: 1000
+  ('l16','{"kind":"dep","amount":"١٬٠٠٠"}'),                            -- Arabic digits and separator: 1000
+  ('l17','{"kind":"exp","amount":90,"pay":"credit","paid":25,"holder":"Ali","hv":2}'), -- part paid from Ali's custody, the rest on credit
+  ('l18','{"kind":"exp","amount":40,"pay":"credit","paid":"100"}');     -- part paid above the invoice: only the invoice (40) off main
 set role authenticated; set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
 insert into r values ('lg_h', custody_balances()::text);
 reset role;
-select pg_temp.expect((select (v::jsonb->>'main')::numeric from r where k = 'lg_h') = 1000 - 100.5 - 50 - 20 - 300 + 60 - 80 + 1200.5 + 1000, 'ledger: main custody balance as the app computes it');
-select pg_temp.expect((select (v::jsonb->'holders'->>'Ali')::numeric from r where k = 'lg_h') = 300 - 60 - 40, 'ledger: an employee''s custody balance');
+select pg_temp.expect((select (v::jsonb->>'main')::numeric from r where k = 'lg_h') = 1000 - 100.5 - 50 - 20 - 300 + 60 - 80 + 1200.5 + 1000 - 40, 'ledger: main custody balance as the app computes it');
+select pg_temp.expect((select (v::jsonb->'holders'->>'Ali')::numeric from r where k = 'lg_h') = 300 - 60 - 40 - 25, 'ledger: an employee''s custody balance');
 insert into profiles (id, auth_id, name, role) values ('u7', '77777777-7777-7777-7777-777777777777', 'Ali', 'buyer') on conflict do nothing;
 set role authenticated; set request.jwt.claim.sub = '77777777-7777-7777-7777-777777777777';
 insert into r values ('lg_ali', custody_balances()::text);
 reset role;
-select pg_temp.expect((select v::jsonb->'main' from r where k = 'lg_ali') = 'null'::jsonb and (select (v::jsonb->'holders'->>'Ali')::numeric from r where k = 'lg_ali') = 200, 'ledger: an employee sees only his own balance');
+select pg_temp.expect((select v::jsonb->'main' from r where k = 'lg_ali') = 'null'::jsonb and (select (v::jsonb->'holders'->>'Ali')::numeric from r where k = 'lg_ali') = 175, 'ledger: an employee sees only his own balance');
 
 -- security, second batch (Dec 2026 review)
 -- backups: only Hesham and GM (they hold the payroll)

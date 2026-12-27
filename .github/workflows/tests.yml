@@ -16,6 +16,14 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: pip install --quiet cryptography   # the offsite-backup test encrypts with the real backup script
       - run: npm test
+        env: { EINV_OUT: /tmp/einv-samples }
+      # the app's e-invoice sample files against the official PINT AE rules (tests/pint-ae); Saxon-HE from Saxonica's GitHub
+      - name: E-invoices pass the official PINT AE rules
+        run: |
+          git clone -q --depth 1 --filter=blob:none --sparse https://github.com/Saxonica/Saxon-HE.git /tmp/sx
+          git -C /tmp/sx sparse-checkout set --no-cone /12/Java/SaxonHE12-5J.zip
+          unzip -q /tmp/sx/12/Java/SaxonHE12-5J.zip -d /tmp/saxon
+          EINV_OUT=/tmp/einv-samples SAXON_CP="/tmp/saxon/saxon-he-12.5.jar:/tmp/saxon/lib/*" python3 pint-ae/check.py
   database:
     name: Database rules (Supabase SQL)
     runs-on: ubuntu-latest

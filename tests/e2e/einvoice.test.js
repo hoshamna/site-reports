@@ -4,6 +4,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("fs");
+const path = require("path");
 const { openApp, libRoutes } = require("../support/app");
 
 // the order of ubl:Invoice's children in the PINT AE syntax (docs.peppol.eu/poac/ae/pint-ae/trn-invoice/syntax/ubl-Invoice)
@@ -14,7 +15,7 @@ const ORDER = ["CustomizationID", "ProfileID", "ProfileExecutionID", "ID", "UUID
   "TaxRepresentativeParty", "Delivery", "PaymentMeans", "PaymentTerms", "AllowanceCharge", "TaxExchangeRate", "TaxTotal", "LegalMonetaryTotal", "InvoiceLine", "CreditNoteLine"];
 
 const seed = () => { setTimeout(() => { const D = window.__mockDB(); const st = D.settings.company.data;
-  Object.assign(st, { einvLicNo: "123456", einvLicAuth: "Dubai Economy and Tourism", einvCity: "Dubai", einvEmirate: "Dubai",
+  Object.assign(st, { einvIban: "AE07 0331 2345 6789 0123 456", einvLicNo: "123456", einvLicAuth: "Dubai Economy and Tourism", einvCity: "Dubai", einvEmirate: "Dubai",
     clients: [{ id: "c1", name: "Gulf Star Contracting LLC", trn: "100222333400003", addr: "Al Quoz 3, Street 12", emirate: "Dubai", regType: "TL", regNo: "778899", regAuth: "Dubai Economy and Tourism" }] });
 }, 0); };
 
@@ -132,4 +133,36 @@ test("several lines: the lines' VAT adds up to the document's; a client without 
   assert.equal(x.t["AccountingCustomerParty/Party/EndpointID"], "9900000098");
   assert.equal(x.t["AccountingCustomerParty/Party/PartyTaxScheme/CompanyID"], null);
   assert.deepEqual(app.errors, []);
+});
+
+// sample files for the official rules (pint-ae/check.py runs them on $EINV_OUT): every kind of party and payment the app makes
+test("sample files for the official PINT AE rules", async (t) => {
+  const app = await openApp({ routes: libRoutes, init: seed }); t.after(() => app.close());
+  await app.login("هشام", "1234");
+  const r = await app.eval(async () => {
+    const st = __T.S.settings, cl = st.clients[0];
+    __T.S.sites.s1.clientId = "c1";
+    const inv = { id: "x1", kind: "tax", no: "INV/2026/900", status: "issued", invoiceDate: "2026-12-20", siteId: "s1", to: "Gulf Star Contracting LLC", vat: 5, project: "Al Barsha Villa",
+      lines: [{ desc: "First Payment - 40% of 85,000.00 (less 10% retention)", amount: "32380.95" }, { desc: "Variation VO-01 & extra <glass>", amount: "1000" }] };
+    const cn = { id: "x2", kind: "cn", no: "CN/2026/001", status: "issued", invoiceDate: "2026-12-22", siteId: "s1", to: inv.to, vat: 5, refId: "x1", refNo: inv.no, refDate: inv.invoiceDate,
+      reason: "Agreed discount", reasonCode: "DL8.61.1.C", lines: [{ desc: "Discount", amount: "1000" }] };
+    const ded = { ...inv, id: "x3", no: "INV/2026/901", deduct: true, received: "5000" };
+    const prog = { ...inv, id: "x4", kind: "prog", no: "INV/2026/902", lines: [{ desc: "A", amount: "0.10" }, { desc: "B", amount: "0.10" }, { desc: "C", amount: "0.10" }] };
+    Object.assign(__T.S.docs, { x1: inv, x2: cn, x3: ded, x4: prog });
+    const out = {};
+    for (const d of [inv, cn, ded, prog]) out[d.id] = await __T.einvXml(d);
+    cl.trn = ""; out["notrn-tl"] = await __T.einvXml(inv);
+    cl.regType = "EID"; cl.regNo = "784-1985-1234567-1"; st.einvPay = "20";
+    out["notrn-eid-cheque"] = await __T.einvXml(inv); out["cn-notrn-eid"] = await __T.einvXml(cn);
+    st.einvPay = "10"; out["cash"] = await __T.einvXml(inv);
+    return out;
+  });
+  const dir = process.env.EINV_OUT || path.join(require("os").tmpdir(), "einv-samples");
+  fs.mkdirSync(dir, { recursive: true });
+  for (const [k, xml] of Object.entries(r)) {
+    fs.writeFileSync(path.join(dir, k.replace(/[^\w-]/g, "_") + ".xml"), xml);
+    const x = await parse(app, xml);
+    assert.equal(x.err, undefined, k); assert.ok(inOrder(x.kids), k);
+  }
+  assert.equal(Object.keys(r).length, 8);
 });

@@ -1,4 +1,6 @@
 const EN = {
+  "الشركة: رقم الآيبان (IBAN) لاستلام التحويلات": "Company: IBAN for receiving transfers",
+  "آيبان الشركة (IBAN) لاستلام التحويلات": "Company IBAN for receiving transfers",
   "تغيّر المبلغ المتفق عليه (خصم، تعديل سعر)": "The agreed amount changed (discount, price change)",
   "إرجاع البضاعة أو الخدمة كلياً أو جزئياً": "Goods or services returned in full or in part",
   "إلغاء التوريد": "The supply was cancelled",

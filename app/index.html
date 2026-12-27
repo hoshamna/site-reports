@@ -1607,6 +1607,8 @@ const dirty = {},
   chains = {};
 const app = document.getElementById("app");
 const EN = {
+  "الشركة: رقم الآيبان (IBAN) لاستلام التحويلات": "Company: IBAN for receiving transfers",
+  "آيبان الشركة (IBAN) لاستلام التحويلات": "Company IBAN for receiving transfers",
   "تغيّر المبلغ المتفق عليه (خصم، تعديل سعر)": "The agreed amount changed (discount, price change)",
   "إرجاع البضاعة أو الخدمة كلياً أو جزئياً": "Goods or services returned in full or in part",
   "إلغاء التوريد": "The supply was cancelled",
@@ -17160,6 +17162,11 @@ const PAYC = [
   ["20", "Cheque", "شيك"],
   ["10", "In cash", "نقداً"],
 ];
+const ibanOf = (t) =>
+  String(t || "")
+    .replace(/\s/g, "")
+    .toUpperCase();
+const ibanOk = (t) => /^AE\d{21}$/.test(ibanOf(t));
 const digitsOf = (t) => String(t || "").replace(/\D/g, "");
 const trnFull = (t) => /^1\d{12}03$/.test(digitsOf(t));
 // the Peppol address in the UAE is the 10-digit TIN: the first 10 digits of the TRN unless typed in
@@ -17212,6 +17219,8 @@ function einvMissing(d) {
   if (!s.tin) m.push(tr("الشركة: رقم TIN (10 أرقام)"));
   if (!s.licNo || !s.licAuth) m.push(tr("الشركة: رقم الرخصة التجارية وجهة إصدارها"));
   if (!s.street || !s.emi) m.push(tr("الشركة: العنوان والإمارة"));
+  if (String(S.settings.einvPay || "30") === "30" && !ibanOk(S.settings.einvIban))
+    m.push(tr("الشركة: رقم الآيبان (IBAN) لاستلام التحويلات"));
   if (!b.c.id) m.push(tr("اربط الفاتورة بعميل من قائمة العملاء (من موقعه)"));
   else {
     if (!b.trn && !b.regNo) m.push(tr("العميل: الرقم الضريبي، أو رقم الرخصة أو الهوية إن لم يكن مسجلاً للضريبة"));
@@ -17301,7 +17310,7 @@ async function einvXml(d) {
     `<cac:AdditionalDocumentReference><cbc:ID>BTAE-20</cbc:ID><cbc:DocumentTypeCode>aedtotal-incl-vat</cbc:DocumentTypeCode><cbc:DocumentDescription>${a2(c.total)}</cbc:DocumentDescription></cac:AdditionalDocumentReference>`,
     einvParty("AccountingSupplierParty", s, true),
     einvParty("AccountingCustomerParty", b, false),
-    `<cac:PaymentMeans><cbc:PaymentMeansCode name="${pay[1]}">${pay[0]}</cbc:PaymentMeansCode>${cn ? `<cbc:PaymentDueDate>${xe(d.invoiceDate)}</cbc:PaymentDueDate>` : ""}<cbc:PaymentID>${xe(d.no)}</cbc:PaymentID></cac:PaymentMeans>`,
+    `<cac:PaymentMeans><cbc:PaymentMeansCode name="${pay[1]}">${pay[0]}</cbc:PaymentMeansCode>${cn ? `<cbc:PaymentDueDate>${xe(d.invoiceDate)}</cbc:PaymentDueDate>` : ""}<cbc:PaymentID>${xe(d.no)}</cbc:PaymentID>${pay[0] === "30" ? `<cac:PayeeFinancialAccount><cbc:ID>${xe(ibanOf(S.settings.einvIban))}</cbc:ID><cbc:Name>${xe(s.name)}</cbc:Name></cac:PayeeFinancialAccount>` : ""}</cac:PaymentMeans>`,
     `<cac:TaxTotal><cbc:TaxAmount ${A(c.vat)}</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxableAmount ${A(c.sub)}</cbc:TaxableAmount><cbc:TaxAmount ${A(c.vat)}</cbc:TaxAmount><cac:TaxCategory><cbc:ID>S</cbc:ID><cbc:Percent>${rate}</cbc:Percent><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal></cac:TaxTotal>`,
     `<cac:LegalMonetaryTotal><cbc:LineExtensionAmount ${A(c.sub)}</cbc:LineExtensionAmount><cbc:TaxExclusiveAmount ${A(c.sub)}</cbc:TaxExclusiveAmount><cbc:TaxInclusiveAmount ${A(c.total)}</cbc:TaxInclusiveAmount><cbc:AllowanceTotalAmount ${A(0)}</cbc:AllowanceTotalAmount><cbc:ChargeTotalAmount ${A(0)}</cbc:ChargeTotalAmount>${prepaid ? `<cbc:PrepaidAmount ${A(prepaid)}</cbc:PrepaidAmount>` : ""}<cbc:PayableAmount ${A(payable)}</cbc:PayableAmount></cac:LegalMonetaryTotal>`,
     lineXml,
@@ -17333,7 +17342,8 @@ function einvPanel() {
     ${f("einvStreet", tr("العنوان (الشارع والمنطقة)"), { full: 1, def: st.address || "" })}${f("einvCity", tr("المدينة"), { ph: "Dubai" })}
     <label>${tr("الإمارة")}<select data-set="einvEmirate">${EMIRATES.map((e) => `<option ${(st.einvEmirate || "Dubai") === e ? "selected" : ""}>${e}</option>`).join("")}</select></label>
     <label>${tr("طريقة الدفع المعتادة")}<select data-set="einvPay">${PAYC.map((p) => `<option value="${p[0]}" ${String(st.einvPay || "30") === p[0] ? "selected" : ""}>${tr(p[2])}</option>`).join("")}</select></label>
-    ${f("einvTerms", tr("مدة السداد (أيام بعد الفاتورة)"), { mode: "numeric", def: "30" })}</div></details>`;
+    ${f("einvTerms", tr("مدة السداد (أيام بعد الفاتورة)"), { mode: "numeric", def: "30" })}
+    ${String(st.einvPay || "30") === "30" ? f("einvIban", tr("آيبان الشركة (IBAN) لاستلام التحويلات"), { full: 1, ph: "AE00 0000 0000 0000 0000 000" }) : ""}</div></details>`;
 }
 app.addEventListener("click", async (e) => {
   const b = e.target.closest("[data-act]");

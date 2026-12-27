@@ -5,7 +5,7 @@
   const LS=k=>{ try{ return JSON.parse(localStorage.getItem("mock-"+k)||"null"); }catch(e){ return null; } };
   const SV=(k,v)=>localStorage.setItem("mock-"+k,JSON.stringify(v));
   let DB=LS("db");
-  const seedCounters=()=>{ if(DB&&!DB.doc_counters) DB.doc_counters={rv:{counter:"rv",last:1022},inv:{counter:"inv",last:+((DB.settings.company.data||{}).invSeq||0)}}; };
+  const seedCounters=()=>{ if(DB&&!DB.doc_counters) DB.doc_counters={rv:{counter:"rv",last:1022},inv:{counter:"inv",last:+((DB.settings.company.data||{}).invSeq||0)}}; if(DB&&DB.doc_counters&&!DB.doc_counters.cn) DB.doc_counters.cn={counter:"cn",last:0}; };
   if(!DB){ DB={profiles:{},legacy_pins:{
       u1:{id:"u1",name:"هشام",role:"admin",h:"__H1__",data:{notifyLow:true},fails:0},
       u2:{id:"u2",name:"أحمد",role:"buyer",h:"__H2__",data:{mustChange:true},fails:0}},

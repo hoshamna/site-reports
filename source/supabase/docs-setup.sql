@@ -4,6 +4,8 @@
 -- الترقيم داخل قاعدة البيانات نفسها، فلا يتكرر رقم أبداً حتى لو أصدر شخصان مستنداً في نفس اللحظة.
 --   rv  : Receipt Voucher  (01023، 01024 …)
 --   inv : Tax Invoice و Progress Invoice معاً (INV/2026/438 …)
+--   cn  : Credit Note — إشعار دائن على فاتورة صادرة (CN/2026/001 …)، Dec 2026
+-- الفاتورة الصادرة مقفلة (Dec 2026): لا يتغيّر فيها إلا الأختام وختم PAID، أو تُلغى مع ذكر السبب. التصحيح بإشعار دائن.
 -- =====================================================================
 
 -- ---------- 1) المستندات ----------
@@ -19,7 +21,10 @@ create table if not exists public.doc_counters (
   last    int  not null default 0
 );
 -- سند القبض يكمل بعد آخر رقم صدر (01022)، والفواتير تكمل من «آخر رقم فاتورة صدر» في إعدادات التطبيق
+alter table public.doc_counters drop constraint if exists doc_counters_counter_check;
+alter table public.doc_counters add constraint doc_counters_counter_check check (counter in ('rv','inv','cn'));
 insert into public.doc_counters (counter, last) values ('rv', 1022) on conflict (counter) do nothing;
+insert into public.doc_counters (counter, last) values ('cn', 0) on conflict (counter) do nothing;
 insert into public.doc_counters (counter, last)
   select 'inv', coalesce((select (data->>'invSeq')::int from public.settings where id = 'company' and (data->>'invSeq') ~ '^\d+$'), 0)
   on conflict (counter) do nothing;
@@ -74,6 +79,31 @@ create policy docs_read   on public.docs for select to authenticated using (publ
 create policy docs_insert on public.docs for insert to authenticated with check (public.my_role() = 'admin');
 create policy docs_update on public.docs for update to authenticated using (public.my_role() = 'admin') with check (public.my_role() = 'admin');
 create policy counters_read on public.doc_counters for select to authenticated using (public.my_role() = 'admin');
+
+-- ---------- 4ب) قفل الفاتورة بعد صدورها (Tax / Progress / Credit Note) ----------
+-- ما يُسمح بتغييره فقط: الأختام، وختم PAID وتاريخه، وربطها بالموقع/الدفعة/العميل، والإلغاء مع سببه. الملغى يبقى ملغى.
+-- سند القبض (rv) خارج القفل. الخادم نفسه (بلا مستخدم) غير مقيّد.
+create or replace function public.doc_lock() returns trigger
+language plpgsql set search_path = public as $fn$
+declare keep text[] := array['v', 'v0', 'vForce', 'updatedAt', 'status', 'voidAt', 'voidBy', 'voidReason',
+                             'stamp', 'sign', 'paidStamp', 'paidDate', 'siteId', 'payId', 'msId', 'clientId'];
+begin
+  if auth.uid() is null then return new; end if;
+  if coalesce(old.data ->> 'kind', '') not in ('tax', 'prog', 'cn') or coalesce(old.data ->> 'no', '') = '' then return new; end if;
+  if (new.data - keep) is distinct from (old.data - keep) then
+    raise exception 'locked: an issued invoice cannot be changed; issue a credit note or cancel it' using errcode = '42501';
+  end if;
+  if old.data ->> 'status' = 'void' and coalesce(new.data ->> 'status', '') <> 'void' then
+    raise exception 'locked: a cancelled document stays cancelled' using errcode = '42501';
+  end if;
+  if coalesce(new.data ->> 'status', '') not in ('issued', 'void') then
+    raise exception 'locked: an issued document is issued or cancelled' using errcode = '42501';
+  end if;
+  return new;
+end $fn$;
+drop trigger if exists doc_lock on public.docs;
+-- named so it runs before row_version_docs (triggers of the same timing run in name order)
+create trigger doc_lock before update on public.docs for each row execute function public.doc_lock();
 
 -- ---------- 5) التحديث اللحظي ----------
 do $$ begin

@@ -7,13 +7,19 @@ S.docEd = null;
 S.docQ = "";
 S.docsLoaded = false;
 S.docsOk = true;
-const DOCK = { rv: "Receipt Voucher", tax: "Tax Invoice", prog: "Progress Invoice" };
+const DOCK = { rv: "Receipt Voucher", tax: "Tax Invoice", prog: "Progress Invoice", cn: "Credit Note" };
+/* an issued Tax Invoice, Progress Invoice or Credit Note is locked (Dec 2026): nothing on it changes, only its stamps
+   and the PAID mark. It is corrected by a credit note, or cancelled with a reason. The database refuses any other change
+   (docs-setup.sql, doc_lock). */
+const docLocked = (d) => d.kind !== "rv" && !d.isNew && !!d.no;
 const r2 = (x) => Math.round(n(x) * 100) / 100;
-const docCounter = (k) => (k === "rv" ? "rv" : "inv");
+const docCounter = (k) => (k === "rv" ? "rv" : k === "cn" ? "cn" : "inv");
 const docNoFmt = (k, seq, date) =>
   k === "rv"
     ? String(seq).padStart(5, "0")
-    : `${S.settings.invPrefix || "INV"}/${String(date || today()).slice(0, 4)}/${String(seq).padStart(3, "0")}`;
+    : k === "cn"
+      ? `CN/${String(date || today()).slice(0, 4)}/${String(seq).padStart(3, "0")}`
+      : `${S.settings.invPrefix || "INV"}/${String(date || today()).slice(0, 4)}/${String(seq).padStart(3, "0")}`;
 function docCalc(d) {
   if (d.kind === "rv") {
     const a = r2(d.amount);
@@ -97,7 +103,41 @@ function newDoc(kind, site, pay) {
       paidDate: pay ? dt : "",
     });
   }
+  if (site) docFillClient(d, site);
   return d;
+}
+// a credit note on an issued invoice: same client, project and VAT rate; what it takes off is typed in its lines
+function newCn(inv) {
+  return {
+    id: uid(),
+    kind: "cn",
+    counter: "cn",
+    isNew: true,
+    status: "new",
+    date: today(),
+    invoiceDate: today(),
+    title: "CREDIT NOTE",
+    siteId: inv.siteId || "",
+    clientId: inv.clientId || "",
+    refId: inv.id,
+    refNo: inv.no,
+    refDate: inv.invoiceDate || "",
+    toLabel: inv.toLabel || "Client",
+    to: inv.to || "",
+    hasTrn: !!inv.hasTrn,
+    toTrn: inv.toTrn || "",
+    project: inv.project || "",
+    quotation: inv.quotation || "",
+    reason: "",
+    lines: [{ desc: "", amount: "" }],
+    vat: n(inv.vat),
+    deduct: false,
+    received: "",
+    stamp: true,
+    sign: false,
+    paidStamp: false,
+    createdAt: Date.now(),
+  };
 }
 
 /* ---- paper sheets (same look as the company's documents) ---- */
@@ -136,7 +176,8 @@ function paidStampURL(iso) {
 }
 function invSheet(d) {
   const c = docCalc(d),
-    tax = d.kind === "tax",
+    cn = d.kind === "cn",
+    tax = d.kind === "tax" || cn,
     co = S.settings,
     T = esc;
   const tot = (l, v, b) => `<tr class="tot"><td colspan="2" class="lbl">${b ? `<b>${l}</b>` : l}</td><td class="r amt">${m2(v)}</td></tr>`;
@@ -144,10 +185,10 @@ function invSheet(d) {
    <div class="ititle">${T(d.title || (tax ? "TAX INVOICE" : "PROGRESS INVOICE"))}</div>
    <div class="ico"><div class="col"><b>${T(legalName())}</b>${co.poBox ? `<span>P.O Box No. ${T(co.poBox)}</span>` : ""}${co.address ? `<span>${T(co.address)}</span>` : ""}${tax && co.trn ? `<b class="trn">TRN: ${T(co.trn)}</b>` : ""}</div><div class="cor"><b>Date: ${T(dmyD(d.invoiceDate))}</b></div></div>
    <div class="ito"><span>To,</span><div class="who">${T(d.toLabel || "Client")} : ${T(d.to)}</div>${tax && d.hasTrn && d.toTrn ? `<div class="who sm">TRN: ${T(d.toTrn)}</div>` : ""}
-    <dl class="ikv"><dt>Invoice Number</dt><dd>: <b>${T(d.no || "—")}</b></dd><dt>Invoice Date</dt><dd>: <b>${T(dmyD(d.invoiceDate))}</b></dd><dt>Project</dt><dd>: ${T(d.project)}</dd><dt>RF. Quotation No</dt><dd>: ${T(d.quotation)}</dd></dl></div>
+    <dl class="ikv"><dt>${cn ? "Credit Note No." : "Invoice Number"}</dt><dd>: <b>${T(d.no || "—")}</b></dd><dt>${cn ? "Date" : "Invoice Date"}</dt><dd>: <b>${T(dmyD(d.invoiceDate))}</b></dd>${cn ? `<dt>Against Invoice</dt><dd>: <b>${T(d.refNo || "")}</b>${d.refDate ? ` dated ${T(dmyD(d.refDate))}` : ""}</dd><dt>Reason</dt><dd>: ${T(d.reason || "")}</dd>` : ""}<dt>Project</dt><dd>: ${T(d.project)}</dd><dt>RF. Quotation No</dt><dd>: ${T(d.quotation)}</dd></dl></div>
    <table class="lt"><colgroup><col style="width:9%"><col><col style="width:29%"></colgroup><thead><tr><th>No.</th><th class="desc">Description</th><th>Total Amount in AED</th></tr></thead><tbody>
     ${(d.lines || []).map((l, i) => `<tr><td class="c"><b>${i + 1}</b></td><td><div class="dt">${T(l.desc)}</div></td><td class="r amt">${m2(l.amount)}</td></tr>`).join("")}
-    ${(d.lines || []).length > 1 ? tot("Sub total", c.sub) : ""}${tot(`VAT ${c.rate}%`, c.vat)}${tot("Total Amount + VAT", c.total, 1)}
+    ${(d.lines || []).length > 1 ? tot("Sub total", c.sub) : ""}${tot(`VAT ${c.rate}%`, c.vat)}${tot(cn ? "Total Credit + VAT" : "Total Amount + VAT", c.total, 1)}
     ${d.deduct ? tot("Received amount", c.received) + tot("Required Amount + VAT", c.due, 1) : ""}
     <tr class="words"><td colspan="3">${T(amountWords(d.deduct ? c.due : c.total))}</td></tr></tbody></table>
    <div class="isign"><div class="sl"><span class="for">For</span><b>${T(legalName())}</b>${d.sign ? `<img class="sig" src="./doc-sign.png" alt="">` : ""}<span style="margin-top:${d.sign ? 0 : 26}px">AUTHORISED SIGNATORY</span></div>
@@ -189,12 +230,18 @@ function docsView() {
        ([kk, l]) =>
          `<button aria-pressed="${kk === k}" data-act="doctab" data-k="${kk}"><bdi dir="ltr">${l}</bdi> <span class="num">${docList(kk).length}</span></button>`,
      )
-     .join("")}</div>
+     .join(
+       "",
+     )}<button aria-pressed="${k === "cl"}" data-act="doctab" data-k="cl">${tr("العملاء")} <span class="num">${clients().length}</span></button></div>
    ${S.docsOk === false ? `<div class="notice small"><b>المستندات غير مفعّلة بعد في قاعدة البيانات.</b> شغّل ملف docs-setup.sql مرة واحدة في Supabase (SQL Editor ← New query ← الصق ← Run).</div>` : ""}
-   <button class="primary big" data-act="docnew">+ <bdi dir="ltr">${DOCK[k]}</bdi> جديد</button>
+   ${
+     k === "cl"
+       ? clientsView()
+       : `${k === "cn" ? `<p class="small muted" style="margin:0">${tr("الإشعار الدائن يصدر من الفاتورة الأصلية: افتح الفاتورة واضغط «إشعار دائن».")}</p>` : `<button class="primary big" data-act="docnew">+ <bdi dir="ltr">${DOCK[k]}</bdi> جديد</button>`}
    <input type="search" id="doc-q" placeholder="بحث بالرقم أو الاسم أو المشروع" value="${esc(S.docQ || "")}" style="margin-top:10px">
-   <div class="list" id="doclist">${docList(k).map(docRow).join("") || `<div class="empty">لا توجد مستندات بعد.</div>`}</div></div>
-   ${docCountersPanel()}`
+   <div class="list" id="doclist">${docList(k).map(docRow).join("") || `<div class="empty">لا توجد مستندات بعد.</div>`}</div>`
+   }</div>
+   ${k === "cl" ? "" : docCountersPanel()}`
   );
 }
 function docRow(d) {
@@ -211,7 +258,8 @@ function docCountersPanel() {
    ${
      c
        ? `<div class="grid2"><label>آخر رقم Receipt Voucher صدر<input id="dc-rv" type="number" inputmode="numeric" dir="ltr" value="${esc(c.rv ?? "")}"></label>
-    <label>آخر رقم فاتورة صدر (Tax و Progress)<input id="dc-inv" type="number" inputmode="numeric" dir="ltr" value="${esc(c.inv ?? "")}"></label></div>
+    <label>آخر رقم فاتورة صدر (Tax و Progress)<input id="dc-inv" type="number" inputmode="numeric" dir="ltr" value="${esc(c.inv ?? "")}"></label>
+    ${c.cn != null ? `<label>${tr("آخر رقم إشعار دائن صدر")}<input id="dc-cn" type="number" inputmode="numeric" dir="ltr" value="${esc(c.cn)}"></label>` : ""}</div>
     <button data-act="doccntsave">حفظ الترقيم</button>
     <p class="small muted" style="margin:0">الرقم التالي يُؤخذ من قاعدة البيانات، فلا يتكرر حتى لو أصدر شخصان مستنداً في نفس اللحظة. ولا يُقبل رقم أقل من رقم صدر فعلاً.</p>`
        : `<div class="empty">جارٍ التحميل…</div>`
@@ -238,7 +286,11 @@ function docEditor() {
       .join("")}</datalist>`;
   const names = [...Object.values(S.sites).flatMap((s) => [s.client, s.owner]), ...all.map(docParty)];
   let body;
-  if (k === "rv")
+  const openMs =
+    d.isNew && k === "tax" && d.payId && S.sites[d.siteId] ? siteInvRows(S.sites[d.siteId]).filter((r) => r.d.msId && r.rest > 0.004) : [];
+  if (docLocked(d)) body = docLockedBody(d);
+  else if (k === "cn") body = cnBody(d, f, chk);
+  else if (k === "rv")
     body = `<div class="grid2">${siteSel}
     ${f("receivedFrom", "received from m/s. (اسم الدافع)", { full: 1, list: "dl-from", ph: "Name of payer" })}
     ${f("amount", "Amount (درهم)", { type: "number", num: 1 })}${f("date", "Date", { type: "date" })}
@@ -274,19 +326,44 @@ function docEditor() {
   return `<div class="panel">
    <div class="row" style="justify-content:space-between"><button class="ghost" data-act="docback">${lang === "en" ? "←" : "→"} المستندات</button>${issued ? `<span class="chip ${voided ? "bad" : "done"}">${voided ? "ملغى" : "صادر"}</span>` : ""}</div>
    ${voided ? `<div class="notice small docvoidbar">هذا المستند ملغى. رقمه محفوظ ولا يُستخدم مرة أخرى.</div>` : ""}
+   ${openMs.length ? `<div class="notice small"><b>⚠️ ${tr("لهذا الموقع فاتورة دفعة صادرة لم تُستلم كاملة")}: ${openMs.map((r) => `<bdi dir="ltr">${esc(r.d.no)}</bdi> (${tr("باقي")} <span class="num">${m2(r.rest)}</span>)`).join("، ")}</b><span>${tr("إذا كانت هذه الدفعة سداداً لها، فأصدر سند قبض بدل فاتورة جديدة، حتى لا تُحسب الضريبة مرتين.")}</span></div>` : ""}
    ${body}
    <h3>المعاينة</h3><div class="docprev" id="docprev">${docSheet(d)}</div>
    <div class="row" style="margin-top:10px">${
      !issued
        ? `<button class="primary big ${S.busy === "doc" ? "busy" : ""}" data-act="docissue">${S.busy === "doc" ? "جارٍ الإصدار…" : "✓ إصدار برقم جديد وتنزيل PDF"}</button>`
-       : `<button class="primary big" data-act="docsave">💾 حفظ التعديلات</button><button class="big ${S.busy === "docpdf" ? "busy" : ""}" data-act="docpdf">${S.busy === "docpdf" ? "جارٍ التجهيز…" : "⬇️ تنزيل PDF"}</button>`
+       : `${!docLocked(d) || S.docDirty ? `<button class="primary big" data-act="docsave">💾 ${docLocked(d) ? tr("حفظ الأختام") : "حفظ التعديلات"}</button>` : ""}${(k === "tax" || k === "prog") && !voided && invLeft(d) > 0 ? `<button class="big" data-act="doccn">↩️ ${tr("إشعار دائن")}</button>` : ""}<button class="big ${S.busy === "docpdf" ? "busy" : ""}" data-act="docpdf">${S.busy === "docpdf" ? "جارٍ التجهيز…" : "⬇️ تنزيل PDF"}</button>`
    }</div>
    ${S.lastDoc === d.id ? `<div class="notice small"><b>${window.__ios ? "✓ الملف جاهز." : "✓ تم حفظ الملف في التنزيلات."}</b> أرسله للعميل بزر «مشاركة»، أو من الواتساب: 📎 ثم «مستند».</div>${window.__lastFile ? `<div class="row">${navigator.canShare ? `<button class="primary big" data-act="sharefile">📤 مشاركة (واتساب…)</button>` : ""}<button class="big" data-act="dlagain">${window.__ios ? "📥 حفظ في الملفات / فتح" : "⬇️ تحميل مرة أخرى"}</button></div>` : ""}` : ""}
    ${issued ? `<div class="row">${auditBtn("docs", d.id)}</div>${auditBox("docs", d.id)}` : ""}
+   ${issued && !voided && k !== "rv" ? `<label>${tr("سبب الإلغاء")}<input id="dc-voidwhy" value="${esc(S.docVoidWhy || "")}" placeholder="${tr("مثلاً: صدرت بالخطأ لعميل آخر")}"></label>` : ""}
    ${issued && !voided ? `<button class="ghost danger ${S.armed === "docvoid" ? "armed" : ""}" data-act="docvoid">${S.armed === "docvoid" ? "اضغط مرة أخرى لتأكيد الإلغاء" : "🚫 إلغاء المستند (يبقى رقمه محفوظاً)"}</button>` : ""}
    ${!issued ? `<p class="small muted" style="margin:0">لا يأخذ المستند رقماً حتى تضغط «إصدار». بعد الإصدار لا يُحذف، ويمكن إلغاؤه فقط.</p>` : ""}</div>`;
 }
 
+// an issued invoice or credit note: read only (the sheet shows it all); its stamps and PAID mark may still change
+function docLockedBody(d) {
+  const chk = (key, label) => `<label class="dchk"><input type="checkbox" data-dx="${key}" ${d[key] ? "checked" : ""}> ${label}</label>`;
+  const cns = d.kind === "cn" ? [] : cnOn(d);
+  const ref = d.kind === "cn" && S.docs[d.refId];
+  return `<div class="notice small">🔒 ${tr("صدرت ومقفلة: لا يُعدَّل فيها شيء. التصحيح بإشعار دائن، أو بالإلغاء مع ذكر السبب.")}</div>
+   ${ref ? `<p class="small" style="margin:0">${tr("على الفاتورة")} <button class="ghost xs" data-act="docopen" data-id="${esc(ref.id)}"><bdi dir="ltr">${esc(ref.no)}</bdi></button></p>` : ""}
+   ${cns.length ? `<p class="small" style="margin:0">${tr("إشعارات دائنة عليها")}: ${cns.map((x) => `<button class="ghost xs" data-act="docopen" data-id="${esc(x.id)}"><bdi dir="ltr">${esc(x.no)}</bdi> · <span class="num">${m2(docTotal(x))}</span></button>`).join(" ")} · ${tr("الباقي منها")} <b class="num">${m2(invLeft(d))}</b></p>` : ""}
+   ${d.status === "void" && d.voidReason ? `<p class="small muted" style="margin:0">${tr("سبب الإلغاء")}: ${esc(d.voidReason)}</p>` : ""}
+   <div class="row">${chk("stamp", "الختم")}${chk("sign", "التوقيع")}${d.kind !== "cn" ? chk("paidStamp", "ختم PAID") : ""}</div>${d.paidStamp ? `<div class="grid2"><label>تاريخ الدفع<input data-dx="paidDate" type="date" dir="ltr" value="${esc(d.paidDate || "")}"></label></div>` : ""}`;
+}
+function cnBody(d, f, chk) {
+  const inv = S.docs[d.refId],
+    max = inv ? invLeft(inv) : 0,
+    c = docCalc(d);
+  return `<div class="notice small"><span>${tr("على الفاتورة")} <b dir="ltr">${esc(d.refNo || "")}</b> · ${tr("الباقي منها")} <b class="num">${m2(max)}</b> · ${tr("الضريبة")} <span class="num">${n(d.vat)}%</span></span></div>
+   <div class="grid2">${f("invoiceDate", "Date", { type: "date" })}${f("reason", tr("سبب الإشعار (بالإنجليزية)"), { full: 1, ph: "e.g. Discount agreed on 2 returned windows" })}</div>
+   <h3>${tr("المبلغ المخصوم (قبل الضريبة)")}</h3>
+   ${(d.lines || []).map((l, i) => `<div class="dline"><textarea data-dl="${i}" data-lf="desc" dir="ltr" rows="2" placeholder="e.g. Discount on 2 windows">${esc(l.desc)}</textarea><input data-dl="${i}" data-lf="amount" type="number" inputmode="decimal" dir="ltr" value="${esc(l.amount)}" placeholder="0.00" aria-label="المبلغ قبل الضريبة"><button class="ghost" data-act="dlinedel" data-i="${i}" aria-label="حذف البند">✕</button></div>`).join("")}
+   <button data-act="dlineadd">+ بند</button>
+   <div class="row">${chk("stamp", "الختم")}${chk("sign", "التوقيع")}</div>
+   <div class="ivsum" id="docsum"><div><span class="small muted">قبل الضريبة</span><b class="num">${m2(c.sub)}</b></div><div><span class="small muted">الضريبة <span class="num">${c.rate}%</span></span><b class="num">${m2(c.vat)}</b></div><div class="hl"><span class="small">${tr("إجمالي الإشعار")}</span><b class="num">${m2(docTotal(d))}</b></div></div>`;
+}
 /* ---- saving ---- */
 const docClean = (d) => {
   const x = JSON.parse(JSON.stringify(d));
@@ -396,6 +473,21 @@ async function docIssue() {
     toast(d.kind === "rv" ? "اكتب المبلغ" : "اكتب مبلغ البند");
     return;
   }
+  if (d.kind === "cn") {
+    const inv = S.docs[d.refId];
+    if (!inv || inv.status !== "issued") {
+      toast(tr("الفاتورة الأصلية غير موجودة أو ملغاة"));
+      return;
+    }
+    if (!String(d.reason || "").trim()) {
+      toast(tr("اكتب سبب الإشعار"));
+      return;
+    }
+    if (docTotal(d) > invLeft(inv) + 0.004) {
+      toast(tr("الإشعار أكبر من الباقي من الفاتورة: ") + m2(invLeft(inv)));
+      return;
+    }
+  }
   if (!window.__docNo || !db) {
     toast("المستندات تحتاج الاتصال بقاعدة البيانات");
     return;
@@ -431,6 +523,14 @@ async function docSaveEd(quiet) {
   if (!docParty(d)) {
     toast(d.kind === "rv" ? "اكتب اسم الدافع (received from)" : "اكتب اسم العميل بالإنجليزية");
     return false;
+  }
+  // a locked document: only its stamps and PAID mark are sent changed; anything else stays as saved
+  if (docLocked(d) && S.docs[d.id]) {
+    const keep = ["stamp", "sign", "paidStamp", "paidDate"];
+    const base = JSON.parse(JSON.stringify(S.docs[d.id]));
+    keep.forEach((k) => (k in d ? (base[k] = d[k]) : delete base[k]));
+    Object.keys(d).forEach((k) => delete d[k]);
+    Object.assign(d, base);
   }
   try {
     await docPut(d);
@@ -492,6 +592,10 @@ app.addEventListener("input", (e) => {
     document.querySelectorAll("#doclist .docrow").forEach((r) => {
       r.hidden = !!q && !(r.dataset.k || "").includes(q);
     });
+    return;
+  }
+  if (t.id === "dc-voidwhy") {
+    S.docVoidWhy = t.value;
     return;
   }
   const d = S.docEd;
@@ -635,9 +739,24 @@ app.addEventListener("click", async (e) => {
     }
     S.busy = false;
     render();
+  } else if (a === "doccn") {
+    const inv = S.docEd;
+    if (!inv || !docLocked(inv)) return;
+    S.docEd = newCn(inv);
+    S.docTab = "cn";
+    S.docDirty = false;
+    S.lastDoc = null;
+    render();
+    window.scrollTo(0, 0);
   } else if (a === "docvoid") {
+    const why = String((document.getElementById("dc-voidwhy") || {}).value || "").trim();
+    if (S.docEd && S.docEd.kind !== "rv" && !why) {
+      toast(tr("اكتب سبب الإلغاء أولاً"));
+      return;
+    }
     if (!armTwice("docvoid", 5000)) return;
     const d = S.docEd;
+    if (why) d.voidReason = why;
     d.status = "void";
     d.voidAt = Date.now();
     d.voidBy = cuMe || "";
@@ -645,6 +764,7 @@ app.addEventListener("click", async (e) => {
       await docPut(d);
       S.docDirty = false;
       docLinkPay(d, false);
+      S.docVoidWhy = "";
       toast(tr("تم إلغاء المستند ") + d.no);
     } catch (err) {
       d.status = "issued";
@@ -657,9 +777,14 @@ app.addEventListener("click", async (e) => {
     render();
     if (S.docCntOpen) docLoadCounters();
   } else if (a === "doccntsave") {
-    const v = { rv: (document.getElementById("dc-rv") || {}).value, inv: (document.getElementById("dc-inv") || {}).value };
+    const v = {
+      rv: (document.getElementById("dc-rv") || {}).value,
+      inv: (document.getElementById("dc-inv") || {}).value,
+      cn: (document.getElementById("dc-cn") || {}).value,
+    };
     try {
-      for (const c of ["rv", "inv"]) {
+      for (const c of ["rv", "inv", "cn"]) {
+        if (c === "cn" && v.cn === undefined) continue;
         const x = parseInt(v[c], 10);
         if (!isFinite(x) || x < 0) {
           toast("اكتب رقماً صحيحاً");

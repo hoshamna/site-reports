@@ -1,6 +1,6 @@
 /* ---------- quarterly VAT report (Nov 2026) ----------
    Quarters follow the calendar: Jan–Mar, Apr–Jun, Jul–Sep, Oct–Dec.
-   Sales = tax invoices issued on site payments. Purchases = every custody invoice (cash, credit or direct transfer) by invoice date.
+   Sales = tax invoices issued on site payments, less credit notes. Purchases = every custody invoice (cash, credit or direct transfer) by invoice date.
    Left out of purchases, as the general manager asked: fuel, salaries, and government services (residence and labour card renewals and other fees). */
 const VAT_GOVRE =
   /إقامة|اقامة|الإقامة|residen|visa|فيزا|تأشير|تاشير|بطاقة عمل|بطاقة العمل|labou?r card|work permit|تصريح عمل|tasheel|تسهيل|amer|آمر|emirates id|الهوية|هوية|immigration|الجنسية|mohre|وزارة الموارد/i;
@@ -69,14 +69,17 @@ function vatData(P) {
     if (x.kind === "rv" || x.status !== "issued" || !inR(x.invoiceDate || "")) return;
     const c = docCalc(x);
     if (!c.vat) return;
+    // a credit note takes its amount and VAT off the sales of the quarter it is issued in (same rounding, then negated)
+    const sg = x.kind === "cn" ? -1 : 1;
     sales.push({
       date: x.invoiceDate,
       no: x.no || "",
       to: x.to || "",
       site: (S.sites[x.siteId] || {}).name || x.project || "",
-      net: c.sub,
-      vat: c.vat,
-      gross: c.total,
+      net: sg * c.sub,
+      vat: sg * c.vat,
+      gross: sg * c.total,
+      cn: sg < 0,
     });
   });
   Object.values(S.sites).forEach((s) =>

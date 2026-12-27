@@ -371,6 +371,19 @@
      "amount": 500
     }
    ]
+  },
+  "d5": {
+   "id": "d5",
+   "kind": "cn",
+   "status": "issued",
+   "invoiceDate": "2026-11-20",
+   "vat": 5,
+   "refId": "d1",
+   "lines": [
+    {
+     "amount": "1,000.5"
+    }
+   ]
   }
  },
  "site_fin": {
@@ -606,9 +619,9 @@
    }
   },
   "vat": {
-   "sNet": 19500,
-   "sVat": 975,
-   "sGross": 20475,
+   "sNet": 18499.5,
+   "sVat": 924.97,
+   "sGross": 19424.47,
    "pNet": 1780.95,
    "pVat": 74.05,
    "pGross": 1855

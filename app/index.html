@@ -1607,6 +1607,55 @@ const dirty = {},
   chains = {};
 const app = document.getElementById("app");
 const EN = {
+  "✓ أُضيف العملاء. أكمل الرقم الضريبي والعنوان لكل عميل.": "✓ Clients added. Complete each client's TRN and address.",
+  "إشعارات دائنة": "Credit notes",
+  "أضفها إلى القائمة": "Add them to the list",
+  "محتجز عند العميل": "Held by the client (retention)",
+  "الفاتورة الأصلية غير موجودة أو ملغاة": "The original invoice is missing or cancelled",
+  "كل العملاء": "All clients",
+  "إشعار دائن": "Credit note",
+  "قيمة العقود": "Contract value",
+  "حفظ الأختام": "Save stamps",
+  "الرقم الضريبي 15 رقماً": "TRN must be 15 digits",
+  "لا توجد مواقع": "No sites",
+  "لم يُفوتر بعد من العقود": "Not invoiced yet",
+  "آخر رقم إشعار دائن صدر": "Last credit note number issued",
+  العملاء: "Clients",
+  "لهذا الموقع فاتورة دفعة صادرة لم تُستلم كاملة": "This site has an instalment invoice not fully received",
+  "على الفاتورة": "Against invoice",
+  "إجمالي الإشعار": "Credit note total",
+  "الباقي منها": "Left on it",
+  "لا توجد فواتير لهذا العميل بعد.": "No invoices for this client yet.",
+  "لا يوجد عملاء بعد.": "No clients yet.",
+  "حذف العميل": "Delete client",
+  "الاسم بالعربية": "Name in Arabic",
+  "المتبقي على العميل": "Owed by the client",
+  "مثلاً: صدرت بالخطأ لعميل آخر": "e.g. issued to the wrong client by mistake",
+  الحساب: "Account",
+  "اكتب سبب الإشعار": "Write the reason for the credit note",
+  "عميل جديد": "New client",
+  "أسماء عملاء في المواقع ليست في القائمة": "Client names on sites not in the list",
+  "ما فُوتر": "Invoiced",
+  "الإشعار الدائن يصدر من الفاتورة الأصلية: افتح الفاتورة واضغط «إشعار دائن».":
+    "A credit note is issued from the original invoice: open the invoice and tap “Credit note”.",
+  "إذا كانت هذه الدفعة سداداً لها، فأصدر سند قبض بدل فاتورة جديدة، حتى لا تُحسب الضريبة مرتين.":
+    "If this payment settles it, issue a receipt voucher instead of a new invoice, so VAT is not counted twice.",
+  "إشعارات دائنة عليها": "Credit notes on it",
+  "المبلغ المخصوم (قبل الضريبة)": "Amount credited (before VAT)",
+  "سبب الإلغاء": "Reason for cancelling",
+  "الإشعار أكبر من الباقي من الفاتورة: ": "The credit note is more than what is left on the invoice: ",
+  البريد: "Email",
+  "اكتب سبب الإلغاء أولاً": "Write the reason for cancelling first",
+  "فاتورة هذه الدفعة": "Invoice this instalment",
+  "صدرت ومقفلة: لا يُعدَّل فيها شيء. التصحيح بإشعار دائن، أو بالإلغاء مع ذكر السبب.":
+    "Issued and locked: nothing on it can change. Correct it with a credit note, or cancel it with a reason.",
+  الإمارة: "Emirate",
+  "الاسم (بالإنجليزية، كما في الفاتورة)": "Name (in English, as on the invoice)",
+  "سبب الإشعار (بالإنجليزية)": "Reason (in English)",
+  "بدون رقم ضريبي": "No TRN",
+  "غير مدفوعة": "Unpaid",
+  مدفوعة: "Paid",
+  "أُلغيت بإشعار دائن": "Cancelled by credit note",
   "جزء نقداً والباقي آجل": "Part cash, rest on credit",
   "منها متأخر": "of which overdue",
   "🤝 آجل، كله أو جزء منه (على حساب المورد)": "🤝 Credit, all or part (supplier account)",
@@ -5304,7 +5353,18 @@ function tSubs(s) {
     cnt = (f) => L.filter(f).length,
     late = L.filter(subLate),
     sel = (opts, v) => opts.map(([k, l]) => `<option value="${k}" ${v === k ? "selected" : ""}>${tr(l)}</option>`).join(""),
-    chip = (x) => (x.status === "ok" ? "done" : x.status === "okc" ? "ex" : x.status === "rej" ? "bad" : x.status === "sub" ? (subLate(x) ? "bad" : "ex") : "");
+    chip = (x) =>
+      x.status === "ok"
+        ? "done"
+        : x.status === "okc"
+          ? "ex"
+          : x.status === "rej"
+            ? "bad"
+            : x.status === "sub"
+              ? subLate(x)
+                ? "bad"
+                : "ex"
+              : "";
   return `<div class="panel"><div class="row" style="justify-content:space-between"><h2>${tr("سجل الاعتمادات")}</h2><span class="small muted">${tr("الشوب درويننق والعينات المقدمة للاستشاري")}</span></div>
    ${
      L.length
@@ -5385,7 +5445,9 @@ function tIssues(s) {
       : `<div class="empty">${f === "snag" ? "لا توجد ملاحظات تسليم." : "لا توجد مشاكل فنية مسجّلة."}</div>`
   }
   <div class="row"><button class="primary" data-act="newiss">+ مشكلة فنية</button><button class="primary" data-act="newsnag">+ ملاحظة تسليم</button>${
-    snags.length ? `<button class="${S.busy === "snag" ? "busy" : ""}" data-act="pdf" data-kind="snag" ${S.busy ? "disabled" : ""}>📄 ${S.busy === "snag" ? "جارٍ التجهيز…" : "تقرير التسليم PDF"}</button>` : ""
+    snags.length
+      ? `<button class="${S.busy === "snag" ? "busy" : ""}" data-act="pdf" data-kind="snag" ${S.busy ? "disabled" : ""}>📄 ${S.busy === "snag" ? "جارٍ التجهيز…" : "تقرير التسليم PDF"}</button>`
+      : ""
   }</div></div>`;
 }
 function tItems(s) {
@@ -5425,6 +5487,17 @@ function payMethodBtns() {
   <button class="repbtn" data-act="scanpay" data-m="transfer"><span class="qic">🖼️</span><span><b>تحويل بنكي من المعرض</b><br><span class="small muted">اختر لقطة شاشة التحويل من الجوال</span></span></button>
   <button class="repbtn" data-act="addpay" data-m="cash"><span class="qic">💵</span><span><b>نقداً (كاش)</b><br><span class="small muted">اكتب المبلغ فقط</span></span></button></div>`;
 }
+// an instalment's tax invoice (Dec 2026): issued from the schedule; once issued its number shows on the instalment
+const msDoc = (s, m) => Object.values(S.docs || {}).find((d) => isInv(d) && d.siteId === s.id && d.msId === m.id) || null;
+function msInvBtn(s, m) {
+  if (!isAdmin() || !(m.amt > 0)) return "";
+  const d = msDoc(s, m);
+  if (d)
+    return `<div class="full row"><button class="ghost small" data-act="msinvopen" data-id="${esc(m.id)}">🧾 <bdi dir="ltr">${esc(d.no)}</bdi></button></div>`;
+  return m.due && m.left > 0
+    ? `<div class="full row"><button class="small" data-act="msinv" data-id="${esc(m.id)}">🧾 ${tr("فاتورة هذه الدفعة")}</button></div>`
+    : "";
+}
 function scheduleHtml(s) {
   const sc = schedule(s);
   const sum = (s.schedule || []).reduce((a, m) => a + n(m.pct), 0);
@@ -5437,7 +5510,7 @@ function scheduleHtml(s) {
             const [lbl, cls] = SCST[m.st];
             if (m.trigger === "ret")
               return `<div class="entry sched ret ${cls === "bad" ? "due" : ""}"><div class="full row" style="justify-content:space-between"><b><span class="num">${i + 1}.</span> ${esc(m.name)}</b><span class="chip ${cls === "done" ? "done" : cls === "bad" ? "bad" : cls === "muted" ? "" : "ex"}">${lbl}</span></div>
-    <p class="full small" style="margin:0">المبلغ <b class="num">${money(m.amt)}</b> — المدفوع <b class="num">${money(m.paid)}</b> — الباقي <b class="num">${money(m.left)}</b> · <span class="muted">${retLabel(s)}</span></p></div>`;
+    <p class="full small" style="margin:0">المبلغ <b class="num">${money(m.amt)}</b> — المدفوع <b class="num">${money(m.paid)}</b> — الباقي <b class="num">${money(m.left)}</b> · <span class="muted">${retLabel(s)}</span></p>${msInvBtn(s, m)}</div>`;
             return `<div class="entry sched ${cls === "bad" ? "due" : ""}">
     <div class="full row" style="justify-content:space-between"><b><span class="num">${i + 1}.</span> ${U(m.name || "دفعة")}</b><span class="chip ${cls === "done" ? "done" : cls === "bad" ? "bad" : cls === "muted" ? "" : "ex"}">${lbl}</span></div>
     <label>اسم الدفعة<input id="sc-${m.id}-n" data-sc="${i}.name" value="${esc(m.name || "")}"></label>
@@ -5453,6 +5526,7 @@ function scheduleHtml(s) {
     <div class="full"><div class="small row" style="justify-content:space-between"><span>المبلغ <b class="num">${money(m.amt)}</b> — المدفوع <b class="num">${money(m.paid)}</b> — الباقي <b class="num">${money(m.left)}</b></span>
       ${m.trigger !== "sign" && m.trigger !== "handover" ? `<span class="muted">الشرط <span class="num">${m.prog}%</span></span>` : ""}</div>
       <div class="bar"><i style="width:${m.amt ? Math.round((m.paid / m.amt) * 100) : 0}%;background:var(--good)"></i></div></div>
+    ${msInvBtn(s, m)}
     <div class="full"><button class="ghost danger small ${S.armed === m.id ? "armed" : ""}" data-act="delsc" data-id="${m.id}">${S.armed === m.id ? "تأكيد الحذف" : "حذف"}</button></div></div>`;
           })
           .join("")}</div>`
@@ -5466,7 +5540,8 @@ function ipcHtml(s) {
   const I = ipcCalc(s),
     R = I.R,
     last = (s.ipcs || []).slice(-1)[0];
-  const line = (l, v, st) => `<div class="row" style="justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)${st ? ";" + st : ""}"><span>${l}</span><span class="num">${v}</span></div>`;
+  const line = (l, v, st) =>
+    `<div class="row" style="justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)${st ? ";" + st : ""}"><span>${l}</span><span class="num">${v}</span></div>`;
   return `<div class="panel"><h2>${tr("المحتجز والمستخلص")}</h2>
    <p class="small muted" style="margin:0">${tr("إذا كان العميل يحتجز نسبة من كل دفعة حتى نهاية الصيانة، اكتبها هنا: تُخصم من كل دفعة وتظهر دفعة أخيرة باسم «المحتجز» تستحق بعد انتهاء الصيانة. اتركها 0 إذا لا يوجد محتجز.")}</p>
    <div class="grid2" style="grid-template-columns:repeat(3,minmax(0,1fr))">
@@ -5490,7 +5565,9 @@ function ipcHtml(s) {
 function extrasHtml(s) {
   const E = extrasCalc(s);
   return `<div class="panel"><div class="row" style="justify-content:space-between"><h2>${tr("الإضافات")}</h2>${
-    E.rows.length ? `<span class="small">${tr("المعتمدة")} <b class="num">${money(E.okSum)}</b>${E.waitSum ? ` · ${tr("بانتظار الموافقة")} <b class="num">${money(E.waitSum)}</b>` : ""}</span>` : ""
+    E.rows.length
+      ? `<span class="small">${tr("المعتمدة")} <b class="num">${money(E.okSum)}</b>${E.waitSum ? ` · ${tr("بانتظار الموافقة")} <b class="num">${money(E.waitSum)}</b>` : ""}</span>`
+      : ""
   }</div>
    <p class="small muted" style="margin:0">${tr("أعمال أو مبالغ أُضيفت بعد عرض السعر. المعتمدة من العميل تُضاف إلى قيمة المشروع وتُستحق كاملة؛ التي بانتظار الموافقة تبقى خارج المطلوب.")}</p>
    ${
@@ -5568,7 +5645,9 @@ function scopesHtml(s) {
       })
       .join("")}
     <div class="full row" style="flex-wrap:wrap;gap:6px"><button class="small" data-act="addsms" data-i="${i}">+ ${tr("دفعة")}</button>${
-      r.ms.length ? "" : `<button class="small" data-act="smstpl" data-i="${i}" data-t="30,40,30">30 / 40 / 30</button><button class="small" data-act="smstpl" data-i="${i}" data-t="50,50">50 / 50</button><button class="small" data-act="smstpl" data-i="${i}" data-t="25,25,25,25">4 × 25</button>`
+      r.ms.length
+        ? ""
+        : `<button class="small" data-act="smstpl" data-i="${i}" data-t="30,40,30">30 / 40 / 30</button><button class="small" data-act="smstpl" data-i="${i}" data-t="50,50">50 / 50</button><button class="small" data-act="smstpl" data-i="${i}" data-t="25,25,25,25">4 × 25</button>`
     }</div>
     <div class="full"><button class="ghost danger small ${S.armed === sc.id ? "armed" : ""}" data-act="delscope" data-id="${sc.id}">${S.armed === sc.id ? tr(r.pays.length ? "تأكيد — دفعاته تصبح غير موزعة" : "تأكيد الحذف") : tr("حذف العمل")}</button></div></div>`;
      })
@@ -5671,7 +5750,9 @@ function tMoney(s) {
     ${pf(i, "date", "التاريخ", p.date, "date")}${pf(i, "amount", "المبلغ (درهم)", p.amount, "number")}
     ${
       payTargets(s).length
-        ? `<label class="full">${tr("هذه الدفعة لأي عمل؟")}<select id="p-${i}-scope" data-p="${i}.scope"><option value="" ${!p.scope || !payTargets(s).some(([k]) => k === p.scope) ? "selected" : ""}>${tr(hasScopes(s) ? "— غير موزعة —" : "— العقد —")}</option>${payTargets(s)
+        ? `<label class="full">${tr("هذه الدفعة لأي عمل؟")}<select id="p-${i}-scope" data-p="${i}.scope"><option value="" ${!p.scope || !payTargets(s).some(([k]) => k === p.scope) ? "selected" : ""}>${tr(hasScopes(s) ? "— غير موزعة —" : "— العقد —")}</option>${payTargets(
+            s,
+          )
             .map(([k, l]) => `<option value="${esc(k)}" ${p.scope === k ? "selected" : ""}>${esc(l)}</option>`)
             .join("")}</select></label>`
         : ""
@@ -7174,6 +7255,41 @@ Object.assign(SITE_ACTS, {
       render();
     } // issued before «المستندات»: download it as it was
     else docOpen("tax", s, p);
+  },
+  msinv: async ({ s, id }) => {
+    const sc = schedule(s),
+      i = sc.findIndex((x) => x.id === id),
+      m = sc[i];
+    if (!m) return;
+    const d = newDoc("tax", s, null),
+      R = retRate(s),
+      tot = baseTotal(s);
+    const desc =
+      m.trigger === "ret"
+        ? `Retention Release ${r2s(R * 100)}%`
+        : `${ORD[i] || "No. " + (i + 1)} Payment - ${n(m.pct)}% of ${m2(tot)}${R ? ` (less ${r2s(R * 100)}% retention)` : ""}`;
+    d.lines = [{ desc, amount: String(vatSplit(m.amt, 5).net) }];
+    d.msId = m.id;
+    S.docEd = d;
+    S.docTab = "tax";
+    S.docFrom = s.id;
+    S.docDirty = false;
+    S.lastDoc = null;
+    S.view = "docs";
+    render();
+    window.scrollTo(0, 0);
+  },
+  msinvopen: async ({ s, id }) => {
+    const d = msDoc(s, { id });
+    if (!d) return;
+    S.docEd = JSON.parse(JSON.stringify(d));
+    S.docTab = d.kind;
+    S.docFrom = s.id;
+    S.docDirty = false;
+    S.lastDoc = null;
+    S.view = "docs";
+    render();
+    window.scrollTo(0, 0);
   },
   payrv: async ({ s, id }) => {
     const p = s.payments.find((x) => x.id === id);
@@ -9625,7 +9741,7 @@ async function makeSupPdf(key, range) {
 }
 /* ---------- quarterly VAT report (Nov 2026) ----------
    Quarters follow the calendar: Jan–Mar, Apr–Jun, Jul–Sep, Oct–Dec.
-   Sales = tax invoices issued on site payments. Purchases = every custody invoice (cash, credit or direct transfer) by invoice date.
+   Sales = tax invoices issued on site payments, less credit notes. Purchases = every custody invoice (cash, credit or direct transfer) by invoice date.
    Left out of purchases, as the general manager asked: fuel, salaries, and government services (residence and labour card renewals and other fees). */
 const VAT_GOVRE =
   /إقامة|اقامة|الإقامة|residen|visa|فيزا|تأشير|تاشير|بطاقة عمل|بطاقة العمل|labou?r card|work permit|تصريح عمل|tasheel|تسهيل|amer|آمر|emirates id|الهوية|هوية|immigration|الجنسية|mohre|وزارة الموارد/i;
@@ -9694,14 +9810,17 @@ function vatData(P) {
     if (x.kind === "rv" || x.status !== "issued" || !inR(x.invoiceDate || "")) return;
     const c = docCalc(x);
     if (!c.vat) return;
+    // a credit note takes its amount and VAT off the sales of the quarter it is issued in (same rounding, then negated)
+    const sg = x.kind === "cn" ? -1 : 1;
     sales.push({
       date: x.invoiceDate,
       no: x.no || "",
       to: x.to || "",
       site: (S.sites[x.siteId] || {}).name || x.project || "",
-      net: c.sub,
-      vat: c.vat,
-      gross: c.total,
+      net: sg * c.sub,
+      vat: sg * c.vat,
+      gross: sg * c.total,
+      cn: sg < 0,
     });
   });
   Object.values(S.sites).forEach((s) =>
@@ -14341,13 +14460,19 @@ S.docEd = null;
 S.docQ = "";
 S.docsLoaded = false;
 S.docsOk = true;
-const DOCK = { rv: "Receipt Voucher", tax: "Tax Invoice", prog: "Progress Invoice" };
+const DOCK = { rv: "Receipt Voucher", tax: "Tax Invoice", prog: "Progress Invoice", cn: "Credit Note" };
+/* an issued Tax Invoice, Progress Invoice or Credit Note is locked (Dec 2026): nothing on it changes, only its stamps
+   and the PAID mark. It is corrected by a credit note, or cancelled with a reason. The database refuses any other change
+   (docs-setup.sql, doc_lock). */
+const docLocked = (d) => d.kind !== "rv" && !d.isNew && !!d.no;
 const r2 = (x) => Math.round(n(x) * 100) / 100;
-const docCounter = (k) => (k === "rv" ? "rv" : "inv");
+const docCounter = (k) => (k === "rv" ? "rv" : k === "cn" ? "cn" : "inv");
 const docNoFmt = (k, seq, date) =>
   k === "rv"
     ? String(seq).padStart(5, "0")
-    : `${S.settings.invPrefix || "INV"}/${String(date || today()).slice(0, 4)}/${String(seq).padStart(3, "0")}`;
+    : k === "cn"
+      ? `CN/${String(date || today()).slice(0, 4)}/${String(seq).padStart(3, "0")}`
+      : `${S.settings.invPrefix || "INV"}/${String(date || today()).slice(0, 4)}/${String(seq).padStart(3, "0")}`;
 function docCalc(d) {
   if (d.kind === "rv") {
     const a = r2(d.amount);
@@ -14431,7 +14556,41 @@ function newDoc(kind, site, pay) {
       paidDate: pay ? dt : "",
     });
   }
+  if (site) docFillClient(d, site);
   return d;
+}
+// a credit note on an issued invoice: same client, project and VAT rate; what it takes off is typed in its lines
+function newCn(inv) {
+  return {
+    id: uid(),
+    kind: "cn",
+    counter: "cn",
+    isNew: true,
+    status: "new",
+    date: today(),
+    invoiceDate: today(),
+    title: "CREDIT NOTE",
+    siteId: inv.siteId || "",
+    clientId: inv.clientId || "",
+    refId: inv.id,
+    refNo: inv.no,
+    refDate: inv.invoiceDate || "",
+    toLabel: inv.toLabel || "Client",
+    to: inv.to || "",
+    hasTrn: !!inv.hasTrn,
+    toTrn: inv.toTrn || "",
+    project: inv.project || "",
+    quotation: inv.quotation || "",
+    reason: "",
+    lines: [{ desc: "", amount: "" }],
+    vat: n(inv.vat),
+    deduct: false,
+    received: "",
+    stamp: true,
+    sign: false,
+    paidStamp: false,
+    createdAt: Date.now(),
+  };
 }
 
 /* ---- paper sheets (same look as the company's documents) ---- */
@@ -14470,7 +14629,8 @@ function paidStampURL(iso) {
 }
 function invSheet(d) {
   const c = docCalc(d),
-    tax = d.kind === "tax",
+    cn = d.kind === "cn",
+    tax = d.kind === "tax" || cn,
     co = S.settings,
     T = esc;
   const tot = (l, v, b) => `<tr class="tot"><td colspan="2" class="lbl">${b ? `<b>${l}</b>` : l}</td><td class="r amt">${m2(v)}</td></tr>`;
@@ -14478,10 +14638,10 @@ function invSheet(d) {
    <div class="ititle">${T(d.title || (tax ? "TAX INVOICE" : "PROGRESS INVOICE"))}</div>
    <div class="ico"><div class="col"><b>${T(legalName())}</b>${co.poBox ? `<span>P.O Box No. ${T(co.poBox)}</span>` : ""}${co.address ? `<span>${T(co.address)}</span>` : ""}${tax && co.trn ? `<b class="trn">TRN: ${T(co.trn)}</b>` : ""}</div><div class="cor"><b>Date: ${T(dmyD(d.invoiceDate))}</b></div></div>
    <div class="ito"><span>To,</span><div class="who">${T(d.toLabel || "Client")} : ${T(d.to)}</div>${tax && d.hasTrn && d.toTrn ? `<div class="who sm">TRN: ${T(d.toTrn)}</div>` : ""}
-    <dl class="ikv"><dt>Invoice Number</dt><dd>: <b>${T(d.no || "—")}</b></dd><dt>Invoice Date</dt><dd>: <b>${T(dmyD(d.invoiceDate))}</b></dd><dt>Project</dt><dd>: ${T(d.project)}</dd><dt>RF. Quotation No</dt><dd>: ${T(d.quotation)}</dd></dl></div>
+    <dl class="ikv"><dt>${cn ? "Credit Note No." : "Invoice Number"}</dt><dd>: <b>${T(d.no || "—")}</b></dd><dt>${cn ? "Date" : "Invoice Date"}</dt><dd>: <b>${T(dmyD(d.invoiceDate))}</b></dd>${cn ? `<dt>Against Invoice</dt><dd>: <b>${T(d.refNo || "")}</b>${d.refDate ? ` dated ${T(dmyD(d.refDate))}` : ""}</dd><dt>Reason</dt><dd>: ${T(d.reason || "")}</dd>` : ""}<dt>Project</dt><dd>: ${T(d.project)}</dd><dt>RF. Quotation No</dt><dd>: ${T(d.quotation)}</dd></dl></div>
    <table class="lt"><colgroup><col style="width:9%"><col><col style="width:29%"></colgroup><thead><tr><th>No.</th><th class="desc">Description</th><th>Total Amount in AED</th></tr></thead><tbody>
     ${(d.lines || []).map((l, i) => `<tr><td class="c"><b>${i + 1}</b></td><td><div class="dt">${T(l.desc)}</div></td><td class="r amt">${m2(l.amount)}</td></tr>`).join("")}
-    ${(d.lines || []).length > 1 ? tot("Sub total", c.sub) : ""}${tot(`VAT ${c.rate}%`, c.vat)}${tot("Total Amount + VAT", c.total, 1)}
+    ${(d.lines || []).length > 1 ? tot("Sub total", c.sub) : ""}${tot(`VAT ${c.rate}%`, c.vat)}${tot(cn ? "Total Credit + VAT" : "Total Amount + VAT", c.total, 1)}
     ${d.deduct ? tot("Received amount", c.received) + tot("Required Amount + VAT", c.due, 1) : ""}
     <tr class="words"><td colspan="3">${T(amountWords(d.deduct ? c.due : c.total))}</td></tr></tbody></table>
    <div class="isign"><div class="sl"><span class="for">For</span><b>${T(legalName())}</b>${d.sign ? `<img class="sig" src="./doc-sign.png" alt="">` : ""}<span style="margin-top:${d.sign ? 0 : 26}px">AUTHORISED SIGNATORY</span></div>
@@ -14523,12 +14683,18 @@ function docsView() {
        ([kk, l]) =>
          `<button aria-pressed="${kk === k}" data-act="doctab" data-k="${kk}"><bdi dir="ltr">${l}</bdi> <span class="num">${docList(kk).length}</span></button>`,
      )
-     .join("")}</div>
+     .join(
+       "",
+     )}<button aria-pressed="${k === "cl"}" data-act="doctab" data-k="cl">${tr("العملاء")} <span class="num">${clients().length}</span></button></div>
    ${S.docsOk === false ? `<div class="notice small"><b>المستندات غير مفعّلة بعد في قاعدة البيانات.</b> شغّل ملف docs-setup.sql مرة واحدة في Supabase (SQL Editor ← New query ← الصق ← Run).</div>` : ""}
-   <button class="primary big" data-act="docnew">+ <bdi dir="ltr">${DOCK[k]}</bdi> جديد</button>
+   ${
+     k === "cl"
+       ? clientsView()
+       : `${k === "cn" ? `<p class="small muted" style="margin:0">${tr("الإشعار الدائن يصدر من الفاتورة الأصلية: افتح الفاتورة واضغط «إشعار دائن».")}</p>` : `<button class="primary big" data-act="docnew">+ <bdi dir="ltr">${DOCK[k]}</bdi> جديد</button>`}
    <input type="search" id="doc-q" placeholder="بحث بالرقم أو الاسم أو المشروع" value="${esc(S.docQ || "")}" style="margin-top:10px">
-   <div class="list" id="doclist">${docList(k).map(docRow).join("") || `<div class="empty">لا توجد مستندات بعد.</div>`}</div></div>
-   ${docCountersPanel()}`
+   <div class="list" id="doclist">${docList(k).map(docRow).join("") || `<div class="empty">لا توجد مستندات بعد.</div>`}</div>`
+   }</div>
+   ${k === "cl" ? "" : docCountersPanel()}`
   );
 }
 function docRow(d) {
@@ -14545,7 +14711,8 @@ function docCountersPanel() {
    ${
      c
        ? `<div class="grid2"><label>آخر رقم Receipt Voucher صدر<input id="dc-rv" type="number" inputmode="numeric" dir="ltr" value="${esc(c.rv ?? "")}"></label>
-    <label>آخر رقم فاتورة صدر (Tax و Progress)<input id="dc-inv" type="number" inputmode="numeric" dir="ltr" value="${esc(c.inv ?? "")}"></label></div>
+    <label>آخر رقم فاتورة صدر (Tax و Progress)<input id="dc-inv" type="number" inputmode="numeric" dir="ltr" value="${esc(c.inv ?? "")}"></label>
+    ${c.cn != null ? `<label>${tr("آخر رقم إشعار دائن صدر")}<input id="dc-cn" type="number" inputmode="numeric" dir="ltr" value="${esc(c.cn)}"></label>` : ""}</div>
     <button data-act="doccntsave">حفظ الترقيم</button>
     <p class="small muted" style="margin:0">الرقم التالي يُؤخذ من قاعدة البيانات، فلا يتكرر حتى لو أصدر شخصان مستنداً في نفس اللحظة. ولا يُقبل رقم أقل من رقم صدر فعلاً.</p>`
        : `<div class="empty">جارٍ التحميل…</div>`
@@ -14572,7 +14739,11 @@ function docEditor() {
       .join("")}</datalist>`;
   const names = [...Object.values(S.sites).flatMap((s) => [s.client, s.owner]), ...all.map(docParty)];
   let body;
-  if (k === "rv")
+  const openMs =
+    d.isNew && k === "tax" && d.payId && S.sites[d.siteId] ? siteInvRows(S.sites[d.siteId]).filter((r) => r.d.msId && r.rest > 0.004) : [];
+  if (docLocked(d)) body = docLockedBody(d);
+  else if (k === "cn") body = cnBody(d, f, chk);
+  else if (k === "rv")
     body = `<div class="grid2">${siteSel}
     ${f("receivedFrom", "received from m/s. (اسم الدافع)", { full: 1, list: "dl-from", ph: "Name of payer" })}
     ${f("amount", "Amount (درهم)", { type: "number", num: 1 })}${f("date", "Date", { type: "date" })}
@@ -14608,19 +14779,44 @@ function docEditor() {
   return `<div class="panel">
    <div class="row" style="justify-content:space-between"><button class="ghost" data-act="docback">${lang === "en" ? "←" : "→"} المستندات</button>${issued ? `<span class="chip ${voided ? "bad" : "done"}">${voided ? "ملغى" : "صادر"}</span>` : ""}</div>
    ${voided ? `<div class="notice small docvoidbar">هذا المستند ملغى. رقمه محفوظ ولا يُستخدم مرة أخرى.</div>` : ""}
+   ${openMs.length ? `<div class="notice small"><b>⚠️ ${tr("لهذا الموقع فاتورة دفعة صادرة لم تُستلم كاملة")}: ${openMs.map((r) => `<bdi dir="ltr">${esc(r.d.no)}</bdi> (${tr("باقي")} <span class="num">${m2(r.rest)}</span>)`).join("، ")}</b><span>${tr("إذا كانت هذه الدفعة سداداً لها، فأصدر سند قبض بدل فاتورة جديدة، حتى لا تُحسب الضريبة مرتين.")}</span></div>` : ""}
    ${body}
    <h3>المعاينة</h3><div class="docprev" id="docprev">${docSheet(d)}</div>
    <div class="row" style="margin-top:10px">${
      !issued
        ? `<button class="primary big ${S.busy === "doc" ? "busy" : ""}" data-act="docissue">${S.busy === "doc" ? "جارٍ الإصدار…" : "✓ إصدار برقم جديد وتنزيل PDF"}</button>`
-       : `<button class="primary big" data-act="docsave">💾 حفظ التعديلات</button><button class="big ${S.busy === "docpdf" ? "busy" : ""}" data-act="docpdf">${S.busy === "docpdf" ? "جارٍ التجهيز…" : "⬇️ تنزيل PDF"}</button>`
+       : `${!docLocked(d) || S.docDirty ? `<button class="primary big" data-act="docsave">💾 ${docLocked(d) ? tr("حفظ الأختام") : "حفظ التعديلات"}</button>` : ""}${(k === "tax" || k === "prog") && !voided && invLeft(d) > 0 ? `<button class="big" data-act="doccn">↩️ ${tr("إشعار دائن")}</button>` : ""}<button class="big ${S.busy === "docpdf" ? "busy" : ""}" data-act="docpdf">${S.busy === "docpdf" ? "جارٍ التجهيز…" : "⬇️ تنزيل PDF"}</button>`
    }</div>
    ${S.lastDoc === d.id ? `<div class="notice small"><b>${window.__ios ? "✓ الملف جاهز." : "✓ تم حفظ الملف في التنزيلات."}</b> أرسله للعميل بزر «مشاركة»، أو من الواتساب: 📎 ثم «مستند».</div>${window.__lastFile ? `<div class="row">${navigator.canShare ? `<button class="primary big" data-act="sharefile">📤 مشاركة (واتساب…)</button>` : ""}<button class="big" data-act="dlagain">${window.__ios ? "📥 حفظ في الملفات / فتح" : "⬇️ تحميل مرة أخرى"}</button></div>` : ""}` : ""}
    ${issued ? `<div class="row">${auditBtn("docs", d.id)}</div>${auditBox("docs", d.id)}` : ""}
+   ${issued && !voided && k !== "rv" ? `<label>${tr("سبب الإلغاء")}<input id="dc-voidwhy" value="${esc(S.docVoidWhy || "")}" placeholder="${tr("مثلاً: صدرت بالخطأ لعميل آخر")}"></label>` : ""}
    ${issued && !voided ? `<button class="ghost danger ${S.armed === "docvoid" ? "armed" : ""}" data-act="docvoid">${S.armed === "docvoid" ? "اضغط مرة أخرى لتأكيد الإلغاء" : "🚫 إلغاء المستند (يبقى رقمه محفوظاً)"}</button>` : ""}
    ${!issued ? `<p class="small muted" style="margin:0">لا يأخذ المستند رقماً حتى تضغط «إصدار». بعد الإصدار لا يُحذف، ويمكن إلغاؤه فقط.</p>` : ""}</div>`;
 }
 
+// an issued invoice or credit note: read only (the sheet shows it all); its stamps and PAID mark may still change
+function docLockedBody(d) {
+  const chk = (key, label) => `<label class="dchk"><input type="checkbox" data-dx="${key}" ${d[key] ? "checked" : ""}> ${label}</label>`;
+  const cns = d.kind === "cn" ? [] : cnOn(d);
+  const ref = d.kind === "cn" && S.docs[d.refId];
+  return `<div class="notice small">🔒 ${tr("صدرت ومقفلة: لا يُعدَّل فيها شيء. التصحيح بإشعار دائن، أو بالإلغاء مع ذكر السبب.")}</div>
+   ${ref ? `<p class="small" style="margin:0">${tr("على الفاتورة")} <button class="ghost xs" data-act="docopen" data-id="${esc(ref.id)}"><bdi dir="ltr">${esc(ref.no)}</bdi></button></p>` : ""}
+   ${cns.length ? `<p class="small" style="margin:0">${tr("إشعارات دائنة عليها")}: ${cns.map((x) => `<button class="ghost xs" data-act="docopen" data-id="${esc(x.id)}"><bdi dir="ltr">${esc(x.no)}</bdi> · <span class="num">${m2(docTotal(x))}</span></button>`).join(" ")} · ${tr("الباقي منها")} <b class="num">${m2(invLeft(d))}</b></p>` : ""}
+   ${d.status === "void" && d.voidReason ? `<p class="small muted" style="margin:0">${tr("سبب الإلغاء")}: ${esc(d.voidReason)}</p>` : ""}
+   <div class="row">${chk("stamp", "الختم")}${chk("sign", "التوقيع")}${d.kind !== "cn" ? chk("paidStamp", "ختم PAID") : ""}</div>${d.paidStamp ? `<div class="grid2"><label>تاريخ الدفع<input data-dx="paidDate" type="date" dir="ltr" value="${esc(d.paidDate || "")}"></label></div>` : ""}`;
+}
+function cnBody(d, f, chk) {
+  const inv = S.docs[d.refId],
+    max = inv ? invLeft(inv) : 0,
+    c = docCalc(d);
+  return `<div class="notice small"><span>${tr("على الفاتورة")} <b dir="ltr">${esc(d.refNo || "")}</b> · ${tr("الباقي منها")} <b class="num">${m2(max)}</b> · ${tr("الضريبة")} <span class="num">${n(d.vat)}%</span></span></div>
+   <div class="grid2">${f("invoiceDate", "Date", { type: "date" })}${f("reason", tr("سبب الإشعار (بالإنجليزية)"), { full: 1, ph: "e.g. Discount agreed on 2 returned windows" })}</div>
+   <h3>${tr("المبلغ المخصوم (قبل الضريبة)")}</h3>
+   ${(d.lines || []).map((l, i) => `<div class="dline"><textarea data-dl="${i}" data-lf="desc" dir="ltr" rows="2" placeholder="e.g. Discount on 2 windows">${esc(l.desc)}</textarea><input data-dl="${i}" data-lf="amount" type="number" inputmode="decimal" dir="ltr" value="${esc(l.amount)}" placeholder="0.00" aria-label="المبلغ قبل الضريبة"><button class="ghost" data-act="dlinedel" data-i="${i}" aria-label="حذف البند">✕</button></div>`).join("")}
+   <button data-act="dlineadd">+ بند</button>
+   <div class="row">${chk("stamp", "الختم")}${chk("sign", "التوقيع")}</div>
+   <div class="ivsum" id="docsum"><div><span class="small muted">قبل الضريبة</span><b class="num">${m2(c.sub)}</b></div><div><span class="small muted">الضريبة <span class="num">${c.rate}%</span></span><b class="num">${m2(c.vat)}</b></div><div class="hl"><span class="small">${tr("إجمالي الإشعار")}</span><b class="num">${m2(docTotal(d))}</b></div></div>`;
+}
 /* ---- saving ---- */
 const docClean = (d) => {
   const x = JSON.parse(JSON.stringify(d));
@@ -14730,6 +14926,21 @@ async function docIssue() {
     toast(d.kind === "rv" ? "اكتب المبلغ" : "اكتب مبلغ البند");
     return;
   }
+  if (d.kind === "cn") {
+    const inv = S.docs[d.refId];
+    if (!inv || inv.status !== "issued") {
+      toast(tr("الفاتورة الأصلية غير موجودة أو ملغاة"));
+      return;
+    }
+    if (!String(d.reason || "").trim()) {
+      toast(tr("اكتب سبب الإشعار"));
+      return;
+    }
+    if (docTotal(d) > invLeft(inv) + 0.004) {
+      toast(tr("الإشعار أكبر من الباقي من الفاتورة: ") + m2(invLeft(inv)));
+      return;
+    }
+  }
   if (!window.__docNo || !db) {
     toast("المستندات تحتاج الاتصال بقاعدة البيانات");
     return;
@@ -14765,6 +14976,14 @@ async function docSaveEd(quiet) {
   if (!docParty(d)) {
     toast(d.kind === "rv" ? "اكتب اسم الدافع (received from)" : "اكتب اسم العميل بالإنجليزية");
     return false;
+  }
+  // a locked document: only its stamps and PAID mark are sent changed; anything else stays as saved
+  if (docLocked(d) && S.docs[d.id]) {
+    const keep = ["stamp", "sign", "paidStamp", "paidDate"];
+    const base = JSON.parse(JSON.stringify(S.docs[d.id]));
+    keep.forEach((k) => (k in d ? (base[k] = d[k]) : delete base[k]));
+    Object.keys(d).forEach((k) => delete d[k]);
+    Object.assign(d, base);
   }
   try {
     await docPut(d);
@@ -14826,6 +15045,10 @@ app.addEventListener("input", (e) => {
     document.querySelectorAll("#doclist .docrow").forEach((r) => {
       r.hidden = !!q && !(r.dataset.k || "").includes(q);
     });
+    return;
+  }
+  if (t.id === "dc-voidwhy") {
+    S.docVoidWhy = t.value;
     return;
   }
   const d = S.docEd;
@@ -14969,9 +15192,24 @@ app.addEventListener("click", async (e) => {
     }
     S.busy = false;
     render();
+  } else if (a === "doccn") {
+    const inv = S.docEd;
+    if (!inv || !docLocked(inv)) return;
+    S.docEd = newCn(inv);
+    S.docTab = "cn";
+    S.docDirty = false;
+    S.lastDoc = null;
+    render();
+    window.scrollTo(0, 0);
   } else if (a === "docvoid") {
+    const why = String((document.getElementById("dc-voidwhy") || {}).value || "").trim();
+    if (S.docEd && S.docEd.kind !== "rv" && !why) {
+      toast(tr("اكتب سبب الإلغاء أولاً"));
+      return;
+    }
     if (!armTwice("docvoid", 5000)) return;
     const d = S.docEd;
+    if (why) d.voidReason = why;
     d.status = "void";
     d.voidAt = Date.now();
     d.voidBy = cuMe || "";
@@ -14979,6 +15217,7 @@ app.addEventListener("click", async (e) => {
       await docPut(d);
       S.docDirty = false;
       docLinkPay(d, false);
+      S.docVoidWhy = "";
       toast(tr("تم إلغاء المستند ") + d.no);
     } catch (err) {
       d.status = "issued";
@@ -14991,9 +15230,14 @@ app.addEventListener("click", async (e) => {
     render();
     if (S.docCntOpen) docLoadCounters();
   } else if (a === "doccntsave") {
-    const v = { rv: (document.getElementById("dc-rv") || {}).value, inv: (document.getElementById("dc-inv") || {}).value };
+    const v = {
+      rv: (document.getElementById("dc-rv") || {}).value,
+      inv: (document.getElementById("dc-inv") || {}).value,
+      cn: (document.getElementById("dc-cn") || {}).value,
+    };
     try {
-      for (const c of ["rv", "inv"]) {
+      for (const c of ["rv", "inv", "cn"]) {
+        if (c === "cn" && v.cn === undefined) continue;
         const x = parseInt(v[c], 10);
         if (!isFinite(x) || x < 0) {
           toast("اكتب رقماً صحيحاً");
@@ -16624,6 +16868,215 @@ function advDelBtn(x, empId) {
   const k = "cu" + x.id;
   return `<button class="xs ghost danger ${S.armed === k ? "armed" : ""}" data-act="payadvdel" data-id="${esc(x.id)}" data-emp="${esc(empId)}">🗑️ ${S.armed === k ? tr("تأكيد الحذف") : tr("حذف السلفة")}</button>`;
 }
+/* ---------- العملاء (Dec 2026): the client list, each client's sites, invoices, credit notes and balance ----------
+   Kept in the company settings (clients). A site belongs to a client by its clientId, else by the client's name written
+   on the site. Each site's received payments cover its invoices oldest first (after the credit notes on each). */
+const EMIRATES = ["Dubai", "Abu Dhabi", "Sharjah", "Ajman", "Umm Al Quwain", "Ras Al Khaimah", "Fujairah"];
+const clients = () => (S.settings.clients || []).filter((c) => c && c.id);
+const clKey = (t) => supKey(t);
+const clMatch = (c, name) => !!name && (supMatch(c.name, name) || (!!c.nameAr && supMatch(c.nameAr, name)));
+function clientOf(s) {
+  if (!s) return null;
+  const L = clients();
+  return L.find((c) => c.id === s.clientId) || (s.clientId ? null : L.find((c) => clMatch(c, s.client || s.owner))) || null;
+}
+const isInv = (d) => (d.kind === "tax" || d.kind === "prog") && d.status === "issued" && !!d.no;
+const isCn = (d) => d.kind === "cn" && d.status === "issued" && !!d.no;
+function docClient(d) {
+  const L = clients();
+  return L.find((c) => c.id === d.clientId) || clientOf(S.sites[d.siteId]) || L.find((c) => clMatch(c, d.to)) || null;
+}
+// what a credit note may still take off an invoice: its total less the credit notes already issued on it
+const cnOn = (inv) => Object.values(S.docs).filter((x) => isCn(x) && x.refId === inv.id);
+const invLeft = (inv) => r2(docTotal(inv) - cnOn(inv).reduce((a, x) => a + docTotal(x), 0));
+// one site's invoices, each with what its payments still leave on it (received covers the oldest first)
+function siteInvRows(s) {
+  const inv = Object.values(S.docs)
+    .filter((d) => isInv(d) && d.siteId === s.id)
+    .sort((a, b) => String(a.invoiceDate || "").localeCompare(String(b.invoiceDate || "")) || n(a.seq) - n(b.seq));
+  let left = payList(s).reduce((a, p) => a + n(p.amount), 0);
+  return inv.map((d) => {
+    const net = invLeft(d),
+      take = Math.max(0, Math.min(left, net));
+    left = r2(left - take);
+    return { d, net, paid: r2(take), rest: r2(net - take) };
+  });
+}
+const invSt = (r) => (r.net <= 0.004 ? "cn" : r.rest <= 0.004 ? "paid" : r.paid > 0 ? "part" : "open");
+const INVST = { paid: ["مدفوعة", "done"], part: ["مدفوعة جزئياً", "ex"], open: ["غير مدفوعة", "bad"], cn: ["أُلغيت بإشعار دائن", ""] };
+function clientCalc(c) {
+  const sites = Object.values(S.sites).filter((s) => clientOf(s) === c);
+  const ids = new Set(sites.map((s) => s.id));
+  const all = Object.values(S.docs);
+  const inv = all.filter((d) => isInv(d) && docClient(d) === c),
+    cns = all.filter((d) => isCn(d) && docClient(d) === c);
+  const rows = sites.flatMap(siteInvRows);
+  // invoices of this client not put on any of its sites: paid when they carry the PAID stamp
+  inv
+    .filter((d) => !ids.has(d.siteId))
+    .forEach((d) => {
+      const net = invLeft(d);
+      rows.push({ d, net, paid: d.paidStamp ? net : 0, rest: d.paidStamp ? 0 : net });
+    });
+  const sum = (L, f) => r2(L.reduce((a, x) => a + f(x), 0));
+  const contract = sum(sites, siteTotal),
+    invoiced = sum(inv, docTotal),
+    credited = sum(cns, docTotal),
+    received = sum(sites, (s) => payList(s).reduce((a, p) => a + n(p.amount), 0)),
+    owing = sum(rows, (r) => r.rest);
+  const ret = sum(sites, (s) => {
+    const m = schedule(s).find((x) => x.trigger === "ret");
+    return m ? m.left : 0;
+  });
+  rows.sort((a, b) => String(b.d.invoiceDate || "").localeCompare(String(a.d.invoiceDate || "")));
+  return {
+    sites,
+    rows,
+    cns,
+    contract,
+    invoiced,
+    credited,
+    received,
+    owing,
+    ret,
+    unbilled: r2(Math.max(0, contract - (invoiced - credited))),
+  };
+}
+const trnOk = (t) => /^\d{15}$/.test(String(t || "").replace(/\s/g, ""));
+function clientsView() {
+  const L = clients();
+  if (S.clEd) {
+    const c = L.find((x) => x.id === S.clEd);
+    if (c) return clientCard(c);
+    S.clEd = null;
+  }
+  const names = new Set(L.flatMap((c) => [clKey(c.name), clKey(c.nameAr)]).filter(Boolean));
+  const loose = [
+    ...new Set(
+      Object.values(S.sites)
+        .filter((s) => !clientOf(s))
+        .map((s) => String(s.client || s.owner || "").trim())
+        .filter((x) => x && !names.has(clKey(x))),
+    ),
+  ];
+  return `<button class="primary big" data-act="clnew">+ ${tr("عميل جديد")}</button>
+   ${loose.length ? `<div class="notice small" style="margin-top:10px"><span>${tr("أسماء عملاء في المواقع ليست في القائمة")}: <b class="num">${loose.length}</b></span><button data-act="climport">${tr("أضفها إلى القائمة")}</button></div>` : ""}
+   <div class="list" style="margin-top:10px">${
+     L.map((c) => {
+       const k = clientCalc(c);
+       return `<button class="entry docrow" data-act="clopen" data-id="${esc(c.id)}"><span class="docp"><b><bdi>${esc(c.name || c.nameAr || "—")}</bdi></b><span class="small muted">${trnOk(c.trn) ? "TRN ✓" : tr("بدون رقم ضريبي")}${c.emirate ? " · " + esc(c.emirate) : ""} · ${tr("المواقع")} <span class="num">${k.sites.length}</span></span></span><span class="docamt"><span class="small muted">${tr("المتبقي")}</span><b class="num ${k.owing > 0 ? "neg" : ""}">${m2(k.owing)}</b></span></button>`;
+     }).join("") || `<div class="empty">${tr("لا يوجد عملاء بعد.")}</div>`
+   }</div>`;
+}
+function clientCard(c) {
+  const k = clientCalc(c);
+  const f = (key, label, o = {}) =>
+    `<label${o.full ? ' class="full"' : ""}>${label}<input data-clf="${esc(c.id)}.${key}" ${o.ltr ? 'dir="ltr"' : ""} ${o.mode ? `inputmode="${o.mode}"` : ""} value="${esc(c[key] || "")}" placeholder="${esc(o.ph || "")}"></label>`;
+  const sites = Object.values(S.sites)
+    .filter((s) => !s.archived || clientOf(s) === c)
+    .sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")));
+  const box = (l, v, cls) => `<div class="${cls || ""}"><span class="muted small">${l}</span><b class="num">${m2(v)}</b></div>`;
+  const used = Object.values(S.docs).some((d) => (isInv(d) || isCn(d)) && docClient(d) === c);
+  return `<div class="row" style="justify-content:space-between"><button class="ghost" data-act="clback">${lang === "en" ? "←" : "→"} ${tr("كل العملاء")}</button>${trnOk(c.trn) ? `<span class="chip done">TRN ✓</span>` : c.trn ? `<span class="chip bad">${tr("الرقم الضريبي 15 رقماً")}</span>` : ""}</div>
+   <div class="grid2">${f("name", tr("الاسم (بالإنجليزية، كما في الفاتورة)"), { full: 1, ltr: 1 })}${f("nameAr", tr("الاسم بالعربية"), { full: 1 })}
+    ${f("trn", "TRN", { ltr: 1, mode: "numeric", ph: "100XXXXXXXXXXX3" })}<label>${tr("الإمارة")}<select data-clf="${esc(c.id)}.emirate"><option value="">—</option>${EMIRATES.map((e) => `<option ${c.emirate === e ? "selected" : ""}>${e}</option>`).join("")}</select></label>
+    ${f("addr", tr("العنوان"), { full: 1, ltr: 1 })}${f("phone", tr("الهاتف"), { ltr: 1, mode: "tel" })}${f("email", tr("البريد"), { ltr: 1, mode: "email" })}</div>
+   <h3>${tr("المواقع")}</h3><div class="list">${sites.map((s) => `<label class="dchk"><input type="checkbox" data-clsite="${esc(s.id)}" data-cl="${esc(c.id)}" ${clientOf(s) === c ? "checked" : ""}> <bdi>${esc(s.name || "")}</bdi>${s.client && clientOf(s) !== c ? ` <span class="small muted">(${esc(s.client)})</span>` : ""}</label>`).join("") || `<span class="small muted">${tr("لا توجد مواقع")}</span>`}</div>
+   <h3>${tr("الحساب")}</h3>
+   <div class="mini cumini">${box(tr("قيمة العقود"), k.contract)}${box(tr("ما فُوتر"), r2(k.invoiced - k.credited))}${box(tr("المستلم"), k.received)}${box(tr("المتبقي على العميل"), k.owing, "hl")}</div>
+   <p class="small muted" style="margin:8px 0 0">${tr("لم يُفوتر بعد من العقود")}: <b class="num">${m2(k.unbilled)}</b>${k.credited ? ` · ${tr("إشعارات دائنة")}: <b class="num">${m2(k.credited)}</b>` : ""}${k.ret ? ` · ${tr("محتجز عند العميل")}: <b class="num">${m2(k.ret)}</b>` : ""}</p>
+   <div class="list" style="margin-top:8px">${
+     k.rows
+       .map((r) => {
+         const [l, cls] = INVST[invSt(r)];
+         return `<button class="entry docrow" data-act="docopen" data-id="${esc(r.d.id)}"><span class="docno" dir="ltr">${esc(r.d.no)}</span><span class="docp"><b class="num">${m2(r.net)}</b><span class="small muted">${fmtDate(r.d.invoiceDate)}${S.sites[r.d.siteId] ? " · " + esc(S.sites[r.d.siteId].name) : ""}</span></span><span class="docamt"><span class="chip ${cls}">${tr(l)}${invSt(r) === "part" ? ` · ${tr("باقي")} <span class="num">${m2(r.rest)}</span>` : ""}</span></span></button>`;
+       })
+       .join("") || `<div class="empty">${tr("لا توجد فواتير لهذا العميل بعد.")}</div>`
+   }</div>
+   ${!used ? `<button class="ghost danger ${S.armed === "cldel" ? "armed" : ""}" data-act="cldel" data-id="${esc(c.id)}">${S.armed === "cldel" ? tr("تأكيد الحذف") : tr("حذف العميل")}</button>` : ""}`;
+}
+function clientNew(name) {
+  const c = { id: uid(), name: String(name || "").trim(), nameAr: "", trn: "", addr: "", emirate: "", phone: "", email: "" };
+  if (/[\u0600-\u06ff]/.test(c.name)) {
+    c.nameAr = c.name;
+    c.name = "";
+  }
+  S.settings.clients = [...clients(), c];
+  return c;
+}
+// fills a new document's client from the site's client (name as on the invoice, TRN)
+function docFillClient(d, s) {
+  const c = clientOf(s);
+  if (!c) return;
+  d.clientId = c.id;
+  const nm = c.name || c.nameAr || "";
+  if (d.kind === "rv") d.receivedFrom = nm || d.receivedFrom;
+  else {
+    d.to = nm || d.to;
+    if (d.kind !== "prog" && trnOk(c.trn)) {
+      d.hasTrn = true;
+      d.toTrn = String(c.trn).replace(/\s/g, "");
+    }
+  }
+}
+app.addEventListener("input", (e) => {
+  const t = e.target;
+  if (!t.dataset || !t.dataset.clf) return;
+  const [id, k] = t.dataset.clf.split(".");
+  const c = clients().find((x) => x.id === id);
+  if (!c) return;
+  c[k] = k === "trn" ? t.value.replace(/[^\d]/g, "").slice(0, 15) : t.value;
+  clearTimeout(timers._set);
+  timers._set = setTimeout(settingsSave, 600);
+  if (t.tagName === "SELECT") render();
+});
+app.addEventListener("change", (e) => {
+  const t = e.target;
+  if (t.dataset && t.dataset.clf && t.tagName === "INPUT") {
+    render(); // the TRN check and the list show the change once the field is left
+    return;
+  }
+  if (!t.dataset || !t.dataset.clsite) return;
+  const s = S.sites[t.dataset.clsite];
+  if (!s) return;
+  s.clientId = t.checked ? t.dataset.cl : "";
+  if (!t.checked && clientOf(s) && clientOf(s).id === t.dataset.cl) s.clientId = "-"; // unticked: no longer matched by name
+  save(s);
+  render();
+});
+app.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-act]");
+  if (!b || !/^cl/.test(b.dataset.act)) return;
+  const a = b.dataset.act;
+  if (a === "clnew") {
+    const c = clientNew("");
+    settingsSave();
+    S.clEd = c.id;
+  } else if (a === "clopen") S.clEd = b.dataset.id;
+  else if (a === "clback") S.clEd = null;
+  else if (a === "climport") {
+    const names = new Set(
+      clients()
+        .flatMap((c) => [clKey(c.name), clKey(c.nameAr)])
+        .filter(Boolean),
+    );
+    Object.values(S.sites).forEach((s) => {
+      const nm = String(s.client || s.owner || "").trim();
+      if (!nm || clientOf(s) || names.has(clKey(nm))) return;
+      names.add(clKey(nm));
+      clientNew(nm);
+    });
+    settingsSave();
+    toast(tr("✓ أُضيف العملاء. أكمل الرقم الضريبي والعنوان لكل عميل."));
+  } else if (a === "cldel") {
+    if (!armTwice("cldel")) return;
+    S.settings.clients = clients().filter((c) => c.id !== b.dataset.id);
+    settingsSave();
+    S.clEd = null;
+  } else return;
+  render();
+  window.scrollTo(0, 0);
+});
 /* ---------- سجل التعديلات (Dec 2026) ----------
    The server writes every insert, change and deletion of custody entries, documents and settings into audit_log
    (audit-setup.sql); only Hosham and GM can read it. «🕘 السجل» on an entry or a document shows its history:

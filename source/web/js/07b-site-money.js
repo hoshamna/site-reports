@@ -284,6 +284,41 @@ Object.assign(SITE_ACTS, {
     } // issued before «المستندات»: download it as it was
     else docOpen("tax", s, p);
   },
+  msinv: async ({ s, id }) => {
+    const sc = schedule(s),
+      i = sc.findIndex((x) => x.id === id),
+      m = sc[i];
+    if (!m) return;
+    const d = newDoc("tax", s, null),
+      R = retRate(s),
+      tot = baseTotal(s);
+    const desc =
+      m.trigger === "ret"
+        ? `Retention Release ${r2s(R * 100)}%`
+        : `${ORD[i] || "No. " + (i + 1)} Payment - ${n(m.pct)}% of ${m2(tot)}${R ? ` (less ${r2s(R * 100)}% retention)` : ""}`;
+    d.lines = [{ desc, amount: String(vatSplit(m.amt, 5).net) }];
+    d.msId = m.id;
+    S.docEd = d;
+    S.docTab = "tax";
+    S.docFrom = s.id;
+    S.docDirty = false;
+    S.lastDoc = null;
+    S.view = "docs";
+    render();
+    window.scrollTo(0, 0);
+  },
+  msinvopen: async ({ s, id }) => {
+    const d = msDoc(s, { id });
+    if (!d) return;
+    S.docEd = JSON.parse(JSON.stringify(d));
+    S.docTab = d.kind;
+    S.docFrom = s.id;
+    S.docDirty = false;
+    S.lastDoc = null;
+    S.view = "docs";
+    render();
+    window.scrollTo(0, 0);
+  },
   payrv: async ({ s, id }) => {
     const p = s.payments.find((x) => x.id === id);
     if (!p) return;

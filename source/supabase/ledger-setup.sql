@@ -259,10 +259,11 @@ begin
   if public.my_role() is distinct from 'admin' then raise exception 'not allowed' using errcode = '42501'; end if;
   with docs as (
     select round(coalesce((select sum(public.js_num(l -> 'amount')) from jsonb_array_elements(case when jsonb_typeof(data -> 'lines') = 'array' then data -> 'lines' else '[]' end) l), 0), 2) as sub,
-           public.js_num(data -> 'vat') as rate
+           public.js_num(data -> 'vat') as rate,
+           case when data ->> 'kind' = 'cn' then -1 else 1 end as sg   -- a credit note takes its amount off (Dec 2026)
       from public.docs
      where coalesce(data ->> 'kind', '') <> 'rv' and data ->> 'status' = 'issued' and coalesce(data ->> 'invoiceDate', '') between p_from and p_to),
-  dsales as (select sub as net, round(sub * rate / 100, 2) as vat, round(sub + round(sub * rate / 100, 2), 2) as gross from docs where round(sub * rate / 100, 2) <> 0),
+  dsales as (select sg * sub as net, sg * round(sub * rate / 100, 2) as vat, sg * round(sub + round(sub * rate / 100, 2), 2) as gross from docs where round(sub * rate / 100, 2) <> 0),
   pays as (
     select p -> 'invoice' as v, p ->> 'date' as pd
       from public.site_fin f, jsonb_array_elements(case when jsonb_typeof(f.data -> 'payments') = 'array' then f.data -> 'payments' else '[]' end) p

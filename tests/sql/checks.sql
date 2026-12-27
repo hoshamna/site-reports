@@ -113,6 +113,24 @@ select pg_temp.expect((select v from r where k = 'lower') = 'denied', 'the count
 select pg_temp.expect((select v from r where k = 'del') = 'denied' and (select v from r where k = 'a_docs') = '1', 'issued documents cannot be deleted');
 select pg_temp.expect((select v from r where k = 'b_no') = 'denied' and (select v from r where k = 'b_docs') = '0' and (select v from r where k = 'b_ins') = 'denied', 'a buyer cannot see, number or add documents');
 select pg_temp.expect((select v from r where k = 'e_cnt') = '0', 'an engineer cannot see the counters');
+-- issued invoices are locked (Dec 2026): only stamps, PAID, links and cancelling (with its reason); a credit-note counter
+insert into docs (id, data) values ('d3', '{"kind":"tax","counter":"inv","seq":600,"no":"INV/2026/600","status":"issued","to":"A","lines":[{"desc":"x","amount":100}],"vat":5}'),
+  ('d4', '{"kind":"rv","counter":"rv","seq":2000,"no":"02000","status":"issued","amount":50}');
+set role authenticated; set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+do $$ begin update docs set data = jsonb_set(data, '{lines,0,amount}', '90') where id = 'd3'; insert into r values ('lk_amt', 'allowed'); exception when others then insert into r values ('lk_amt', 'denied'); end $$;
+do $$ begin update docs set data = data || '{"to":"B"}' where id = 'd3'; insert into r values ('lk_to', 'allowed'); exception when others then insert into r values ('lk_to', 'denied'); end $$;
+do $$ begin update docs set data = data || '{"paidStamp":true,"paidDate":"2026-12-01","stamp":true}' where id = 'd3'; insert into r values ('lk_paid', 'allowed'); exception when others then insert into r values ('lk_paid', 'denied'); end $$;
+do $$ begin update docs set data = data || '{"status":"void","voidReason":"by mistake"}' where id = 'd3'; insert into r values ('lk_void', 'allowed'); exception when others then insert into r values ('lk_void', 'denied'); end $$;
+do $$ begin update docs set data = data || '{"status":"issued"}' where id = 'd3'; insert into r values ('lk_back', 'allowed'); exception when others then insert into r values ('lk_back', 'denied'); end $$;
+do $$ begin update docs set data = data || '{"amount":60}' where id = 'd4'; insert into r values ('lk_rv', 'allowed'); exception when others then insert into r values ('lk_rv', 'denied'); end $$;
+insert into r select 'cn1', public.next_doc_no('cn')::text;
+reset role; reset request.jwt.claim.sub;
+select pg_temp.expect((select v from r where k = 'lk_amt') = 'denied' and (select v from r where k = 'lk_to') = 'denied', 'an issued invoice''s amounts and client cannot change');
+select pg_temp.expect((select v from r where k = 'lk_paid') = 'allowed' and (select v from r where k = 'lk_void') = 'allowed', 'an issued invoice may take the PAID stamp, and be cancelled');
+select pg_temp.expect((select v from r where k = 'lk_back') = 'denied', 'a cancelled invoice stays cancelled');
+select pg_temp.expect((select v from r where k = 'lk_rv') = 'allowed', 'a receipt voucher is not locked');
+select pg_temp.expect((select v from r where k = 'cn1') = '1', 'credit notes have their own numbers from 1');
+delete from docs where id in ('d3', 'd4');
 do $$ begin perform public.make_backup('auto'); end $$;
 select pg_temp.expect((select data->'docs' ? 'd1' from backups order by id desc limit 1), 'the daily backup includes the documents');
 

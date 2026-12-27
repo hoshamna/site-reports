@@ -55,10 +55,13 @@ test("tax and progress invoices share one counter; a cancelled document keeps it
   let all = await docs(app);
   assert.deepEqual(all.map((x) => [x.kind, x.no]), [["tax", `${P}/${y}/438`], ["prog", `${P}/${y}/439`]]);
   assert.doesNotMatch(await page.textContent("#docprev"), /TRN/, "a progress invoice shows no TRN");
-  // cancel it: the number stays used
+  // cancel it: a reason is asked first, and the number stays used
+  await page.click('[data-act="docvoid"]'); await page.waitForTimeout(100);
+  assert.equal((await docs(app))[1].status, "issued", "no reason: not cancelled");
+  await page.fill("#dc-voidwhy", "Issued by mistake");
   await page.click('[data-act="docvoid"]'); await page.click('[data-act="docvoid"]'); await page.waitForTimeout(300);
   all = await docs(app);
-  assert.equal(all[1].status, "void");
+  assert.equal(all[1].status, "void"); assert.equal(all[1].voidReason, "Issued by mistake");
   assert.match(await page.textContent("#docprev"), /CANCELLED/);
   await page.click('[data-act="docback"]'); await page.click('[data-act="doctab"][data-k="tax"]'); await page.click('[data-act="docnew"]');
   await fill(page, "to", "Next Client"); await page.fill('[data-dl="0"][data-lf="amount"]', "100");

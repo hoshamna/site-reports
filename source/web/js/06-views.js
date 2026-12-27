@@ -755,7 +755,18 @@ function tSubs(s) {
     cnt = (f) => L.filter(f).length,
     late = L.filter(subLate),
     sel = (opts, v) => opts.map(([k, l]) => `<option value="${k}" ${v === k ? "selected" : ""}>${tr(l)}</option>`).join(""),
-    chip = (x) => (x.status === "ok" ? "done" : x.status === "okc" ? "ex" : x.status === "rej" ? "bad" : x.status === "sub" ? (subLate(x) ? "bad" : "ex") : "");
+    chip = (x) =>
+      x.status === "ok"
+        ? "done"
+        : x.status === "okc"
+          ? "ex"
+          : x.status === "rej"
+            ? "bad"
+            : x.status === "sub"
+              ? subLate(x)
+                ? "bad"
+                : "ex"
+              : "";
   return `<div class="panel"><div class="row" style="justify-content:space-between"><h2>${tr("سجل الاعتمادات")}</h2><span class="small muted">${tr("الشوب درويننق والعينات المقدمة للاستشاري")}</span></div>
    ${
      L.length
@@ -836,7 +847,9 @@ function tIssues(s) {
       : `<div class="empty">${f === "snag" ? "لا توجد ملاحظات تسليم." : "لا توجد مشاكل فنية مسجّلة."}</div>`
   }
   <div class="row"><button class="primary" data-act="newiss">+ مشكلة فنية</button><button class="primary" data-act="newsnag">+ ملاحظة تسليم</button>${
-    snags.length ? `<button class="${S.busy === "snag" ? "busy" : ""}" data-act="pdf" data-kind="snag" ${S.busy ? "disabled" : ""}>📄 ${S.busy === "snag" ? "جارٍ التجهيز…" : "تقرير التسليم PDF"}</button>` : ""
+    snags.length
+      ? `<button class="${S.busy === "snag" ? "busy" : ""}" data-act="pdf" data-kind="snag" ${S.busy ? "disabled" : ""}>📄 ${S.busy === "snag" ? "جارٍ التجهيز…" : "تقرير التسليم PDF"}</button>`
+      : ""
   }</div></div>`;
 }
 function tItems(s) {
@@ -876,6 +889,17 @@ function payMethodBtns() {
   <button class="repbtn" data-act="scanpay" data-m="transfer"><span class="qic">🖼️</span><span><b>تحويل بنكي من المعرض</b><br><span class="small muted">اختر لقطة شاشة التحويل من الجوال</span></span></button>
   <button class="repbtn" data-act="addpay" data-m="cash"><span class="qic">💵</span><span><b>نقداً (كاش)</b><br><span class="small muted">اكتب المبلغ فقط</span></span></button></div>`;
 }
+// an instalment's tax invoice (Dec 2026): issued from the schedule; once issued its number shows on the instalment
+const msDoc = (s, m) => Object.values(S.docs || {}).find((d) => isInv(d) && d.siteId === s.id && d.msId === m.id) || null;
+function msInvBtn(s, m) {
+  if (!isAdmin() || !(m.amt > 0)) return "";
+  const d = msDoc(s, m);
+  if (d)
+    return `<div class="full row"><button class="ghost small" data-act="msinvopen" data-id="${esc(m.id)}">🧾 <bdi dir="ltr">${esc(d.no)}</bdi></button></div>`;
+  return m.due && m.left > 0
+    ? `<div class="full row"><button class="small" data-act="msinv" data-id="${esc(m.id)}">🧾 ${tr("فاتورة هذه الدفعة")}</button></div>`
+    : "";
+}
 function scheduleHtml(s) {
   const sc = schedule(s);
   const sum = (s.schedule || []).reduce((a, m) => a + n(m.pct), 0);
@@ -888,7 +912,7 @@ function scheduleHtml(s) {
             const [lbl, cls] = SCST[m.st];
             if (m.trigger === "ret")
               return `<div class="entry sched ret ${cls === "bad" ? "due" : ""}"><div class="full row" style="justify-content:space-between"><b><span class="num">${i + 1}.</span> ${esc(m.name)}</b><span class="chip ${cls === "done" ? "done" : cls === "bad" ? "bad" : cls === "muted" ? "" : "ex"}">${lbl}</span></div>
-    <p class="full small" style="margin:0">المبلغ <b class="num">${money(m.amt)}</b> — المدفوع <b class="num">${money(m.paid)}</b> — الباقي <b class="num">${money(m.left)}</b> · <span class="muted">${retLabel(s)}</span></p></div>`;
+    <p class="full small" style="margin:0">المبلغ <b class="num">${money(m.amt)}</b> — المدفوع <b class="num">${money(m.paid)}</b> — الباقي <b class="num">${money(m.left)}</b> · <span class="muted">${retLabel(s)}</span></p>${msInvBtn(s, m)}</div>`;
             return `<div class="entry sched ${cls === "bad" ? "due" : ""}">
     <div class="full row" style="justify-content:space-between"><b><span class="num">${i + 1}.</span> ${U(m.name || "دفعة")}</b><span class="chip ${cls === "done" ? "done" : cls === "bad" ? "bad" : cls === "muted" ? "" : "ex"}">${lbl}</span></div>
     <label>اسم الدفعة<input id="sc-${m.id}-n" data-sc="${i}.name" value="${esc(m.name || "")}"></label>
@@ -904,6 +928,7 @@ function scheduleHtml(s) {
     <div class="full"><div class="small row" style="justify-content:space-between"><span>المبلغ <b class="num">${money(m.amt)}</b> — المدفوع <b class="num">${money(m.paid)}</b> — الباقي <b class="num">${money(m.left)}</b></span>
       ${m.trigger !== "sign" && m.trigger !== "handover" ? `<span class="muted">الشرط <span class="num">${m.prog}%</span></span>` : ""}</div>
       <div class="bar"><i style="width:${m.amt ? Math.round((m.paid / m.amt) * 100) : 0}%;background:var(--good)"></i></div></div>
+    ${msInvBtn(s, m)}
     <div class="full"><button class="ghost danger small ${S.armed === m.id ? "armed" : ""}" data-act="delsc" data-id="${m.id}">${S.armed === m.id ? "تأكيد الحذف" : "حذف"}</button></div></div>`;
           })
           .join("")}</div>`
@@ -917,7 +942,8 @@ function ipcHtml(s) {
   const I = ipcCalc(s),
     R = I.R,
     last = (s.ipcs || []).slice(-1)[0];
-  const line = (l, v, st) => `<div class="row" style="justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)${st ? ";" + st : ""}"><span>${l}</span><span class="num">${v}</span></div>`;
+  const line = (l, v, st) =>
+    `<div class="row" style="justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)${st ? ";" + st : ""}"><span>${l}</span><span class="num">${v}</span></div>`;
   return `<div class="panel"><h2>${tr("المحتجز والمستخلص")}</h2>
    <p class="small muted" style="margin:0">${tr("إذا كان العميل يحتجز نسبة من كل دفعة حتى نهاية الصيانة، اكتبها هنا: تُخصم من كل دفعة وتظهر دفعة أخيرة باسم «المحتجز» تستحق بعد انتهاء الصيانة. اتركها 0 إذا لا يوجد محتجز.")}</p>
    <div class="grid2" style="grid-template-columns:repeat(3,minmax(0,1fr))">
@@ -941,7 +967,9 @@ function ipcHtml(s) {
 function extrasHtml(s) {
   const E = extrasCalc(s);
   return `<div class="panel"><div class="row" style="justify-content:space-between"><h2>${tr("الإضافات")}</h2>${
-    E.rows.length ? `<span class="small">${tr("المعتمدة")} <b class="num">${money(E.okSum)}</b>${E.waitSum ? ` · ${tr("بانتظار الموافقة")} <b class="num">${money(E.waitSum)}</b>` : ""}</span>` : ""
+    E.rows.length
+      ? `<span class="small">${tr("المعتمدة")} <b class="num">${money(E.okSum)}</b>${E.waitSum ? ` · ${tr("بانتظار الموافقة")} <b class="num">${money(E.waitSum)}</b>` : ""}</span>`
+      : ""
   }</div>
    <p class="small muted" style="margin:0">${tr("أعمال أو مبالغ أُضيفت بعد عرض السعر. المعتمدة من العميل تُضاف إلى قيمة المشروع وتُستحق كاملة؛ التي بانتظار الموافقة تبقى خارج المطلوب.")}</p>
    ${
@@ -1019,7 +1047,9 @@ function scopesHtml(s) {
       })
       .join("")}
     <div class="full row" style="flex-wrap:wrap;gap:6px"><button class="small" data-act="addsms" data-i="${i}">+ ${tr("دفعة")}</button>${
-      r.ms.length ? "" : `<button class="small" data-act="smstpl" data-i="${i}" data-t="30,40,30">30 / 40 / 30</button><button class="small" data-act="smstpl" data-i="${i}" data-t="50,50">50 / 50</button><button class="small" data-act="smstpl" data-i="${i}" data-t="25,25,25,25">4 × 25</button>`
+      r.ms.length
+        ? ""
+        : `<button class="small" data-act="smstpl" data-i="${i}" data-t="30,40,30">30 / 40 / 30</button><button class="small" data-act="smstpl" data-i="${i}" data-t="50,50">50 / 50</button><button class="small" data-act="smstpl" data-i="${i}" data-t="25,25,25,25">4 × 25</button>`
     }</div>
     <div class="full"><button class="ghost danger small ${S.armed === sc.id ? "armed" : ""}" data-act="delscope" data-id="${sc.id}">${S.armed === sc.id ? tr(r.pays.length ? "تأكيد — دفعاته تصبح غير موزعة" : "تأكيد الحذف") : tr("حذف العمل")}</button></div></div>`;
      })
@@ -1122,7 +1152,9 @@ function tMoney(s) {
     ${pf(i, "date", "التاريخ", p.date, "date")}${pf(i, "amount", "المبلغ (درهم)", p.amount, "number")}
     ${
       payTargets(s).length
-        ? `<label class="full">${tr("هذه الدفعة لأي عمل؟")}<select id="p-${i}-scope" data-p="${i}.scope"><option value="" ${!p.scope || !payTargets(s).some(([k]) => k === p.scope) ? "selected" : ""}>${tr(hasScopes(s) ? "— غير موزعة —" : "— العقد —")}</option>${payTargets(s)
+        ? `<label class="full">${tr("هذه الدفعة لأي عمل؟")}<select id="p-${i}-scope" data-p="${i}.scope"><option value="" ${!p.scope || !payTargets(s).some(([k]) => k === p.scope) ? "selected" : ""}>${tr(hasScopes(s) ? "— غير موزعة —" : "— العقد —")}</option>${payTargets(
+            s,
+          )
             .map(([k, l]) => `<option value="${esc(k)}" ${p.scope === k ? "selected" : ""}>${esc(l)}</option>`)
             .join("")}</select></label>`
         : ""

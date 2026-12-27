@@ -110,7 +110,15 @@ function clientCard(c) {
   return `<div class="row" style="justify-content:space-between"><button class="ghost" data-act="clback">${lang === "en" ? "←" : "→"} ${tr("كل العملاء")}</button>${trnOk(c.trn) ? `<span class="chip done">TRN ✓</span>` : c.trn ? `<span class="chip bad">${tr("الرقم الضريبي 15 رقماً")}</span>` : ""}</div>
    <div class="grid2">${f("name", tr("الاسم (بالإنجليزية، كما في الفاتورة)"), { full: 1, ltr: 1 })}${f("nameAr", tr("الاسم بالعربية"), { full: 1 })}
     ${f("trn", "TRN", { ltr: 1, mode: "numeric", ph: "100XXXXXXXXXXX3" })}<label>${tr("الإمارة")}<select data-clf="${esc(c.id)}.emirate"><option value="">—</option>${EMIRATES.map((e) => `<option ${c.emirate === e ? "selected" : ""}>${e}</option>`).join("")}</select></label>
-    ${f("addr", tr("العنوان"), { full: 1, ltr: 1 })}${f("phone", tr("الهاتف"), { ltr: 1, mode: "tel" })}${f("email", tr("البريد"), { ltr: 1, mode: "email" })}</div>
+    ${f("addr", tr("العنوان"), { full: 1, ltr: 1 })}${f("city", tr("المدينة"), { ltr: 1, ph: c.emirate || "Dubai" })}${f("phone", tr("الهاتف"), { ltr: 1, mode: "tel" })}${f("email", tr("البريد"), { ltr: 1, mode: "email" })}
+    <label>${tr("نوع التسجيل")}<select data-clf="${esc(c.id)}.regType">${[
+      ["TL", tr("رخصة تجارية")],
+      ["EID", tr("هوية إماراتية")],
+      ["PAS", tr("جواز سفر")],
+    ]
+      .map(([v, l]) => `<option value="${v}" ${(c.regType || "TL") === v ? "selected" : ""}>${l}</option>`)
+      .join("")}</select></label>
+    ${f("regNo", tr("رقم الرخصة / الهوية"), { ltr: 1 })}${(c.regType || "TL") === "TL" ? f("regAuth", tr("جهة إصدار الرخصة"), { ltr: 1, ph: "Dubai Economy and Tourism" }) : ""}</div>
    <h3>${tr("المواقع")}</h3><div class="list">${sites.map((s) => `<label class="dchk"><input type="checkbox" data-clsite="${esc(s.id)}" data-cl="${esc(c.id)}" ${clientOf(s) === c ? "checked" : ""}> <bdi>${esc(s.name || "")}</bdi>${s.client && clientOf(s) !== c ? ` <span class="small muted">(${esc(s.client)})</span>` : ""}</label>`).join("") || `<span class="small muted">${tr("لا توجد مواقع")}</span>`}</div>
    <h3>${tr("الحساب")}</h3>
    <div class="mini cumini">${box(tr("قيمة العقود"), k.contract)}${box(tr("ما فُوتر"), r2(k.invoiced - k.credited))}${box(tr("المستلم"), k.received)}${box(tr("المتبقي على العميل"), k.owing, "hl")}</div>

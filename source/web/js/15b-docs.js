@@ -129,6 +129,7 @@ function newCn(inv) {
     project: inv.project || "",
     quotation: inv.quotation || "",
     reason: "",
+    reasonCode: "DL8.61.1.C",
     lines: [{ desc: "", amount: "" }],
     vat: n(inv.vat),
     deduct: false,
@@ -241,7 +242,7 @@ function docsView() {
    <input type="search" id="doc-q" placeholder="بحث بالرقم أو الاسم أو المشروع" value="${esc(S.docQ || "")}" style="margin-top:10px">
    <div class="list" id="doclist">${docList(k).map(docRow).join("") || `<div class="empty">لا توجد مستندات بعد.</div>`}</div>`
    }</div>
-   ${k === "cl" ? "" : docCountersPanel()}`
+   ${k === "cl" ? "" : docCountersPanel() + einvPanel()}`
   );
 }
 function docRow(d) {
@@ -335,6 +336,7 @@ function docEditor() {
        : `${!docLocked(d) || S.docDirty ? `<button class="primary big" data-act="docsave">💾 ${docLocked(d) ? tr("حفظ الأختام") : "حفظ التعديلات"}</button>` : ""}${(k === "tax" || k === "prog") && !voided && invLeft(d) > 0 ? `<button class="big" data-act="doccn">↩️ ${tr("إشعار دائن")}</button>` : ""}<button class="big ${S.busy === "docpdf" ? "busy" : ""}" data-act="docpdf">${S.busy === "docpdf" ? "جارٍ التجهيز…" : "⬇️ تنزيل PDF"}</button>`
    }</div>
    ${S.lastDoc === d.id ? `<div class="notice small"><b>${window.__ios ? "✓ الملف جاهز." : "✓ تم حفظ الملف في التنزيلات."}</b> أرسله للعميل بزر «مشاركة»، أو من الواتساب: 📎 ثم «مستند».</div>${window.__lastFile ? `<div class="row">${navigator.canShare ? `<button class="primary big" data-act="sharefile">📤 مشاركة (واتساب…)</button>` : ""}<button class="big" data-act="dlagain">${window.__ios ? "📥 حفظ في الملفات / فتح" : "⬇️ تحميل مرة أخرى"}</button></div>` : ""}` : ""}
+   ${einvBox(d)}
    ${issued ? `<div class="row">${auditBtn("docs", d.id)}</div>${auditBox("docs", d.id)}` : ""}
    ${issued && !voided && k !== "rv" ? `<label>${tr("سبب الإلغاء")}<input id="dc-voidwhy" value="${esc(S.docVoidWhy || "")}" placeholder="${tr("مثلاً: صدرت بالخطأ لعميل آخر")}"></label>` : ""}
    ${issued && !voided ? `<button class="ghost danger ${S.armed === "docvoid" ? "armed" : ""}" data-act="docvoid">${S.armed === "docvoid" ? "اضغط مرة أخرى لتأكيد الإلغاء" : "🚫 إلغاء المستند (يبقى رقمه محفوظاً)"}</button>` : ""}
@@ -357,7 +359,7 @@ function cnBody(d, f, chk) {
     max = inv ? invLeft(inv) : 0,
     c = docCalc(d);
   return `<div class="notice small"><span>${tr("على الفاتورة")} <b dir="ltr">${esc(d.refNo || "")}</b> · ${tr("الباقي منها")} <b class="num">${m2(max)}</b> · ${tr("الضريبة")} <span class="num">${n(d.vat)}%</span></span></div>
-   <div class="grid2">${f("invoiceDate", "Date", { type: "date" })}${f("reason", tr("سبب الإشعار (بالإنجليزية)"), { full: 1, ph: "e.g. Discount agreed on 2 returned windows" })}</div>
+   <div class="grid2">${f("invoiceDate", "Date", { type: "date" })}<label>${tr("نوع السبب")}<select data-dx="reasonCode">${CN_WHY.map(([v, l]) => `<option value="${v}" ${(d.reasonCode || "DL8.61.1.C") === v ? "selected" : ""}>${tr(l)}</option>`).join("")}</select></label>${f("reason", tr("سبب الإشعار (بالإنجليزية)"), { full: 1, ph: "e.g. Discount agreed on 2 returned windows" })}</div>
    <h3>${tr("المبلغ المخصوم (قبل الضريبة)")}</h3>
    ${(d.lines || []).map((l, i) => `<div class="dline"><textarea data-dl="${i}" data-lf="desc" dir="ltr" rows="2" placeholder="e.g. Discount on 2 windows">${esc(l.desc)}</textarea><input data-dl="${i}" data-lf="amount" type="number" inputmode="decimal" dir="ltr" value="${esc(l.amount)}" placeholder="0.00" aria-label="المبلغ قبل الضريبة"><button class="ghost" data-act="dlinedel" data-i="${i}" aria-label="حذف البند">✕</button></div>`).join("")}
    <button data-act="dlineadd">+ بند</button>
@@ -637,9 +639,16 @@ app.addEventListener("change", (e) => {
       const who = s.client || s.owner || "",
         proj = s.location || s.name || "";
       if (d.kind === "rv") {
-        if (was(d.receivedFrom)) d.receivedFrom = who;
+        if (was(d.receivedFrom)) {
+          d.receivedFrom = who;
+          docFillClient(d, s);
+        }
       } else {
-        if (was(d.to)) d.to = who;
+        if (was(d.to) || (old && clientOf(old) && d.to === (clientOf(old).name || clientOf(old).nameAr))) {
+          d.to = who;
+          d.clientId = "";
+          docFillClient(d, s);
+        }
         if (was(d.project)) d.project = proj;
         if (was(d.quotation)) d.quotation = s.quoteNo || "";
       }

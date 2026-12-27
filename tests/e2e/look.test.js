@@ -24,7 +24,11 @@ test("bottom bar, settings, theme, filters and search", async (t) => {
   await page.click('[data-act="sfilt"][data-k="all"]');
   await page.fill("#site-q", "سالم");
   assert.deepEqual(await page.$$eval(".scard:not([hidden])", (c) => c.map((x) => x.dataset.id)), ["s2"], "search matches the engineer");
-  await page.fill("#site-q", "zzz");
+  // a late redraw (data arriving) can replace the search box while it is filled: type again until the app has it
+  for (let i = 0; i < 5; i++) {
+    await page.fill("#site-q", "zzz");
+    if (await page.waitForFunction(() => __T.S.q === "zzz", null, { timeout: 1000 }).then(() => true, () => false)) break;
+  }
   await page.waitForSelector(".qmiss", { state: "visible", timeout: 5000 }); assert.ok(await page.isVisible(".qmiss"), "nothing found message");
   await page.fill("#site-q", "");
 

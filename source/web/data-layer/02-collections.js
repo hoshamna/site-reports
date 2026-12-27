@@ -1,5 +1,22 @@
 // ---- collections: cache + realtime (sites = sites + site_fin) ----
-const FIN = ["total", "payments", "purchases", "labor", "otherCosts", "quotes", "quoteNo", "schedule", "scopes", "extras", "retPct", "maintMonths", "handoverDate", "ipcs", "dueSeen", "purMap"];
+const FIN = [
+  "total",
+  "payments",
+  "purchases",
+  "labor",
+  "otherCosts",
+  "quotes",
+  "quoteNo",
+  "schedule",
+  "scopes",
+  "extras",
+  "retPct",
+  "maintMonths",
+  "handoverDate",
+  "ipcs",
+  "dueSeen",
+  "purMap",
+];
 const tables = {};
 /* Every row of a table, page after page (Dec 2026 review): the server answers at most 1000 rows to one request and does
    not say when there are more, so a single request would silently drop rows past the thousandth (wrong balances). Pages
@@ -65,10 +82,7 @@ function table(name) {
       const gen = (t.gen = (t.gen || 0) + 1),
         adm = isAdmin();
       if (name === "sites")
-        t.loaded = Promise.all([
-          selectAll("sites"),
-          adm ? selectAll("site_fin") : Promise.resolve({ data: [] }),
-        ]).then(([a, b]) => {
+        t.loaded = Promise.all([selectAll("sites"), adm ? selectAll("site_fin") : Promise.resolve({ data: [] })]).then(([a, b]) => {
           if (a.error) throw err(a.error);
           if (b.error) throw err(b.error);
           if (gen !== t.gen) return;
@@ -84,13 +98,13 @@ function table(name) {
         });
       else
         t.loaded = selectAll(name).then(({ data, error }) => {
-            if (error) throw err(error);
-            if (gen !== t.gen) return;
-            t.rows.clear();
-            (data || []).forEach((r) => t.rows.set(r.id, r.data));
-            t.at = Date.now();
-            t.emit();
-          });
+          if (error) throw err(error);
+          if (gen !== t.gen) return;
+          t.rows.clear();
+          (data || []).forEach((r) => t.rows.set(r.id, r.data));
+          t.at = Date.now();
+          t.emit();
+        });
       t.loaded.catch(() => {
         t.loaded = null;
       });
@@ -236,15 +250,17 @@ const db = {
         if (VERSIONED.has(name)) {
           const key = name + "/" + id,
             prev = chainV.get(key) || Promise.resolve();
-          const run = prev.catch(() => {}).then(async () => {
-            const force = !!body.vForce;
-            const v0 = Math.max(verNum(body.v), ownV.get(key) || 0);
-            const data = { ...body, v0: force ? "force" : v0 };
-            delete data.vForce;
-            const { error } = await sb.from(name).upsert({ id, data, updated_at: now() });
-            if (error) throw err(error);
-            ownV.set(key, (force ? verNum(body.v) : v0) + 1);
-          });
+          const run = prev
+            .catch(() => {})
+            .then(async () => {
+              const force = !!body.vForce;
+              const v0 = Math.max(verNum(body.v), ownV.get(key) || 0);
+              const data = { ...body, v0: force ? "force" : v0 };
+              delete data.vForce;
+              const { error } = await sb.from(name).upsert({ id, data, updated_at: now() });
+              if (error) throw err(error);
+              ownV.set(key, (force ? verNum(body.v) : v0) + 1);
+            });
           chainV.set(key, run);
           return run;
         }
@@ -310,7 +326,11 @@ window.__vo = {
     const since = new Date(Date.now() - 120 * 864e5).toISOString();
     const [v, u] = await Promise.all([
       sb.from("vo_links").select("site_id,extra_id,answer,answered_by,answered_at").not("answer", "is", null).gte("answered_at", since),
-      sb.from("sub_links").select("site_id,sub_id,rev,code,answered_by,answered_at,note,file_id").not("code", "is", null).gte("answered_at", since),
+      sb
+        .from("sub_links")
+        .select("site_id,sub_id,rev,code,answered_by,answered_at,note,file_id")
+        .not("code", "is", null)
+        .gte("answered_at", since),
     ]);
     return { vo: v.error ? [] : v.data || [], sub: u.error ? [] : u.data || [] };
   },
@@ -322,6 +342,22 @@ window.__vo = {
   },
 };
 
+// VAT quarters locked after the return is filed (accountant-setup.sql): the list, lock and reopen (Hesham and GM)
+window.__vatLocks = {
+  list: async () => {
+    const { data, error } = await sb.rpc("vat_locks_list");
+    if (error) throw err(error);
+    return data || [];
+  },
+  lock: async (key, from, to) => {
+    const { error } = await sb.rpc("lock_vat_quarter", { p_key: key, p_from: from, p_to: to });
+    if (error) throw err(error);
+  },
+  reopen: async (key, reason) => {
+    const { error } = await sb.rpc("reopen_vat_quarter", { p_key: key, p_reason: reason });
+    if (error) throw err(error);
+  },
+};
 // document numbers come from the database (one counter, locked while taken), never from the phone
 window.__docNo = {
   next: async (counter) => {
@@ -362,7 +398,13 @@ window.__appStale = async () => {
 window.__logError = async (e) => {
   try {
     if (!A.session) return;
-    await sb.from("app_errors").insert({ msg: String(e.msg || "").slice(0, 500), stack: String(e.stack || "").slice(0, 2000), place: String(e.place || "").slice(0, 200), ua: navigator.userAgent.slice(0, 200), appv: window.__APPV });
+    await sb.from("app_errors").insert({
+      msg: String(e.msg || "").slice(0, 500),
+      stack: String(e.stack || "").slice(0, 2000),
+      place: String(e.place || "").slice(0, 200),
+      ua: navigator.userAgent.slice(0, 200),
+      appv: window.__APPV,
+    });
   } catch (x) {}
 };
 window.__errors = async () => {

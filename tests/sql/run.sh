@@ -36,6 +36,8 @@ run -f "$SB/vo-setup.sql"
 run -f "$SB/vo-setup.sql"   # must be safe to run twice
 run -f "$SB/perms-setup.sql"
 run -f "$SB/perms-setup.sql"   # must be safe to run twice
+run -f "$SB/accountant-setup.sql"
+run -f "$SB/accountant-setup.sql"   # must be safe to run twice
 psql -q -v ON_ERROR_STOP=1 -d "$DB" -f checks.sql 2>&1 | sed -n -e 's/^.*NOTICE:  //p' -e 's/^.*ERROR:  /❌ /p'; [ "${PIPESTATUS[0]}" -eq 0 ] || exit 1
 # instalments: the server's adv_due must give what the app's advSched gives, case by case (tests/fixtures/advance-schedule.json)
 python3 -c '

@@ -14,14 +14,20 @@ function pplView() {
         T = payTotals(m);
       sub = `<span class="pt-s small muted">${esc(m)}</span>${T.rows.length ? `<b class="pt-v num" style="color:var(--good)">${money(T.allT)} ${tr("درهم")}</b>` : ""}`;
     } catch (e) {}
-    tiles.push(`<button class="ppltile" data-act="payopen"><span class="pt-ic pt-pay">${PPL_IC.pay}</span><b class="pt-t">${tr("المرتبات")}</b>${sub}</button>`);
+    tiles.push(
+      `<button class="ppltile" data-act="payopen"><span class="pt-ic pt-pay">${PPL_IC.pay}</span><b class="pt-t">${tr("المرتبات")}</b>${sub}</button>`,
+    );
   }
   if (hasPerm("docs")) {
     const D = S.edLoaded ? edDue() : [],
       red = D.filter((x) => x.days < 30).length;
     tiles.push(
       `<button class="ppltile" data-act="edopen">${D.length ? `<span class="pt-badge ${red ? "" : "warn"} num">${D.length}</span>` : ""}<span class="pt-ic pt-docs">${PPL_IC.docs}</span><b class="pt-t">${tr("وثائق العاملين")}</b><span class="pt-s small muted">${tr("هوية، جواز، إقامة")}</span>${
-        D.length ? `<b class="pt-v small" style="color:var(${red ? "--bad" : "--warn"})">${D.length} ${tr("تنتهي قريباً")}</b>` : S.edLoaded ? `<b class="pt-v small" style="color:var(--good)">✓ ${tr("كلها سليمة")}</b>` : ""
+        D.length
+          ? `<b class="pt-v small" style="color:var(${red ? "--bad" : "--warn"})">${D.length} ${tr("تنتهي قريباً")}</b>`
+          : S.edLoaded
+            ? `<b class="pt-v small" style="color:var(--good)">✓ ${tr("كلها سليمة")}</b>`
+            : ""
       }</button>`,
     );
   }
@@ -156,7 +162,8 @@ app.addEventListener("input", (e) => {
   if (t.id === "adv-emp") S.advEmp = t.value;
   const p = document.getElementById("adv-prev");
   if (p) p.innerHTML = advPreview();
-  if (t.id === "adv-n") document.querySelectorAll('[data-act="payadvn"]').forEach((x) => x.classList.toggle("primary", x.dataset.n === String(t.value)));
+  if (t.id === "adv-n")
+    document.querySelectorAll('[data-act="payadvn"]').forEach((x) => x.classList.toggle("primary", x.dataset.n === String(t.value)));
 });
 app.addEventListener("change", (e) => {
   if (e.target && e.target.id === "adv-emp") S.advEmp = e.target.value;

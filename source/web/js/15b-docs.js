@@ -475,6 +475,20 @@ async function docIssue() {
     toast(d.kind === "rv" ? "اكتب المبلغ" : "اكتب مبلغ البند");
     return;
   }
+  // dates (Dec 2026): none in the future, none inside a locked VAT quarter (the server refuses both); an old one is confirmed
+  const dd = docDate(d);
+  if (dayFuture(dd)) {
+    toast(tr("التاريخ في المستقبل. اكتب التاريخ الفعلي."));
+    return;
+  }
+  if (d.kind !== "rv" && lockOf(dd)) {
+    toast(tr("هذا التاريخ داخل ربع ضريبي مقفل. اختر تاريخاً في الفترة المفتوحة."));
+    return;
+  }
+  if (dayOld(dd) && !armTwice("docold", 6000)) {
+    toast(tr("التاريخ أقدم من 30 يوماً. اضغط «إصدار» مرة أخرى للتأكيد."));
+    return;
+  }
   if (d.kind === "cn") {
     const inv = S.docs[d.refId];
     if (!inv || inv.status !== "issued") {
@@ -524,6 +538,10 @@ async function docSaveEd(quiet) {
   if (!d || d.isNew) return true;
   if (!docParty(d)) {
     toast(d.kind === "rv" ? "اكتب اسم الدافع (received from)" : "اكتب اسم العميل بالإنجليزية");
+    return false;
+  }
+  if (d.kind !== "rv" && lockOf(docDate(d))) {
+    toast(tr("تاريخها داخل ربع ضريبي مقفل، فلا يُعدَّل فيها شيء."));
     return false;
   }
   // a locked document: only its stamps and PAID mark are sent changed; anything else stays as saved
@@ -758,6 +776,10 @@ app.addEventListener("click", async (e) => {
     render();
     window.scrollTo(0, 0);
   } else if (a === "docvoid") {
+    if (S.docEd && S.docEd.kind !== "rv" && lockOf(docDate(S.docEd))) {
+      toast(tr("تاريخها داخل ربع ضريبي مقفل، فلا تُلغى. صحّحها بإشعار دائن في الفترة المفتوحة."));
+      return;
+    }
     const why = String((document.getElementById("dc-voidwhy") || {}).value || "").trim();
     if (S.docEd && S.docEd.kind !== "rv" && !why) {
       toast(tr("اكتب سبب الإلغاء أولاً"));

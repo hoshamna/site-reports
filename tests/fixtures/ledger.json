@@ -267,6 +267,62 @@
    "amount": 300,
    "paid": "900",
    "date": "2026-11-10"
+  },
+  "v11": {
+   "id": "v11",
+   "kind": "exp",
+   "pay": "cash",
+   "supplier": "Complete Glass LLC",
+   "amount": "1,260",
+   "vat": 60,
+   "net": 1200,
+   "invNo": "G-77",
+   "supTrn": "100 222 333 400 003",
+   "buyer": "Aseel Aluminium",
+   "vatCo": "yes",
+   "date": "2026-11-15"
+  },
+  "v12": {
+   "id": "v12",
+   "kind": "exp",
+   "pay": "credit",
+   "docType": "stmt",
+   "supplier": "Glass Co",
+   "amount": 999,
+   "vat": 47.57,
+   "invNo": "S-1",
+   "supTrn": "100222333400003",
+   "buyer": "Aseel",
+   "vatCo": "yes",
+   "date": "2026-11-16"
+  },
+  "v13": {
+   "id": "v13",
+   "kind": "exp",
+   "pay": "cash",
+   "supplier": "Net Off",
+   "amount": 840,
+   "vat": 40,
+   "net": 700,
+   "invNo": "N-1",
+   "supTrn": "100222333400003",
+   "buyerTrn": "100431844800003",
+   "vatCo": "yes",
+   "date": "2026-11-17"
+  },
+  "v14": {
+   "id": "v14",
+   "kind": "exp",
+   "pay": "cash",
+   "docType": "rej",
+   "supplier": "Refused card",
+   "amount": 500,
+   "vat": 23.81,
+   "invNo": "R",
+   "supTrn": "100222333400003",
+   "buyer": "Aseel",
+   "vatCo": "yes",
+   "date": "2026-11-18"
   }
  },
  "payroll": {
@@ -622,9 +678,9 @@
    "sNet": 18499.5,
    "sVat": 924.97,
    "sGross": 19424.47,
-   "pNet": 1780.95,
-   "pVat": 74.05,
-   "pGross": 1855
+   "pNet": 1980.95,
+   "pVat": 84.05,
+   "pGross": 2065
   },
   "srep": {
    "recvP": 46475,

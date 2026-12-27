@@ -152,8 +152,23 @@ function schemaPanel() {
   if (!isAdmin() || S.mode !== "db" || !window.__schema) return "";
   if (S.schema === undefined) {
     S.schema = "loading";
-    window.__schema().then((v) => { S.schema = v; if (S.view === "settings") render(); }).catch(() => { S.schema = null; });
-    if (window.__roles) window.__roles().then((v) => { S.roles = v; if (S.view === "settings") render(); }).catch(() => {});
+    window
+      .__schema()
+      .then((v) => {
+        S.schema = v;
+        if (S.view === "settings") render();
+      })
+      .catch(() => {
+        S.schema = null;
+      });
+    if (window.__roles)
+      window
+        .__roles()
+        .then((v) => {
+          S.roles = v;
+          if (S.view === "settings") render();
+        })
+        .catch(() => {});
   }
   const roleWarn = rolesWarning();
   const st = S.schema && S.schema !== "loading" ? S.schema : null;
@@ -203,32 +218,37 @@ Object.entries({
     "This check is not available yet: run audit-setup.sql, payroll-setup.sql or limits-setup.sql, and what has and has not been run shows here.",
   "دالة accounts على الخادم قديمة: انشر accounts.ts ليعمل إقفال الدخول بعد المحاولات الخاطئة.":
     "The accounts function on the server is out of date: deploy accounts.ts so sign-in locks after wrong PINs.",
-  "شغّل الملف الناقص في Supabase: SQL Editor ← New query ← الصق ← Run.": "Run the missing file in Supabase: SQL Editor → New query → paste → Run.",
-  "السجل": "History",
-  "أنشأها": "created it",
-  "حذفها": "deleted it",
-  "عدّلها": "changed it",
+  "شغّل الملف الناقص في Supabase: SQL Editor ← New query ← الصق ← Run.":
+    "Run the missing file in Supabase: SQL Editor → New query → paste → Run.",
+  السجل: "History",
+  أنشأها: "created it",
+  حذفها: "deleted it",
+  عدّلها: "changed it",
   "غير معروف": "unknown",
   "جارٍ التحميل…": "Loading…",
   "لا توجد تعديلات مسجّلة بعد. السجل يبدأ من يوم تفعيله.": "No changes recorded yet. The history starts the day it is switched on.",
-  "سجل التعديلات غير مفعّل بعد: شغّل ملف audit-setup.sql مرة واحدة في Supabase.": "The change history is not switched on yet: run audit-setup.sql once in Supabase.",
+  "سجل التعديلات غير مفعّل بعد: شغّل ملف audit-setup.sql مرة واحدة في Supabase.":
+    "The change history is not switched on yet: run audit-setup.sql once in Supabase.",
   "تعذر تحميل السجل": "Could not load the history",
   "أرصدة العُهد في الخادم": "Custody balances on the server",
   "الحسابات في الخادم: العُهد والموردون والمرتبات والضريبة": "Figures on the server: custody, suppliers, payroll, VAT",
   "أرصدة العُهد والموردين والمرتبات والضريبة مطابقة لحساب الخادم": "Custody, supplier, payroll and VAT figures match the server's",
   "فرق بين التطبيق والخادم": "The app and the server differ",
-  "المورد": "Supplier",
-  "الموقع": "Site",
+  المورد: "Supplier",
+  الموقع: "Site",
   "الملف الناقص يُنشر تلقائياً مع التحديث القادم.": "The missing file is deployed automatically with the next update.",
   "الاستقرار: نسخة التطبيق وسجل الأخطاء": "Stability: app version and error log",
-  "نسخة جديدة من التطبيق متاحة. حدّثه الآن، فالنسخة الحالية لا تستطيع الحفظ.": "A new version of the app is available. Update now: this copy cannot save.",
+  "نسخة جديدة من التطبيق متاحة. حدّثه الآن، فالنسخة الحالية لا تستطيع الحفظ.":
+    "A new version of the app is available. Update now: this copy cannot save.",
   "تحديث الآن": "Update now",
   "أخطاء التطبيق": "App errors",
   "سجل الأخطاء غير مفعّل بعد على قاعدة البيانات.": "The error log is not switched on in the database yet.",
   "لا توجد أخطاء مسجّلة.": "No errors recorded.",
-  "عدّل شخص آخر هذه الحركة قبلك، فعُرضت آخر نسخة منها. أعد تعديلك إن لزم.": "Someone else changed this entry first, so its latest version is shown. Make your change again if needed.",
+  "عدّل شخص آخر هذه الحركة قبلك، فعُرضت آخر نسخة منها. أعد تعديلك إن لزم.":
+    "Someone else changed this entry first, so its latest version is shown. Make your change again if needed.",
   "نسخة التطبيق قديمة: حدّثه ثم أعد المحاولة": "This copy of the app is out of date: update it, then try again",
-  "عدّل شخص آخر هذا المستند قبلك. أغلقه وافتحه لترى آخر نسخة، ثم أعد تعديلك.": "Someone else changed this document first. Close and reopen it to see the latest version, then make your change again.",
+  "عدّل شخص آخر هذا المستند قبلك. أغلقه وافتحه لترى آخر نسخة، ثم أعد تعديلك.":
+    "Someone else changed this document first. Close and reopen it to see the latest version, then make your change again.",
   "نسخة خارجية مشفّرة": "Encrypted offsite backup",
   "اكتب كلمة مرور النسخ الخارجية (BACKUP_PASSWORD) لفتحها.": "Type the offsite backup password (BACKUP_PASSWORD) to open it.",
   "فتح النسخة": "Open the backup",
@@ -245,7 +265,10 @@ Object.entries({
 function appStale(on) {
   S.appStale = !!on;
   let bar = document.getElementById("stalebar");
-  if (!on) { if (bar) bar.remove(); return; }
+  if (!on) {
+    if (bar) bar.remove();
+    return;
+  }
   if (bar) return;
   bar = document.createElement("div");
   bar.id = "stalebar";
@@ -256,10 +279,17 @@ function appStale(on) {
 }
 function appStaleCheck() {
   if (!window.__appStale || !S.user) return;
-  window.__appStale().then((v) => { if (v === true) appStale(true); }).catch(() => {});
+  window
+    .__appStale()
+    .then((v) => {
+      if (v === true) appStale(true);
+    })
+    .catch(() => {});
 }
 setInterval(appStaleCheck, 10 * 60 * 1000);
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") appStaleCheck(); });
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") appStaleCheck();
+});
 
 const errSeen = new Set();
 function reportError(msg, stack, place) {
@@ -270,16 +300,28 @@ function reportError(msg, stack, place) {
   if (window.__logError) window.__logError({ msg, stack: String(stack || ""), place: place || S.view + (S.cur ? ":" + S.cur : "") });
 }
 window.addEventListener("error", (e) => reportError(e.message, e.error && e.error.stack));
-window.addEventListener("unhandledrejection", (e) => { const r = e.reason; reportError((r && (r.message || r.code)) || String(r), r && r.stack); });
+window.addEventListener("unhandledrejection", (e) => {
+  const r = e.reason;
+  reportError((r && (r.message || r.code)) || String(r), r && r.stack);
+});
 
 S.errList = undefined;
 function errorsPanel() {
   if (!(typeof cuEditor === "function" ? cuEditor() : isAdmin()) || S.mode !== "db" || !window.__errors) return "";
   const L = Array.isArray(S.errList) ? S.errList : [];
   return `<details class="panel" ${S.errOpen ? "open" : ""}><summary style="cursor:pointer;font-weight:600" data-act="erropen">🐞 ${tr("أخطاء التطبيق")}${L.length ? ` <span class="chip bad">${L.length}</span>` : ""}</summary>
-   ${S.errList === "loading" ? `<p class="small muted" style="margin:0">⏳</p>` : S.errList === null ? `<p class="small muted" style="margin:0">${tr("سجل الأخطاء غير مفعّل بعد على قاعدة البيانات.")}</p>`
-     : L.length ? L.map((e) => `<div class="audline"><div class="small"><b><bdi class="u">${esc(e.name || "—")}</bdi></b> · <span class="num">${esc(String(e.at).slice(0, 16).replace("T", " "))}</span> · <span class="muted">${esc(e.place || "")}</span></div><div class="small neg" dir="ltr">${esc(e.msg)}</div></div>`).join("")
-     : `<p class="small muted" style="margin:0">✓ ${tr("لا توجد أخطاء مسجّلة.")}</p>`}</details>`;
+   ${
+     S.errList === "loading"
+       ? `<p class="small muted" style="margin:0">⏳</p>`
+       : S.errList === null
+         ? `<p class="small muted" style="margin:0">${tr("سجل الأخطاء غير مفعّل بعد على قاعدة البيانات.")}</p>`
+         : L.length
+           ? L.map(
+               (e) =>
+                 `<div class="audline"><div class="small"><b><bdi class="u">${esc(e.name || "—")}</bdi></b> · <span class="num">${esc(String(e.at).slice(0, 16).replace("T", " "))}</span> · <span class="muted">${esc(e.place || "")}</span></div><div class="small neg" dir="ltr">${esc(e.msg)}</div></div>`,
+             ).join("")
+           : `<p class="small muted" style="margin:0">✓ ${tr("لا توجد أخطاء مسجّلة.")}</p>`
+   }</details>`;
 }
 app.addEventListener("click", (e) => {
   const b = e.target.closest('[data-act="erropen"]');
@@ -288,7 +330,16 @@ app.addEventListener("click", (e) => {
   S.errOpen = !S.errOpen;
   if (S.errOpen && !Array.isArray(S.errList)) {
     S.errList = "loading";
-    window.__errors().then((L) => { S.errList = L; render(); }).catch(() => { S.errList = null; render(); });
+    window
+      .__errors()
+      .then((L) => {
+        S.errList = L;
+        render();
+      })
+      .catch(() => {
+        S.errList = null;
+        render();
+      });
   }
   render();
 });
@@ -299,7 +350,8 @@ app.addEventListener("click", (e) => {
    A difference counts only if the next check shows the same one; it is then listed in Settings → قاعدة البيانات
    and logged once in the error log, so it can be traced before the server's figure is relied on. */
 S.balChk = null; // {at, ok, diffs:[{h,app,srv}]}
-let balPrev = "", balTimer = null;
+let balPrev = "",
+  balTimer = null;
 const balRound = (v) => Math.round(n(v) * 100) / 100;
 function balPending() {
   // cuT also holds the low-balance and idle reminders (keys starting with «_»): those are not saves
@@ -359,17 +411,28 @@ async function ledgerDiffs(cmp) {
 }
 async function balCheck() {
   if (!isAdmin() || S.mode !== "db" || !S.cuLoaded || !window.__balances) return;
-  if (balPending()) { balSoon(); return; }
+  if (balPending()) {
+    balSoon();
+    return;
+  }
   const srv = await window.__balances().catch(() => null);
   if (!srv || srv.main == null) return;
-  if (balPending()) { balSoon(); return; }
+  if (balPending()) {
+    balSoon();
+    return;
+  }
   const names = new Set([...holders(), ...Object.keys(srv.holders || {})]);
   const diffs = [];
-  const cmp = (h, a, b) => { if (Math.abs(balRound(a) - balRound(b)) > 0.009) diffs.push({ h, app: balRound(a), srv: balRound(b) }); };
+  const cmp = (h, a, b) => {
+    if (Math.abs(balRound(a) - balRound(b)) > 0.009) diffs.push({ h, app: balRound(a), srv: balRound(b) });
+  };
   cmp("main", holderBal("main"), srv.main);
   names.forEach((h) => cmp(h, holderBal(h), (srv.holders || {})[h] || 0));
   await ledgerDiffs(cmp);
-  if (balPending()) { balSoon(); return; }
+  if (balPending()) {
+    balSoon();
+    return;
+  }
   const key = JSON.stringify(diffs);
   const steady = key === balPrev;
   balPrev = key;
@@ -380,10 +443,14 @@ async function balCheck() {
     return;
   }
   S.balChk = { at: Date.now(), ok: !diffs.length, diffs };
-  if (diffs.length) reportError("ledger differs from the server: " + diffs.map((d) => `${d.h} app ${d.app} server ${d.srv}`).join("; "), "", "balance");
+  if (diffs.length)
+    reportError("ledger differs from the server: " + diffs.map((d) => `${d.h} app ${d.app} server ${d.srv}`).join("; "), "", "balance");
   if (S.view === "settings") render();
 }
-function balSoon() { clearTimeout(balTimer); balTimer = setTimeout(balCheck, 8000); }
+function balSoon() {
+  clearTimeout(balTimer);
+  balTimer = setTimeout(balCheck, 8000);
+}
 setInterval(balCheck, 5 * 60 * 1000);
 function balLine() {
   const c = S.balChk;

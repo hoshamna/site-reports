@@ -242,7 +242,11 @@ function payList(s) {
 function extrasCalc(s) {
   const rows = (s.extras || []).map((x) => {
     const m = extraMoney(x),
-      recv = r2s(payList(s).filter((p) => p.scope === extraKey(x)).reduce((a, p) => a + n(p.amount), 0));
+      recv = r2s(
+        payList(s)
+          .filter((p) => p.scope === extraKey(x))
+          .reduce((a, p) => a + n(p.amount), 0),
+      );
     return { x, ...m, ok: extraOk(x), recv, left: r2s(m.total - recv) };
   });
   const sum = (f) => r2s(rows.filter(f).reduce((a, r) => a + r.total, 0));
@@ -324,13 +328,27 @@ function scopeCalc(s) {
     });
     const ms = retSplit(s, base).map((x) => {
       const amt = x.amt;
-      const due = scopeIn(sc) && (x.trigger === "ret" ? retIsDue(s) : x.trigger === "sign" || (x.trigger === "progress" ? (sc.status === "done" ? 100 : n(sc.pct)) >= (n(x.at) || 100) : sc.status === "done")),
+      const due =
+          scopeIn(sc) &&
+          (x.trigger === "ret"
+            ? retIsDue(s)
+            : x.trigger === "sign" ||
+              (x.trigger === "progress" ? (sc.status === "done" ? 100 : n(sc.pct)) >= (n(x.at) || 100) : sc.status === "done")),
         paid = r2s(Math.max(0, Math.min(r, amt)));
       r = r2s(r - paid);
       const st = paid >= amt && amt > 0 ? "paid" : due ? (paid > 0 ? "partdue" : "due") : paid > 0 ? "part" : "wait";
       return { ...x, amt, paid, left: r2s(amt - paid), due, st };
     });
-    return { sc, out: !scopeIn(sc), ...m, recv, left: r2s(m.total - recv), pays, ms, pctSum: (sc.sched || []).reduce((a, x) => a + n(x.pct), 0) };
+    return {
+      sc,
+      out: !scopeIn(sc),
+      ...m,
+      recv,
+      left: r2s(m.total - recv),
+      pays,
+      ms,
+      pctSum: (sc.sched || []).reduce((a, x) => a + n(x.pct), 0),
+    };
   });
   (s.extras || []).forEach((x) => ids.add(extraKey(x)));
   const loose = payList(s).filter((p) => !p.scope || !ids.has(p.scope));
@@ -355,7 +373,9 @@ function ipcCalc(s) {
   }
   extrasCalc(s)
     .rows.filter((x) => x.ok)
-    .forEach((x) => rows.push({ name: `${tr("إضافة")} — ${x.x.desc || ""}`, total: x.total, pct: 100, done: x.total, vatIn: x.x.vat !== false }));
+    .forEach((x) =>
+      rows.push({ name: `${tr("إضافة")} — ${x.x.desc || ""}`, total: x.total, pct: 100, done: x.total, vatIn: x.x.vat !== false }),
+    );
   const cum = r2s(rows.reduce((a, r) => a + r.done, 0)),
     ret = r2s(cum * R),
     recv = r2s(payList(s).reduce((a, p) => a + n(p.amount), 0)),
@@ -369,7 +389,11 @@ function schedule(s) {
   const c0 = calcBase(s);
   // the agreed schedule covers the contract, not the extras: their value and the payments put on them stay apart
   const exIds = new Set((s.extras || []).map(extraKey));
-  let r = c0.received - payList(s).filter((p) => exIds.has(p.scope)).reduce((a, p) => a + n(p.amount), 0);
+  let r =
+    c0.received -
+    payList(s)
+      .filter((p) => exIds.has(p.scope))
+      .reduce((a, p) => a + n(p.amount), 0);
   const tot = baseTotal(s);
   const base = (s.schedule || []).map((m, i) => ({ ...m, i, amt: Math.round((tot * n(m.pct)) / 100) }));
   return retSplit(s, base).map((m, i) => {
@@ -378,7 +402,15 @@ function schedule(s) {
       const due = retIsDue(s),
         paid = Math.max(0, Math.min(r, amt));
       r -= paid;
-      return { ...m, i, paid, left: r2s(amt - paid), due, prog: due ? 100 : 0, st: paid >= amt && amt > 0 ? "paid" : due ? (paid > 0 ? "partdue" : "due") : paid > 0 ? "part" : "wait" };
+      return {
+        ...m,
+        i,
+        paid,
+        left: r2s(amt - paid),
+        due,
+        prog: due ? 100 : 0,
+        st: paid >= amt && amt > 0 ? "paid" : due ? (paid > 0 ? "partdue" : "due") : paid > 0 ? "part" : "wait",
+      };
     }
     const prog =
       m.trigger === "sign"
@@ -402,11 +434,20 @@ function schedule(s) {
 function dueAlerts(s) {
   const ex = extrasCalc(s)
     .rows.filter((r) => r.ok && r.left > 0)
-    .map((r) => ({ id: r.x.id, name: `${tr("إضافة")} — ${r.x.desc || ""}`, left: r.left, amt: r.total, due: true, st: r.recv ? "partdue" : "due" }));
+    .map((r) => ({
+      id: r.x.id,
+      name: `${tr("إضافة")} — ${r.x.desc || ""}`,
+      left: r.left,
+      amt: r.total,
+      due: true,
+      st: r.recv ? "partdue" : "due",
+    }));
   if (hasScopes(s))
     return scopeCalc(s)
       .rows.flatMap((r) =>
-        r.ms.filter((x) => x.due && x.left > 0).map((x) => ({ ...x, name: `${r.sc.name || tr("عمل")} — ${x.name || tr("دفعة")}`, scope: r.sc.id })),
+        r.ms
+          .filter((x) => x.due && x.left > 0)
+          .map((x) => ({ ...x, name: `${r.sc.name || tr("عمل")} — ${x.name || tr("دفعة")}`, scope: r.sc.id })),
       )
       .concat(ex);
   return schedule(s)

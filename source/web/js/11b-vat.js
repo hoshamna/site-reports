@@ -96,9 +96,10 @@ function vatData(P) {
     out = [],
     miss = [],
     notCo = [],
-    unchk = [];
+    unchk = [],
+    inc = [];
   Object.values(S.cu)
-    .filter((x) => isExp(x) && inR(dateOf(x)))
+    .filter((x) => isCost(x) && inR(dateOf(x)))
     .forEach((x) => {
       const why = vatOut(x);
       const row = {
@@ -121,6 +122,12 @@ function vatData(P) {
       }
       if (x.vatCo !== "yes") {
         unchk.push(row);
+        return;
+      }
+      // tax-incomplete (the threshold or more without its number, VAT, TRN or buyer, or net + VAT ≠ total): not counted
+      if (taxGaps(x).length) {
+        row.gaps = taxGaps(x);
+        inc.push(row);
         return;
       }
       if (!vatKnown(x)) {
@@ -147,6 +154,8 @@ function vatData(P) {
     miss,
     notCo,
     unchk,
+    inc,
+    incGross: S_("gross")(inc),
     ncGross: S_("gross")(notCo),
     ucGross: S_("gross")(unchk),
     sNet: S_("net")(sales),
@@ -203,8 +212,23 @@ function vatPanel() {
      <div class="row"><button class="${S.armed === "vat5" ? "danger armed" : ""}" data-act="vat5" data-q="${P.key}">${S.armed === "vat5" ? "اضغط مرة أخرى للتأكيد" : "احسب 5% لهذه الفواتير"}</button><button class="ghost" data-act="vatmiss" data-q="${P.key}">عرضها</button></div></div>`
        : ""
    }
+   ${
+     d.inc.length
+       ? `<div class="notice small dupbox"><b>🧾 <span class="num">${d.inc.length}</span> ${tr("فاتورة ناقصة ضريبياً")} (<span class="num">${money(d.incGross)}</span> ${tr("درهم")})</b><span>${tr("لا تُحتسب ضريبتها حتى تكتمل: رقم الفاتورة، والضريبة، وTRN المورد، واسم المشتري، وأن يساوي الصافي مع الضريبة الإجمالي.")}</span><div class="row"><button class="ghost" data-act="cuacopenl" data-k="gap">${tr("عرضها")}</button></div></div>`
+       : ""
+   }
    <div class="row"><button class="primary" data-act="vatpdf" data-q="${P.key}">📄 PDF</button><button data-act="vatxls" data-q="${P.key}">📊 Excel</button></div>
-   ${pdfNotice("vat")}</details>`;
+   ${pdfNotice("vat")}${vatLockBox(P)}</details>`;
+}
+// locking a quarter once its return is filed (Hesham and GM): nothing dated inside it changes after; reopening needs a reason
+function vatLockBox(P) {
+  const L = (S.vatLocks || []).find((q) => q.key === P.key);
+  if (L)
+    return `<div class="notice small vatlock"><b>🔒 ${tr("الربع مقفل")}</b><span>${tr("أقفله")} ${esc(L.by || "")} · <span class="num">${esc(String(L.at || "").slice(0, 10))}</span>. ${tr("لا يُضاف ولا يُعدَّل ولا يُحذف شيء بتاريخ داخله. الفاتورة المتأخرة تُسجَّل في الفترة المفتوحة.")}</span>
+     ${cuEditor() ? `<label>${tr("سبب إعادة الفتح")}<input id="vat-why" value="${esc(S.vatWhy || "")}"></label><button class="ghost danger ${S.armed === "vatopen" + P.key ? "armed" : ""}" data-act="vatreopen" data-q="${P.key}">${S.armed === "vatopen" + P.key ? tr("اضغط مرة أخرى لإعادة الفتح") : tr("↩️ إعادة فتح الربع")}</button>` : ""}</div>`;
+  if (!cuEditor() || P.to >= today())
+    return P.to >= today() ? `<p class="small muted" style="margin:6px 0 0">${tr("يُقفل الربع بعد انتهائه وتقديم الإقرار.")}</p>` : "";
+  return `<button class="${S.armed === "vatlock" + P.key ? "danger armed" : ""}" data-act="vatlock" data-q="${P.key}" style="margin-top:8px">${S.armed === "vatlock" + P.key ? tr("اضغط مرة أخرى: بعد الإقفال لا تعديل بتاريخ داخل الربع") : "🔒 " + tr("إقفال الربع بعد تقديم الإقرار")}</button>`;
 }
 async function makeVatPdf(P) {
   const d = vatData(P);
@@ -415,6 +439,26 @@ app.addEventListener("click", async (e) => {
       }
     });
     toast("✓ " + tr("حُسبت ضريبة 5% لـ ") + miss.length + tr(" فاتورة"));
+    render();
+    return;
+  }
+  if (a === "vatlock" || a === "vatreopen") {
+    if (!cuEditor() || !window.__vatLocks) return;
+    const why = String((document.getElementById("vat-why") || {}).value || "").trim();
+    if (a === "vatreopen" && why.length < 3) {
+      toast(tr("اكتب سبب إعادة الفتح"));
+      return;
+    }
+    if (!armTwice((a === "vatlock" ? "vatlock" : "vatopen") + P.key, 6000)) return;
+    try {
+      if (a === "vatlock") await window.__vatLocks.lock(P.key, P.from, P.to);
+      else await window.__vatLocks.reopen(P.key, why);
+      S.vatWhy = "";
+      toast(a === "vatlock" ? tr("🔒 أُقفل الربع") : tr("↩️ أُعيد فتح الربع، وسُجّل السبب"));
+    } catch (err) {
+      toast(tr("تعذر: ") + ((err && err.message) || ""));
+    }
+    await vatLocksLoad();
     render();
     return;
   }

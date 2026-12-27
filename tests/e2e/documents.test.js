@@ -82,6 +82,9 @@ test("from a client payment: the voucher is filled from the payment and linked b
   assert.equal(await page.inputValue('[data-dx="chequeNo"]'), "Bank Transfer");
   assert.equal(await page.inputValue('[data-dx="bank"]'), "ENBD");
   assert.equal(await page.inputValue('[data-dx="being"]'), "First Payment - Al Barsha Villa");
+  // the payment is dated more than 30 days ago: the first tap asks to confirm, the second issues
+  await page.click('[data-act="docissue"]'); await page.waitForTimeout(100);
+  assert.equal(Object.keys(await app.eval(() => window.__mockDB().docs || {})).length, 0, "not issued on the first tap");
   await Promise.all([page.waitForEvent("download"), page.click('[data-act="docissue"]')]);
   await page.click('[data-act="docback"]');
   assert.equal(await app.eval(() => __T.S.view), "site", "back returns to the site");

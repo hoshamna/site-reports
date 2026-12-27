@@ -25,6 +25,28 @@ language sql immutable as $fn$
     then least(greatest(public.js_num(d -> 'paid'), 0), greatest(public.js_num(d -> 'amount'), 0)) else 0 end
 $fn$;
 
+-- a statement of account or a refused transaction (docType, Dec 2026) is no expense: it moves no money and owes nothing
+create or replace function public.no_cost(d jsonb) returns boolean
+language sql immutable as $fn$ select coalesce(d ->> 'docType', '') in ('stmt', 'rej') $fn$;
+-- the accountant's threshold for a complete tax invoice (settings vatMin, 500 when not set)
+create or replace function public.vat_min() returns numeric
+language sql stable security definer set search_path = public as $fn$
+  select coalesce((select case when btrim(coalesce(data ->> 'vatMin', '')) = '' then null else public.js_num(data -> 'vatMin') end
+                     from public.settings where id = 'company'), 500)
+$fn$;
+-- tax-incomplete (taxGaps in the app): the threshold or more without its number, VAT, the supplier's 15-digit TRN or the
+-- buyer, or with a net that does not add up with the VAT to the total; its VAT is not counted until complete
+create or replace function public.vat_incomplete(d jsonb, m numeric) returns boolean
+language sql immutable as $fn$
+  select public.js_num(d -> 'amount') >= m and (
+    btrim(coalesce(d ->> 'invNo', '')) = ''
+    or not (d ? 'vat' and jsonb_typeof(d -> 'vat') <> 'null' and btrim(d ->> 'vat') <> '')
+    or length(regexp_replace(coalesce(d ->> 'supTrn', ''), '[^0-9]', '', 'g')) <> 15
+    or (btrim(coalesce(d ->> 'buyer', '')) = '' and regexp_replace(coalesce(d ->> 'buyerTrn', ''), '[^0-9]', '', 'g') = '')
+    or ((d ? 'net' and jsonb_typeof(d -> 'net') <> 'null' and btrim(d ->> 'net') <> '')
+        and abs(round((public.js_num(d -> 'net') + public.js_num(d -> 'vat') - public.js_num(d -> 'amount')) * 100)) > 5))
+$fn$;
+
 -- every movement's effect on each custody: main (العهدة الرئيسية) or an employee's, as the app's delta()
 create or replace function public.custody_deltas() returns table (holder text, amount numeric)
 language sql stable security definer set search_path = public as $fn$
@@ -40,12 +62,12 @@ language sql stable security definer set search_path = public as $fn$
   union all
   -- invoices paid from a custody (not on credit, not paid by the general manager directly)
   select case when person_on and coalesce(d ->> 'holder', '') not in ('', 'main') then d ->> 'holder' else 'main' end, -a
-    from x where k in ('', 'exp') and coalesce(d ->> 'pay', '') not in ('credit', 'gm')
+    from x where k in ('', 'exp') and coalesce(d ->> 'pay', '') not in ('credit', 'gm') and not public.no_cost(d)
   union all
   -- invoices on credit with a part paid at once (paidNow in the app): that part off the buyer's custody (Dec 2026)
   select case when person_on and coalesce(d ->> 'holder', '') not in ('', 'main') then d ->> 'holder' else 'main' end,
          -public.paid_now(d)
-    from x where k in ('', 'exp') and d ->> 'pay' = 'credit' and public.paid_now(d) > 0
+    from x where k in ('', 'exp') and d ->> 'pay' = 'credit' and public.paid_now(d) > 0 and not public.no_cost(d)
   union all
   -- supplier payments in cash: out of the main custody
   select 'main', -a from x where k = 'spay' and d ->> 'method' = 'cash'
@@ -123,7 +145,7 @@ begin
              case when coalesce(data ->> 'kind', '') = 'spay' then -public.js_num(data -> 'amount')
                   else public.js_num(data -> 'amount') - public.paid_now(data) end as a
       from public.custody
-      where (coalesce(data ->> 'kind', '') in ('', 'exp') and data ->> 'pay' = 'credit') or data ->> 'kind' = 'spay') t
+      where (coalesce(data ->> 'kind', '') in ('', 'exp') and data ->> 'pay' = 'credit' and not public.no_cost(data)) or data ->> 'kind' = 'spay') t
     group by 1) g;
   return out;
 end $fn$;
@@ -288,7 +310,9 @@ begin
        and not (coalesce(d ->> 'cat', '') = 'fuel' or (coalesce(d ->> 'cat', '') = '' and t ~* 'fuel|petrol|diesel|gasoline|adnoc|enoc|eppco|emarat|بترول|ديزل|بنزين|وقود|محطة'))
        and coalesce(d ->> 'cat', '') <> 'salary'
        and not (coalesce(d ->> 'cat', '') = 'gov' or t ~* 'إقامة|اقامة|الإقامة|residen|visa|فيزا|تأشير|تاشير|بطاقة عمل|بطاقة العمل|labou?r card|work permit|تصريح عمل|tasheel|تسهيل|amer|آمر|emirates id|الهوية|هوية|immigration|الجنسية|mohre|وزارة الموارد')
-       and d ->> 'vatCo' = 'yes')
+       and d ->> 'vatCo' = 'yes'
+       and not public.no_cost(d)
+       and not public.vat_incomplete(d, public.vat_min()))
   select jsonb_build_object('pNet', round(coalesce(sum(round(gross - vat, 2)), 0), 2), 'pVat', round(coalesce(sum(vat), 0), 2), 'pGross', round(coalesce(sum(gross), 0), 2)) into v_p from pur;
   return v_s || v_p;
 end $fn$;

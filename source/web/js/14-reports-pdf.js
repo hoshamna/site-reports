@@ -384,17 +384,24 @@ async function makePdf(s, kind) {
     if (hasScopes(s)) {
       // the works, as one table like the company's own summary sheet, then each work's schedule
       const C = scopeCalc(s),
-        stl = (sc) => tr((SCOPE_ST.find((x) => x[0] === (sc.status || "wait")) || SCOPE_ST[0])[1]) + (sc.status === "make" || sc.status === "install" ? ` ${n(sc.pct)}%` : "");
+        stl = (sc) =>
+          tr((SCOPE_ST.find((x) => x[0] === (sc.status || "wait")) || SCOPE_ST[0])[1]) +
+          (sc.status === "make" || sc.status === "install" ? ` ${n(sc.pct)}%` : "");
       // a work with its «counted» tick removed is hidden from the client's report altogether
       const IN = C.rows.filter((r) => !r.out);
-      const T = IN.reduce((a, r) => ({ net: a.net + r.net, vat: a.vat + r.vat, total: a.total + r.total, recv: a.recv + r.recv, left: a.left + r.left }), { net: 0, vat: 0, total: 0, recv: 0, left: 0 });
+      const T = IN.reduce(
+        (a, r) => ({ net: a.net + r.net, vat: a.vat + r.vat, total: a.total + r.total, recv: a.recv + r.recv, left: a.left + r.left }),
+        { net: 0, vat: 0, total: 0, recv: 0, left: 0 },
+      );
       blocks.push(`<div class="rb"><h2>الأعمال</h2><table><tr><th>العمل</th><th>عرض السعر</th><th>الحالة</th><th>قبل الضريبة</th><th>الضريبة</th><th>الإجمالي</th><th>المستلم</th><th>الباقي</th></tr>
     ${IN.map((r) => `<tr><td>${U(r.sc.name || "—")}</td><td class="num"><bdi dir="ltr">${U(r.sc.quoteNo || "—")}</bdi></td><td>${stl(r.sc)}</td><td class="num">${money(r.net)}</td><td class="num">${r.vat ? money(r.vat) : "—"}</td><td class="num">${money(r.total)}</td><td class="num">${r.recv ? money(r.recv) : "—"}</td><td class="num"><b>${money(r.left)}</b></td></tr>`).join("")}
     ${C.looseSum ? `<tr><td colspan="6">دفعات غير موزعة على عمل</td><td class="num">${money(C.looseSum)}</td><td class="num">−${money(C.looseSum)}</td></tr>` : ""}
     <tr><th colspan="3">المجموع</th><th class="num">${money(T.net)}</th><th class="num">${money(T.vat)}</th><th class="num">${money(T.total)}</th><th class="num">${money(T.recv + C.looseSum)}</th><th class="num">${money(T.left - C.looseSum)}</th></tr></table></div>`);
       const dues = dueAlerts(s);
       if (dues.length)
-        blocks.push(`<div class="rb"><h2>المستحق الآن</h2><table>${dues.map((m) => `<tr><td>${U(m.name)}</td><td class="num">${money(m.left)}</td></tr>`).join("")}<tr><th>المجموع</th><th class="num">${money(dues.reduce((a, m) => a + m.left, 0))}</th></tr></table></div>`);
+        blocks.push(
+          `<div class="rb"><h2>المستحق الآن</h2><table>${dues.map((m) => `<tr><td>${U(m.name)}</td><td class="num">${money(m.left)}</td></tr>`).join("")}<tr><th>المجموع</th><th class="num">${money(dues.reduce((a, m) => a + m.left, 0))}</th></tr></table></div>`,
+        );
       C.rows
         .filter((r) => r.ms.length && !r.out)
         .forEach((r) =>
@@ -435,12 +442,12 @@ async function makePdf(s, kind) {
                   ? `<bdi class="u">The project value has not been set yet.</bdi>`
                   : `<bdi class="u">لم تُحدد قيمة المشروع بعد.</bdi>`
                 : c.remaining > 0
-                ? lang === "en"
-                  ? `<bdi class="u">The balance due is <b class="num">AED ${money(c.remaining)}</b>.</bdi>`
-                  : `<bdi class="u">المبلغ المتبقي للسداد <b class="num">${money(c.remaining)}</b> درهم.</bdi>`
-                : lang === "en"
-                  ? `<bdi class="u">The full project value has been paid. Thank you.</bdi>`
-                  : `<bdi class="u">تم سداد كامل قيمة المشروع. شكراً لكم.</bdi>`,
+                  ? lang === "en"
+                    ? `<bdi class="u">The balance due is <b class="num">AED ${money(c.remaining)}</b>.</bdi>`
+                    : `<bdi class="u">المبلغ المتبقي للسداد <b class="num">${money(c.remaining)}</b> درهم.</bdi>`
+                  : lang === "en"
+                    ? `<bdi class="u">The full project value has been paid. Thank you.</bdi>`
+                    : `<bdi class="u">تم سداد كامل قيمة المشروع. شكراً لكم.</bdi>`,
               lang === "en"
                 ? `<bdi class="u">Site work progress to date is <b class="num">${c.pct}%</b>.</bdi>`
                 : `<bdi class="u">نسبة إنجاز الأعمال في الموقع حتى تاريخه <b class="num">${c.pct}%</b>.</bdi>`,
@@ -543,7 +550,10 @@ async function makePdf(s, kind) {
       done = repDone(s),
       blk = repBlockers(s),
       snOpen = (s.issues || []).filter((x) => isSnag(x) && x.status !== "done").length,
-      plan = String(s.repPlan || "").split(/\n+/).map((t) => t.trim()).filter(Boolean),
+      plan = String(s.repPlan || "")
+        .split(/\n+/)
+        .map((t) => t.trim())
+        .filter(Boolean),
       dp = prev ? c.pct - n(prev.pct) : null;
     blocks.push(`<div class="rb"><h2>لمحة</h2>
     <div style="display:grid;grid-template-columns:repeat(${n(s.repCrew) ? 3 : 2},1fr);gap:10px;margin-bottom:10px">
@@ -655,13 +665,21 @@ async function makePdf(s, kind) {
     {
       const SN = (s.issues || []).filter(isSnag);
       if (SN.length)
-        blocks.push(`<div class="rb"><h2>ملاحظات التسليم — مقفلة <span class="num">${SN.filter((x) => x.status === "done").length}</span> من <span class="num">${SN.length}</span></h2>${
-          SN.some((x) => x.status !== "done")
-            ? `<table><tr><th>المفتوحة</th><th>المكان</th><th>التاريخ</th></tr>${SN.filter((x) => x.status !== "done").map((x) => `<tr><td>${U(x.text || "—")}</td><td>${U([faceName(x.face), x.loc].filter(Boolean).join(" · ") || "—")}</td><td class="num">${U(x.date || "")}</td></tr>`).join("")}</table>`
-            : `<p style="margin:0">✓ كلها مقفلة — التفاصيل بالصور في «تقرير التسليم».</p>`
-        }</div>`);
+        blocks.push(
+          `<div class="rb"><h2>ملاحظات التسليم — مقفلة <span class="num">${SN.filter((x) => x.status === "done").length}</span> من <span class="num">${SN.length}</span></h2>${
+            SN.some((x) => x.status !== "done")
+              ? `<table><tr><th>المفتوحة</th><th>المكان</th><th>التاريخ</th></tr>${SN.filter((x) => x.status !== "done")
+                  .map(
+                    (x) =>
+                      `<tr><td>${U(x.text || "—")}</td><td>${U([faceName(x.face), x.loc].filter(Boolean).join(" · ") || "—")}</td><td class="num">${U(x.date || "")}</td></tr>`,
+                  )
+                  .join("")}</table>`
+              : `<p style="margin:0">✓ كلها مقفلة — التفاصيل بالصور في «تقرير التسليم».</p>`
+          }</div>`,
+        );
     }
-    if (s.notes && S.repInt) blocks.push(`<div class="rb"><h2>ملاحظات</h2><p style="margin:0;white-space:pre-wrap">${U(s.notes)}</p></div>`);
+    if (s.notes && S.repInt)
+      blocks.push(`<div class="rb"><h2>ملاحظات</h2><p style="margin:0;white-space:pre-wrap">${U(s.notes)}</p></div>`);
   }
   rep.innerHTML = blocks.join("");
   translate(rep);

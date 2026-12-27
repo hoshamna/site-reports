@@ -74,6 +74,7 @@ test("clients: from the sites' names, TRN fills the invoice, balance from the si
   await app.eval(() => { __T.S.tab = "money"; __T.render(); });
   await page.click('[data-act="taxinv"][data-id="p1"]');
   assert.equal(await page.inputValue('[data-dx="toTrn"]'), "100123456700003");
+  await page.click('[data-act="docissue"]'); await page.waitForTimeout(100); // an old payment date: confirmed with a second tap
   await Promise.all([page.waitForEvent("download"), page.click('[data-act="docissue"]')]);
   const k = await app.eval(() => { const c = __T.S.settings.clients[0]; const r = __T.clientCalc(c); return [r.contract, r.invoiced, r.received, r.owing, r.unbilled, r.rows.length]; });
   assert.deepEqual(k, [85000, 10000, 10000, 0, 75000, 1]);

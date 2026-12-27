@@ -28,7 +28,7 @@ function delBtn(x) {
   return (x && x.id ? auditBtn("custody", x.id) : "") + delBtn0(x) + (x && x.id ? auditBox("custody", x.id) : "");
 }
 function delBtn0(x) {
-  if (isExp(x) && !cuEditor()) return "";
+  if ((isExp(x) && !cuEditor()) || (x.ok && rowLocked(x))) return "";
   const k = "cu" + x.id;
   return `<button class="ghost danger ${S.armed === k ? "armed" : ""}" data-act="cudel" data-id="${x.id}">${S.armed === k ? (x.purId ? "تأكيد الحذف (ومن مشتريات الموقع)" : "تأكيد الحذف") : "حذف"}</button>`;
 }
@@ -60,12 +60,13 @@ function cuCompact(x) {
   return `<div class="entry cuent compact ${x.kind === "dep" ? "dep" : x.kind === "xfer" ? "xfer" : x.kind === "spay" ? "spay" : ""} ${miss.length || dup ? "miss" : ""} ${x.pay === "credit" ? "cred" : ""}">
     <div class="full row" style="justify-content:space-between;flex-wrap:nowrap;gap:8px"><b style="min-width:0"><bdi>${esc(title)}</bdi></b><span class="num" style="white-space:nowrap"><b>${money(x.amount)}</b></span></div>
     <div class="full row" style="justify-content:space-between;gap:6px"><span class="small muted" style="min-width:0"><span class="num">${esc(x.date || "")}</span>${sub ? " · " + esc(sub) : ""}</span>
-      <span class="row" style="gap:4px">${miss.length ? `<span class="chip bad">${tr("ناقصة")}</span>` : ""}${dup ? `<span class="chip bad">${tr("مكررة؟")}</span>` : ""}${isExp(x) ? `<span class="chip ${x.pay === "credit" ? "ex" : "done"}">${payLbl(x)}</span>` : ""}${needsXfer(x) ? `<span class="chip ex">${tr("لم تُحوَّل")}</span>` : ""}${revMark(x)}${cuLocked(x) ? (cuEditor() || !x.rev ? `<span class="chip">🔒 ${tr("مقفلة")}</span>` : `<span class="chip done">✓ ${tr("رُوجعت")}</span>`) : `<button class="ghost small" data-act="cuedit" data-id="${x.id}">✏️ تعديل</button>`}</span></div></div>`;
+      <span class="row" style="gap:4px">${miss.length ? `<span class="chip bad">${tr("ناقصة")}</span>` : ""}${dup ? `<span class="chip bad">${tr("مكررة؟")}</span>` : ""}${acctChips(x)}${isExp(x) ? `<span class="chip ${x.pay === "credit" ? "ex" : "done"}">${payLbl(x)}</span>` : ""}${needsXfer(x) ? `<span class="chip ex">${tr("لم تُحوَّل")}</span>` : ""}${revMark(x)}${cuLocked(x) ? (cuEditor() || !x.rev ? `<span class="chip">🔒 ${tr("مقفلة")}</span>` : `<span class="chip done">✓ ${tr("رُوجعت")}</span>`) : `<button class="ghost small" data-act="cuedit" data-id="${x.id}">✏️ تعديل</button>`}</span></div></div>`;
 }
 const okBtn = (x) =>
   `<span class="chip bad cunsaved" ${cuOrig[x.id] ? "" : "hidden"}>${tr("✏️ لم يُحفظ — اضغط ✓ موافق")}</span><button class="primary" data-act="cuok2" data-id="${x.id}">✓ موافق</button><button class="ghost cucx" data-act="cucancel" data-id="${x.id}" ${cuOrig[x.id] || S.cuEdit === x.id ? "" : "hidden"}>${tr("إلغاء التعديل")}</button>`;
 // invoices: only Hesham and GM change, delete or review them; others complete their own until «✓ حفظ» or 24 hours (also enforced in the database)
-const cuLocked = (x) => isExp(x) && !cuEditor() && !cuMineOpen(x);
+// a saved movement dated inside a locked VAT quarter changes for nobody (also refused by the server)
+const cuLocked = (x) => (isExp(x) && !cuEditor() && !cuMineOpen(x)) || (!!x.ok && rowLocked(x));
 function cuCard(x) {
   if ((x.ok && S.cuEdit !== x.id) || cuLocked(x)) return cuCompact(x);
   if (x.kind === "xfer") {
@@ -82,23 +83,30 @@ function cuCard(x) {
     return `<div class="entry cuent dep">
     <div class="full row" style="justify-content:space-between"><b>📥 توريد من المدير العام</b><span class="num"><b>${money(x.amount)}</b> درهم</span></div>
     ${cf(x, "date", "التاريخ", "date")}${cf(x, "amount", "المبلغ (درهم)", "number")}
+    ${srcSel(x)}
     <div class="full">${cf(x, "desc", "ملاحظة", "text", 'placeholder="مثال: تحويل من المدير العام"')}</div>
     <div class="full row">${cuThumb(x)}${x.reading ? `<span class="chip ex">جارٍ قراءة الإشعار…</span>` : okBtn(x)}${delBtn(x)}</div></div>`;
   if (x.kind === "spay")
     return `<div class="entry cuent spay">
     <div class="full row" style="justify-content:space-between"><b>💳 سداد للمورد: ${esc(x.supplier || "")}</b><span class="num"><b>${money(x.amount)}</b> درهم</span></div>
     ${csel(x, "method", "طريقة السداد", Object.entries(PAYM))}${cf(x, "amount", "المبلغ (درهم)", "number")}
-    ${cf(x, "date", "التاريخ", "date")}${cf(x, "desc", "ملاحظة / رقم الشيك")}
+    ${cf(x, "date", "التاريخ", "date")}${cf(x, "desc", "ملاحظة / رقم الشيك")}${x.method === "transfer" ? srcSel(x) : ""}
     <div class="full row">${cuThumb(x)}<button data-act="cufile" data-id="${x.id}">${x.fileId ? "تغيير الإثبات" : "إرفاق صورة الشيك / التحويل"}</button>${okBtn(x)}${delBtn(x)}</div></div>`;
   const miss = cuMissing(x);
   const c = cuCat(x.cat);
   const dup = cuDupOf(x);
   return `<div class="entry cuent ${miss.length || dup ? "miss" : ""} ${x.pay === "credit" ? "cred" : ""}">
     <div class="full row" style="justify-content:space-between"><span><b><bdi>${esc(cuName(x))}</bdi></b> · <span class="num">${money(x.amount)}</span> درهم</span>
-      <span class="row" style="gap:4px">${x.reading ? `<span class="chip ex">جارٍ القراءة…</span>` : ""}${miss.length ? `<span class="chip bad">ناقصة: ${miss.map((m) => tr(m)).join("، ")}</span>` : ""}<span class="chip ${x.pay === "credit" ? "ex" : "done"}">${payLbl(x)}</span>${revMark(x)}</span></div>
+      <span class="row" style="gap:4px">${x.reading ? `<span class="chip ex">جارٍ القراءة…</span>` : ""}${miss.length ? `<span class="chip bad">ناقصة: ${miss.map((m) => tr(m)).join("، ")}</span>` : ""}<span class="chip ${x.pay === "credit" ? "ex" : "done"}">${payLbl(x)}</span>${acctChips(x)}${revMark(x)}</span></div>
     <div class="full small muted">${esc(cuTargetName(x))}${x.autoCar && x.target === "car:" + x.autoCar ? " (" + tr("من رقم اللوحة") + ")" : ""}${c ? " · " + esc(c.l) : ""}${x.by ? ` · صوّرها: <b>${esc(x.by)}</b>` : ""}${x.plate && !String(x.target || "").startsWith("car:") ? ` · 🚗 لوحة <bdi dir="ltr">${esc(x.plate)}</bdi> غير مسجّلة في السيارات` : ""}</div>
     ${dup ? `<div class="full notice small dupbox"><b>⚠️ قد تكون مكررة</b><span>تشبه فاتورة <bdi class="u">${esc(dup.supplier || "")}</bdi> بمبلغ <span class="num">${money(dup.amount)}</span> بتاريخ <span class="num">${esc(dup.date || "")}</span>${dup.by ? " — " + tr("صوّرها: ") + esc(dup.by) : ""}.</span><div class="row">${delBtn(x)}<button class="ghost" data-act="cudupok" data-id="${x.id}">ليست مكررة</button></div></div>` : ""}
     ${csel(x, "target", "على حساب", targetOpts(x))}${csel(x, "cat", "البند", catOpts())}
+    ${csel(
+      x,
+      "docType",
+      tr("نوع المستند"),
+      DOCT.map(([v, l]) => [v, tr(l)]),
+    )}
     ${cf(x, "supplier", "المورد")}${csel(x, "pay", "من دفع؟", [["cash", "💵 نقداً (من العهدة)"], ["credit", "🤝 آجل، كله أو جزء منه (على حساب المورد)"], ["gm", "🏦 تحويل مباشر من المدير العام (لا يُخصم من العهدة)"], ...(x.pay === "bank" ? [["bank", "🏦 تحويل بنكي من العهدة"]] : [])])}
     ${cf(x, "amount", "المبلغ شامل الضريبة (درهم)", "number")}${cf(x, "date", "التاريخ", "date")}
     ${x.pay === "credit" ? creditBox(x) : ""}
@@ -106,7 +114,14 @@ function cuCard(x) {
     ${
       vatOut(x)
         ? `<div class="full small muted">🧾 ${tr("لا تدخل في تقرير الضريبة")} (${tr(VAT_WHY[vatOut(x)])})</div>`
-        : `${cf(x, "vat", "الضريبة VAT (درهم)", "number")}${cf(x, "supTrn", "TRN المورد", "text", 'dir="ltr" inputmode="numeric"')}
+        : `${cf(x, "net", tr("الصافي قبل الضريبة (درهم)"), "number")}${cf(x, "vat", "الضريبة VAT (درهم)", "number")}${cf(x, "supTrn", "TRN المورد", "text", 'dir="ltr" inputmode="numeric"')}${cf(x, "buyer", tr("اسم المشتري في الفاتورة"))}
+    ${
+      taxGaps(x).length
+        ? `<div class="full notice small"><b>🧾 ${tr("ناقصة ضريبياً")}:</b> ${taxGaps(x)
+            .map((g) => esc(tr(g)))
+            .join("، ")}<span>${tr("تُحفظ، لكن ضريبتها لا تُحتسب حتى تكتمل.")}</span></div>`
+        : ""
+    }
     ${!vatKnown(x) && n(x.amount) > 0 ? `<div class="full row"><button class="ghost small" data-act="cuvat5" data-id="${x.id}">${tr("احسب 5%")} = <span class="num">${money(vat5(x.amount))}</span></button></div>` : ""}`
     }
     ${
@@ -118,10 +133,34 @@ function cuCard(x) {
           ])}${x.buyer ? `<span class="small muted full">${tr("المشتري المكتوب في الفاتورة")}: <bdi>${esc(x.buyer)}</bdi></span>` : ""}`
         : ""
     }
+    ${x.pay === "gm" ? srcSel(x) : ""}
+    ${!x.fileId && x.cat !== "salary" ? noFileBox(x) : ""}
+    ${cuEditor() && isCost(x) && x.pay !== "credit" && !x.purId ? `<div class="full row"><button class="ghost small" data-act="cutospay" data-id="${x.id}">↪️ ${tr("هذا سداد لفواتير قديمة للمورد")}</button></div>` : ""}
     ${cuEditor() && x.pay !== "gm" && (x.pay !== "credit" || paidNow(x) > 0) && (holders().length || holderOf(x) !== "main") ? csel(x, "holder", "دُفعت من", [["main", "💼 العهدة الرئيسية"], ...holders().map((h) => [h, "🧾 " + tr("عهدة ") + h])]) : ""}
     ${needsXfer(x) ? `<div class="full notice small xferbox"><b>⏳ ${tr("عهدة")} <bdi class="u">${esc(holderOf(x))}</bdi> ${tr("لا تكفي — المستحق له")} <span class="num">${money(Math.min(n(x.amount), holderShort(holderOf(x))))}</span></b><button class="primary" data-act="cuxinv" data-id="${x.id}">↔️ تم تحويل <span class="num">${money(Math.min(n(x.amount), holderShort(holderOf(x))))}</span> إلى <bdi class="u">${esc(holderOf(x))}</bdi></button></div>` : ""}
     ${x.xferId && S.cu[x.xferId] ? `<div class="full small" style="color:var(--ok)">✓ حُوِّلت قيمتها إلى <bdi class="u">${esc(holderOf(x))}</bdi> بتاريخ <span class="num">${esc(S.cu[x.xferId].date || "")}</span></div>` : ""}
     <div class="full row">${cuThumb(x)}${x.fileId && x.fileType === "image" && !x.reading && (!n(x.amount) || !x.supplier) ? `<button class="primary" data-act="cureread" data-id="${x.id}">🔄 قراءة الفاتورة</button>` : ""}${miss.includes("الموقع") && !x.reading ? `<button data-act="cupickopen" data-id="${x.id}">📍 اختر الموقع</button>` : ""}${x.reading ? "" : okBtn(x)}${delBtn(x)}</div></div>`;
+}
+// the accountant's marks on a movement: tax-incomplete, not an expense, locked quarter, entered late
+function acctChips(x) {
+  const c = [];
+  if (isExp(x) && NOCOST.includes(x.docType)) c.push(`<span class="chip">${tr("لا تُحسب مصروفاً")}</span>`);
+  if (taxGaps(x).length) c.push(`<span class="chip bad">${tr("ناقصة ضريبياً")}</span>`);
+  if (x.ok && rowLocked(x)) c.push(`<span class="chip">🔒 ${tr("ربع مقفل")}</span>`);
+  if (x.lateRev && !x.lateOk)
+    c.push(`<span class="chip ex">${tr("للمراجعة")} · ${tr("تاريخها")} <span class="num">${esc(x.origDate || "")}</span></span>`);
+  if (needsSrc(x) && !srcOk(x) && x.ok) c.push(`<span class="chip ex">${tr("بلا مصدر")}</span>`);
+  return c.join("");
+}
+const srcSel = (x) => csel(x, "src", tr("مصدر المال"), [["", tr("— اختر —")], ...SRC.map(([v, l]) => [v, tr(l)])]);
+// a record without its document: a reason, or a payment voucher with the recipient's name and finger signature
+function noFileBox(x) {
+  return `<div class="full notice small nofile"><b>📎 ${tr("لا توجد صورة للفاتورة")}</b><span>${tr("اكتب السبب، أو أنشئ سند صرف باسم المستلم وتوقيعه.")}</span>
+    ${cf(x, "noFileWhy", tr("السبب"), "text", `placeholder="${tr("مثلاً: أجرة عامل يومية بلا فاتورة")}"`)}
+    <label>${tr("أو سند صرف: اسم المستلم")}<input id="cu-${x.id}-vchn" data-vch="${x.id}" value="${esc((x.vch && x.vch.name) || "")}"></label>
+    <div><span class="small muted">${tr("توقيع المستلم بإصبعه")}</span><canvas class="sigpad" data-id="${x.id}" width="600" height="200" style="width:100%;max-width:340px;height:110px;background:#fff;border:1px dashed var(--line);border-radius:8px;touch-action:none;display:block"></canvas>
+    ${x.vch && x.vch.sig ? `<img src="${x.vch.sig}" alt="${tr("التوقيع")}" style="height:44px;background:#fff;border-radius:6px">` : ""}
+    <div class="row"><button class="ghost xs" data-act="cusigclr" data-id="${x.id}">${tr("مسح التوقيع")}</button>${vchOk(x) ? `<button class="xs" data-act="cuvchpdf" data-id="${x.id}">🧾 ${tr("سند صرف PDF")}</button>` : ""}</div></div></div>`;
 }
 // an invoice on credit: what was paid at once from the custody, the rest owed to the supplier, and when it falls due
 const restTxt = (x) => tr("الباقي على حساب المورد") + ": " + money(onCredit(x)) + " " + tr("درهم");
@@ -259,6 +298,7 @@ function cuSecList(HS) {
   return `<div class="cuseclist">
     <button class="cusecrow ${S.busy === "cust" ? "busy" : ""}" data-act="cupdf">${ico("filetext")}<span class="sl">${S.busy === "cust" ? tr("جارٍ التجهيز…") : tr("كشف العهدة للمدير")}</span><span class="secb">PDF</span><span class="sch">${ico("chev")}</span></button>
     ${isAdmin() ? row("vat", "tax", tr("تقرير الضريبة"), vb) : ""}
+    ${isAdmin() ? row("acct", "filetext", tr("مراجعة المحاسب"), acctBadge()) : ""}
     ${row("car", "car", tr("مصروف السيارات"), "")}
     ${row("emp", "users", tr("عهد الموظفين"), pend ? `<span class="secb warn"><span class="num">${pend}</span> ${tr("مستحق")}</span>` : HS.length ? `<span class="secb"><span class="num">${HS.length}</span> ${tr("أشخاص")}</span>` : "")}
     ${old ? row("old", "history", tr("تحويلات عُهد قديمة"), `<span class="secb"><span class="num">${old}</span></span>`) : ""}
@@ -366,6 +406,7 @@ function cuView() {
       : ""
   }
   ${S.cuSec === "vat" ? `<div class="cusecbody">${vatPanel()}</div>` : ""}
+  ${S.cuSec === "acct" ? `<div class="cusecbody">${acctPanel()}</div>` : ""}
   ${S.cuSec === "car" ? `<div class="cusecbody">${carPanel()}</div>` : ""}
   ${
     S.cuSec === "emp"

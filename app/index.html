@@ -823,7 +823,24 @@ button.advm{cursor:pointer;border-color:color-mix(in srgb,var(--warn) 55%,var(--
   del:async id=>{ await fn("accounts",{action:"delete",id}); await refresh(); }
  };
 // ---- collections: cache + realtime (sites = sites + site_fin) ----
-const FIN = ["total", "payments", "purchases", "labor", "otherCosts", "quotes", "quoteNo", "schedule", "scopes", "extras", "retPct", "maintMonths", "handoverDate", "ipcs", "dueSeen", "purMap"];
+const FIN = [
+  "total",
+  "payments",
+  "purchases",
+  "labor",
+  "otherCosts",
+  "quotes",
+  "quoteNo",
+  "schedule",
+  "scopes",
+  "extras",
+  "retPct",
+  "maintMonths",
+  "handoverDate",
+  "ipcs",
+  "dueSeen",
+  "purMap",
+];
 const tables = {};
 /* Every row of a table, page after page (Dec 2026 review): the server answers at most 1000 rows to one request and does
    not say when there are more, so a single request would silently drop rows past the thousandth (wrong balances). Pages
@@ -889,10 +906,7 @@ function table(name) {
       const gen = (t.gen = (t.gen || 0) + 1),
         adm = isAdmin();
       if (name === "sites")
-        t.loaded = Promise.all([
-          selectAll("sites"),
-          adm ? selectAll("site_fin") : Promise.resolve({ data: [] }),
-        ]).then(([a, b]) => {
+        t.loaded = Promise.all([selectAll("sites"), adm ? selectAll("site_fin") : Promise.resolve({ data: [] })]).then(([a, b]) => {
           if (a.error) throw err(a.error);
           if (b.error) throw err(b.error);
           if (gen !== t.gen) return;
@@ -908,13 +922,13 @@ function table(name) {
         });
       else
         t.loaded = selectAll(name).then(({ data, error }) => {
-            if (error) throw err(error);
-            if (gen !== t.gen) return;
-            t.rows.clear();
-            (data || []).forEach((r) => t.rows.set(r.id, r.data));
-            t.at = Date.now();
-            t.emit();
-          });
+          if (error) throw err(error);
+          if (gen !== t.gen) return;
+          t.rows.clear();
+          (data || []).forEach((r) => t.rows.set(r.id, r.data));
+          t.at = Date.now();
+          t.emit();
+        });
       t.loaded.catch(() => {
         t.loaded = null;
       });
@@ -1060,15 +1074,17 @@ const db = {
         if (VERSIONED.has(name)) {
           const key = name + "/" + id,
             prev = chainV.get(key) || Promise.resolve();
-          const run = prev.catch(() => {}).then(async () => {
-            const force = !!body.vForce;
-            const v0 = Math.max(verNum(body.v), ownV.get(key) || 0);
-            const data = { ...body, v0: force ? "force" : v0 };
-            delete data.vForce;
-            const { error } = await sb.from(name).upsert({ id, data, updated_at: now() });
-            if (error) throw err(error);
-            ownV.set(key, (force ? verNum(body.v) : v0) + 1);
-          });
+          const run = prev
+            .catch(() => {})
+            .then(async () => {
+              const force = !!body.vForce;
+              const v0 = Math.max(verNum(body.v), ownV.get(key) || 0);
+              const data = { ...body, v0: force ? "force" : v0 };
+              delete data.vForce;
+              const { error } = await sb.from(name).upsert({ id, data, updated_at: now() });
+              if (error) throw err(error);
+              ownV.set(key, (force ? verNum(body.v) : v0) + 1);
+            });
           chainV.set(key, run);
           return run;
         }
@@ -1134,7 +1150,11 @@ window.__vo = {
     const since = new Date(Date.now() - 120 * 864e5).toISOString();
     const [v, u] = await Promise.all([
       sb.from("vo_links").select("site_id,extra_id,answer,answered_by,answered_at").not("answer", "is", null).gte("answered_at", since),
-      sb.from("sub_links").select("site_id,sub_id,rev,code,answered_by,answered_at,note,file_id").not("code", "is", null).gte("answered_at", since),
+      sb
+        .from("sub_links")
+        .select("site_id,sub_id,rev,code,answered_by,answered_at,note,file_id")
+        .not("code", "is", null)
+        .gte("answered_at", since),
     ]);
     return { vo: v.error ? [] : v.data || [], sub: u.error ? [] : u.data || [] };
   },
@@ -1146,6 +1166,22 @@ window.__vo = {
   },
 };
 
+// VAT quarters locked after the return is filed (accountant-setup.sql): the list, lock and reopen (Hesham and GM)
+window.__vatLocks = {
+  list: async () => {
+    const { data, error } = await sb.rpc("vat_locks_list");
+    if (error) throw err(error);
+    return data || [];
+  },
+  lock: async (key, from, to) => {
+    const { error } = await sb.rpc("lock_vat_quarter", { p_key: key, p_from: from, p_to: to });
+    if (error) throw err(error);
+  },
+  reopen: async (key, reason) => {
+    const { error } = await sb.rpc("reopen_vat_quarter", { p_key: key, p_reason: reason });
+    if (error) throw err(error);
+  },
+};
 // document numbers come from the database (one counter, locked while taken), never from the phone
 window.__docNo = {
   next: async (counter) => {
@@ -1186,7 +1222,13 @@ window.__appStale = async () => {
 window.__logError = async (e) => {
   try {
     if (!A.session) return;
-    await sb.from("app_errors").insert({ msg: String(e.msg || "").slice(0, 500), stack: String(e.stack || "").slice(0, 2000), place: String(e.place || "").slice(0, 200), ua: navigator.userAgent.slice(0, 200), appv: window.__APPV });
+    await sb.from("app_errors").insert({
+      msg: String(e.msg || "").slice(0, 500),
+      stack: String(e.stack || "").slice(0, 2000),
+      place: String(e.place || "").slice(0, 200),
+      ua: navigator.userAgent.slice(0, 200),
+      appv: window.__APPV,
+    });
   } catch (x) {}
 };
 window.__errors = async () => {
@@ -1607,6 +1649,99 @@ const dirty = {},
   chains = {};
 const app = document.getElementById("app");
 const EN = {
+  "Excel للمحاسب": "Excel for the accountant",
+  أقفله: "Locked by",
+  "أو سند صرف: اسم المستلم": "Or a payment voucher: recipient's name",
+  "إقفال الربع بعد تقديم الإقرار": "Lock the quarter after filing the return",
+  إيداع: "Deposit",
+  "إيداعات ودفع مباشر بلا مصدر": "Deposits and direct payments without a source",
+  إيصال: "Receipt",
+  "اختر الفترة: من تاريخ إلى تاريخ": "Choose the period: from a date to a date",
+  "اختر مصدر المال: مال المالك، أو مال الشركة، أو تحصيل من عميل، أو قرض.":
+    "Choose where the money came from: owner's money, company money, collection from a client, or a loan.",
+  "اسم المشتري": "Buyer's name",
+  "اسم المشتري في الفاتورة": "Buyer's name on the invoice",
+  "اضغط مرة أخرى لإعادة الفتح": "Tap again to reopen",
+  "اضغط مرة أخرى: بعد الإقفال لا تعديل بتاريخ داخل الربع": "Tap again: once locked, nothing dated inside the quarter can change",
+  "اكتب اسم المورد أولاً": "Enter the supplier's name first",
+  "اكتب السبب، أو أنشئ سند صرف باسم المستلم وتوقيعه.":
+    "Write the reason, or make a payment voucher with the recipient's name and signature.",
+  "اكتب سبب إعادة الفتح": "Write the reason for reopening",
+  الإيداعات: "Deposits",
+  "التاريخ أقدم من 30 يوماً. اضغط «إصدار» مرة أخرى للتأكيد.": "The date is more than 30 days old. Tap “Issue” again to confirm.",
+  "التاريخ أقدم من 30 يوماً. اضغط «✓ موافق» مرة أخرى للتأكيد.": "The date is more than 30 days old. Tap “✓ OK” again to confirm.",
+  "التاريخ الأصلي": "Original date",
+  "التاريخ في المستقبل. اكتب التاريخ الفعلي.": "The date is in the future. Enter the actual date.",
+  "التاريخ في المستقبل. اكتب تاريخ الفاتورة الفعلي.": "The date is in the future. Enter the invoice's actual date.",
+  "الربع الضريبي مقفل: سُجّلت الفاتورة في الفترة المفتوحة، وحُفظ تاريخها الأصلي، وعليها علامة «للمراجعة».":
+    "The VAT quarter is locked: the invoice was recorded in the open period, its original date kept and marked “for review”.",
+  "الربع مقفل": "Quarter locked",
+  السبب: "Reason",
+  "الصافي + الضريبة ≠ الإجمالي": "Net + VAT ≠ total",
+  "الصافي قبل الضريبة (درهم)": "Net before VAT (AED)",
+  المصدر: "Source",
+  "بلا سبب ولا سند": "No reason or voucher",
+  "بلا صورة": "Without image",
+  "بلا مصدر": "No source",
+  تاريخها: "dated",
+  "تاريخها الأصلي": "Original date",
+  "تاريخها داخل ربع ضريبي مقفل، فلا تُعدَّل ولا تُحذف.": "Its date is inside a locked VAT quarter, so it cannot be changed or deleted.",
+  "تاريخها داخل ربع ضريبي مقفل، فلا تُلغى. صحّحها بإشعار دائن في الفترة المفتوحة.":
+    "Its date is inside a locked VAT quarter, so it cannot be cancelled. Correct it with a credit note in the open period.",
+  "تاريخها داخل ربع ضريبي مقفل، فلا يُعدَّل فيها شيء.": "Its date is inside a locked VAT quarter, so nothing on it can change.",
+  "تحصيل من عميل": "Collection from a client",
+  "تعذر: ": "Couldn't: ",
+  "تنزيل Excel: المشتريات والمبيعات والإيداعات وسداد الموردين": "Download Excel: purchases, sales, deposits and supplier payments",
+  "توقيع المستلم": "Recipient's signature",
+  "توقيع المستلم بإصبعه": "Recipient's finger signature",
+  "تُحفظ، لكن ضريبتها لا تُحتسب حتى تكتمل.": "It is saved, but its VAT is not counted until complete.",
+  "حد الفاتورة الضريبية الكاملة (درهم)": "Complete tax invoice threshold (AED)",
+  "دفع مباشر من المدير العام": "Direct payment by the GM",
+  "ربع مقفل": "Locked quarter",
+  "رقم السجل": "Record no.",
+  "رقم المستند": "Document no.",
+  "سبب إعادة الفتح": "Reason for reopening",
+  "سداد الموردين": "Supplier payments",
+  "سند صرف": "Payment voucher",
+  "سند صرف PDF": "Payment voucher PDF",
+  صرفه: "Paid by",
+  "صُرف إلى": "Paid to",
+  "عملية مرفوضة (لا تُحسب)": "Refused transaction (not counted)",
+  فأكثر: "or more",
+  "فاتورة ناقصة ضريبياً": "tax-incomplete invoice(s)",
+  "فواتير متأخرة للمراجعة": "Late invoices to review",
+  قرض: "Loan",
+  "كشف حساب (لا يُحسب مصروفاً)": "Statement of account (not an expense)",
+  "لا توجد صورة للفاتورة": "No image of the invoice",
+  "لا توجد صورة للفاتورة: اكتب السبب، أو أنشئ سند صرف باسم المستلم وتوقيعه.":
+    "No image of the invoice: write the reason, or make a payment voucher with the recipient's name and signature.",
+  "لا تُحتسب ضريبتها حتى تكتمل: رقم الفاتورة، والضريبة، وTRN المورد، واسم المشتري، وأن يساوي الصافي مع الضريبة الإجمالي.":
+    "Their VAT is not counted until complete: invoice number, VAT, supplier TRN, buyer's name, and net + VAT equal to the total.",
+  "لا تُحسب مصروفاً": "Not an expense",
+  "لا شيء هنا.": "Nothing here.",
+  "لا يُضاف ولا يُعدَّل ولا يُحذف شيء بتاريخ داخله. الفاتورة المتأخرة تُسجَّل في الفترة المفتوحة.":
+    "Nothing dated inside it is added, changed or deleted. A late invoice is recorded in the open period.",
+  للمحاسب: "For the accountant",
+  "مؤرخة قبل 2 نوفمبر 2026": "Dated before 2 Nov 2026",
+  "مال الشركة": "Company money",
+  "مال المالك": "Owner's money",
+  "مثلاً: أجرة عامل يومية بلا فاتورة": "e.g. a day labourer's wage without an invoice",
+  "مراجعة المحاسب": "Accountant's review",
+  "مسح التوقيع": "Clear signature",
+  "مصدر المال": "Source of the money",
+  "مع الفاتورة نقداً من العهدة": "With the invoice, in cash from custody",
+  "ناقصة ضريبياً": "Tax-incomplete",
+  "هذا التاريخ داخل ربع ضريبي مقفل. اختر تاريخاً في الفترة المفتوحة.":
+    "This date is inside a locked VAT quarter. Choose a date in the open period.",
+  "هذا سداد لفواتير قديمة للمورد": "This pays the supplier's old invoices",
+  "يُقفل الربع بعد انتهائه وتقديم الإقرار.": "A quarter is locked after it ends and the return is filed.",
+  "— النوع —": "— Type —",
+  "↩️ أُعيد فتح الربع، وسُجّل السبب": "↩️ Quarter reopened, reason recorded",
+  "↩️ إعادة فتح الربع": "↩️ Reopen the quarter",
+  "✓ صار سداداً للمورد": "✓ Now a payment to the supplier",
+  "🔒 أُقفل الربع": "🔒 Quarter locked",
+  من: "From",
+  المبيعات: "Sales",
   "الشركة: رقم الآيبان (IBAN) لاستلام التحويلات": "Company: IBAN for receiving transfers",
   "آيبان الشركة (IBAN) لاستلام التحويلات": "Company IBAN for receiving transfers",
   "تغيّر المبلغ المتفق عليه (خصم، تعديل سعر)": "The agreed amount changed (discount, price change)",
@@ -3554,7 +3689,11 @@ function payList(s) {
 function extrasCalc(s) {
   const rows = (s.extras || []).map((x) => {
     const m = extraMoney(x),
-      recv = r2s(payList(s).filter((p) => p.scope === extraKey(x)).reduce((a, p) => a + n(p.amount), 0));
+      recv = r2s(
+        payList(s)
+          .filter((p) => p.scope === extraKey(x))
+          .reduce((a, p) => a + n(p.amount), 0),
+      );
     return { x, ...m, ok: extraOk(x), recv, left: r2s(m.total - recv) };
   });
   const sum = (f) => r2s(rows.filter(f).reduce((a, r) => a + r.total, 0));
@@ -3636,13 +3775,27 @@ function scopeCalc(s) {
     });
     const ms = retSplit(s, base).map((x) => {
       const amt = x.amt;
-      const due = scopeIn(sc) && (x.trigger === "ret" ? retIsDue(s) : x.trigger === "sign" || (x.trigger === "progress" ? (sc.status === "done" ? 100 : n(sc.pct)) >= (n(x.at) || 100) : sc.status === "done")),
+      const due =
+          scopeIn(sc) &&
+          (x.trigger === "ret"
+            ? retIsDue(s)
+            : x.trigger === "sign" ||
+              (x.trigger === "progress" ? (sc.status === "done" ? 100 : n(sc.pct)) >= (n(x.at) || 100) : sc.status === "done")),
         paid = r2s(Math.max(0, Math.min(r, amt)));
       r = r2s(r - paid);
       const st = paid >= amt && amt > 0 ? "paid" : due ? (paid > 0 ? "partdue" : "due") : paid > 0 ? "part" : "wait";
       return { ...x, amt, paid, left: r2s(amt - paid), due, st };
     });
-    return { sc, out: !scopeIn(sc), ...m, recv, left: r2s(m.total - recv), pays, ms, pctSum: (sc.sched || []).reduce((a, x) => a + n(x.pct), 0) };
+    return {
+      sc,
+      out: !scopeIn(sc),
+      ...m,
+      recv,
+      left: r2s(m.total - recv),
+      pays,
+      ms,
+      pctSum: (sc.sched || []).reduce((a, x) => a + n(x.pct), 0),
+    };
   });
   (s.extras || []).forEach((x) => ids.add(extraKey(x)));
   const loose = payList(s).filter((p) => !p.scope || !ids.has(p.scope));
@@ -3667,7 +3820,9 @@ function ipcCalc(s) {
   }
   extrasCalc(s)
     .rows.filter((x) => x.ok)
-    .forEach((x) => rows.push({ name: `${tr("إضافة")} — ${x.x.desc || ""}`, total: x.total, pct: 100, done: x.total, vatIn: x.x.vat !== false }));
+    .forEach((x) =>
+      rows.push({ name: `${tr("إضافة")} — ${x.x.desc || ""}`, total: x.total, pct: 100, done: x.total, vatIn: x.x.vat !== false }),
+    );
   const cum = r2s(rows.reduce((a, r) => a + r.done, 0)),
     ret = r2s(cum * R),
     recv = r2s(payList(s).reduce((a, p) => a + n(p.amount), 0)),
@@ -3681,7 +3836,11 @@ function schedule(s) {
   const c0 = calcBase(s);
   // the agreed schedule covers the contract, not the extras: their value and the payments put on them stay apart
   const exIds = new Set((s.extras || []).map(extraKey));
-  let r = c0.received - payList(s).filter((p) => exIds.has(p.scope)).reduce((a, p) => a + n(p.amount), 0);
+  let r =
+    c0.received -
+    payList(s)
+      .filter((p) => exIds.has(p.scope))
+      .reduce((a, p) => a + n(p.amount), 0);
   const tot = baseTotal(s);
   const base = (s.schedule || []).map((m, i) => ({ ...m, i, amt: Math.round((tot * n(m.pct)) / 100) }));
   return retSplit(s, base).map((m, i) => {
@@ -3690,7 +3849,15 @@ function schedule(s) {
       const due = retIsDue(s),
         paid = Math.max(0, Math.min(r, amt));
       r -= paid;
-      return { ...m, i, paid, left: r2s(amt - paid), due, prog: due ? 100 : 0, st: paid >= amt && amt > 0 ? "paid" : due ? (paid > 0 ? "partdue" : "due") : paid > 0 ? "part" : "wait" };
+      return {
+        ...m,
+        i,
+        paid,
+        left: r2s(amt - paid),
+        due,
+        prog: due ? 100 : 0,
+        st: paid >= amt && amt > 0 ? "paid" : due ? (paid > 0 ? "partdue" : "due") : paid > 0 ? "part" : "wait",
+      };
     }
     const prog =
       m.trigger === "sign"
@@ -3714,11 +3881,20 @@ function schedule(s) {
 function dueAlerts(s) {
   const ex = extrasCalc(s)
     .rows.filter((r) => r.ok && r.left > 0)
-    .map((r) => ({ id: r.x.id, name: `${tr("إضافة")} — ${r.x.desc || ""}`, left: r.left, amt: r.total, due: true, st: r.recv ? "partdue" : "due" }));
+    .map((r) => ({
+      id: r.x.id,
+      name: `${tr("إضافة")} — ${r.x.desc || ""}`,
+      left: r.left,
+      amt: r.total,
+      due: true,
+      st: r.recv ? "partdue" : "due",
+    }));
   if (hasScopes(s))
     return scopeCalc(s)
       .rows.flatMap((r) =>
-        r.ms.filter((x) => x.due && x.left > 0).map((x) => ({ ...x, name: `${r.sc.name || tr("عمل")} — ${x.name || tr("دفعة")}`, scope: r.sc.id })),
+        r.ms
+          .filter((x) => x.due && x.left > 0)
+          .map((x) => ({ ...x, name: `${r.sc.name || tr("عمل")} — ${x.name || tr("دفعة")}`, scope: r.sc.id })),
       )
       .concat(ex);
   return schedule(s)
@@ -8017,7 +8193,7 @@ function cuLocal() {
 }
 function cuSync(x) {
   if (!x || x.kind !== "exp" || !isAdmin()) return;
-  const want = S.sites[x.target] ? x.target : null;
+  const want = S.sites[x.target] && isCost(x) ? x.target : null;
   if (x.purSite && x.purSite !== want) {
     const o = S.sites[x.purSite];
     if (o && o.purchases) {
@@ -8549,8 +8725,9 @@ const isCashX = (x) => isExp(x) && x.pay !== "credit" && x.pay !== "gm";
 /* part paid, the rest on credit (Dec 2026): an invoice on credit may carry «paid», what was paid at once from the custody
    of whoever bought it. The custody loses that part; the supplier is owed the rest. Same rules in ledger-setup.sql. */
 const paidNow = (x) => (isExp(x) && x.pay === "credit" ? Math.min(Math.max(0, n(x.paid)), Math.max(0, n(x.amount))) : 0);
-const fromCu = (x) => (isCashX(x) ? n(x.amount) : paidNow(x)); // what an invoice takes out of a custody
-const onCredit = (x) => (isExp(x) && x.pay === "credit" ? n(x.amount) - paidNow(x) : 0); // what it leaves owed to the supplier
+// a statement or a refused transaction (docType, Dec 2026) is no expense: it takes nothing and leaves nothing owed
+const fromCu = (x) => (!isCost(x) ? 0 : isCashX(x) ? n(x.amount) : paidNow(x)); // what an invoice takes out of a custody
+const onCredit = (x) => (isCost(x) && x.pay === "credit" ? n(x.amount) - paidNow(x) : 0); // what it leaves owed to the supplier
 // when an invoice on credit falls due: its own date, else the supplier's terms (settings, 30 days by default) after the invoice
 const cuTermDays = () => Math.max(0, Math.round(n(S.settings.cuTerms ?? 30)));
 function dueOf(x) {
@@ -8567,7 +8744,7 @@ function carSpend(from, to) {
     rows[c.n] = { n: c.n, fuel: 0, fix: 0, other: 0, total: 0, count: 0 };
   });
   Object.values(S.cu).forEach((x) => {
-    if (!isExp(x) || !String(x.target || "").startsWith("car:")) return;
+    if (!isCost(x) || !String(x.target || "").startsWith("car:")) return;
     const d = dateOf(x);
     if ((from && d < from) || (to && d > to)) return;
     const k = x.target.slice(4);
@@ -8604,7 +8781,7 @@ function cuSuppliers() {
   };
   cuCredit().forEach(add);
   Object.values(S.cu).forEach((x) => {
-    if (isExp(x) && x.pay === "credit") {
+    if (isCost(x) && x.pay === "credit") {
       const s = add(x.supplier);
       s.inv.push(x);
       // the part paid at once shows in the supplier's statement as a payment on the invoice's day
@@ -8665,6 +8842,331 @@ function cuTargetName(x) {
   return s ? "🏗️ " + (s.name || "") : "— بدون موقع —";
 }
 const PAYM = { transfer: "تحويل مباشر من المدير العام", cheque: "شيك", cash: "نقداً من العهدة" };
+/* ---------- the accountant's rules (Dec 2026) ----------
+   1 dates: none in the future; older than 30 days asked to confirm. 2 a tax invoice of the threshold (500) or more is
+   «tax-incomplete» without its number, VAT, the supplier's TRN or the buyer, or when net + VAT ≠ total: kept, but its VAT
+   is not counted. 3 the document's type: a statement or a refused transaction is no expense. 4 a record without its
+   document needs a reason or a signed payment voucher. 5 where deposited money and the GM's direct payments came from.
+   6 a VAT quarter, once locked, takes no change dated inside it. Old records are never changed: they are listed to fix by
+   hand. The same rules run on the server (accountant-setup.sql, ledger-setup.sql). */
+const RULES_FROM = 1798387200000; // 27 Dec 2026 20:00 Dubai: the no-document and money-source rules apply to records made after this
+const NOCOST = ["stmt", "rej"];
+const DOCT = [
+  ["", "— النوع —"],
+  ["tax", "فاتورة ضريبية"],
+  ["rcpt", "إيصال"],
+  ["vch", "سند صرف"],
+  ["stmt", "كشف حساب (لا يُحسب مصروفاً)"],
+  ["rej", "عملية مرفوضة (لا تُحسب)"],
+];
+const SRC = [
+  ["owner", "مال المالك"],
+  ["company", "مال الشركة"],
+  ["client", "تحصيل من عميل"],
+  ["loan", "قرض"],
+];
+const isCost = (x) => isExp(x) && !NOCOST.includes(x.docType);
+const dayFuture = (d) => isDay(d) && d > today();
+const dayOld = (d) => isDay(d) && daysSince(d) > 30;
+const ACCT_D0 = "2026-11-02"; // the accountant asked for the records dated before this
+const vatMin = () => (String(S.settings.vatMin ?? "").trim() === "" ? 500 : n(S.settings.vatMin));
+const netGiven = (x) => x.net !== undefined && x.net !== null && String(x.net).trim() !== "";
+const netOff = (x) => netGiven(x) && Math.abs(Math.round((n(x.net) + n(x.vat) - n(x.amount)) * 100)) > 5;
+// what a tax invoice of the threshold or more still lacks (nothing for one out of VAT: fuel, salaries, fees)
+function taxGaps(x) {
+  if (!isCost(x) || x.reading || vatOut(x) || n(x.amount) < vatMin()) return [];
+  const g = [];
+  if (!String(x.invNo || "").trim()) g.push("رقم الفاتورة");
+  if (!vatKnown(x)) g.push("الضريبة");
+  if (digits(x.supTrn).length !== 15) g.push("TRN المورد");
+  if (!String(x.buyer || "").trim() && !digits(x.buyerTrn)) g.push("اسم المشتري");
+  if (netOff(x)) g.push("الصافي + الضريبة ≠ الإجمالي");
+  return g;
+}
+const needsSrc = (x) => x.kind === "dep" || (isExp(x) && x.pay === "gm") || (x.kind === "spay" && x.method === "transfer");
+const srcOk = (x) => SRC.some((s) => s[0] === x.src);
+const vchOk = (x) => !!(x.vch && String(x.vch.name || "").trim() && x.vch.sig);
+const noFileOk = (x) => !!x.fileId || x.cat === "salary" || !!String(x.noFileWhy || "").trim() || vchOk(x);
+const newRules = (x) => n(x.createdAt) >= RULES_FROM;
+/* ---- VAT quarter locks (from the server; only Hesham and GM lock and reopen) ---- */
+S.vatLocks = [];
+const lockOf = (d) => (isDay(d) && (S.vatLocks || []).find((q) => d >= q.from && d <= q.to)) || null;
+async function vatLocksLoad() {
+  try {
+    if (!window.__vatLocks) return;
+    const L = await window.__vatLocks.list();
+    // redrawn only when the list changed, so a form being typed in is not wiped
+    if (Array.isArray(L) && JSON.stringify(L) !== JSON.stringify(S.vatLocks || [])) {
+      S.vatLocks = L;
+      render();
+    }
+  } catch (e) {}
+}
+setTimeout(vatLocksLoad, 1500);
+const rowLocked = (x) => x.kind !== "close" && !!lockOf(dateOf(x));
+// what stops «✓ save», in order; null when it may be saved. A dated-in-a-locked-quarter invoice moves to the open period.
+function acctCheck(x) {
+  const d = x.date;
+  if (dayFuture(d)) return tr("التاريخ في المستقبل. اكتب تاريخ الفاتورة الفعلي.");
+  if (lockOf(d)) {
+    if (!isExp(x)) return tr("هذا التاريخ داخل ربع ضريبي مقفل. اختر تاريخاً في الفترة المفتوحة.");
+    x.origDate = d;
+    x.date = today();
+    x.lateRev = true;
+    toast(tr("الربع الضريبي مقفل: سُجّلت الفاتورة في الفترة المفتوحة، وحُفظ تاريخها الأصلي، وعليها علامة «للمراجعة»."));
+  }
+  if (newRules(x) && isExp(x) && n(x.amount) > 0 && !noFileOk(x))
+    return tr("لا توجد صورة للفاتورة: اكتب السبب، أو أنشئ سند صرف باسم المستلم وتوقيعه.");
+  if (newRules(x) && needsSrc(x) && n(x.amount) > 0 && !srcOk(x))
+    return tr("اختر مصدر المال: مال المالك، أو مال الشركة، أو تحصيل من عميل، أو قرض.");
+  return null;
+}
+// the review lists for the accountant: each item opens its record; nothing is changed by itself
+function acctLists() {
+  const all = Object.values(S.cu).filter((x) => x.kind !== "close" && !x.reading);
+  const by = (f) => all.filter(f).sort((a, b) => dateOf(a).localeCompare(dateOf(b)));
+  return [
+    ["d0", tr("مؤرخة قبل 2 نوفمبر 2026"), by((x) => isDay(x.date) && x.date < ACCT_D0)],
+    ["gap", `${tr("ناقصة ضريبياً")} (${money(vatMin())} ${tr("فأكثر")})`, by((x) => taxGaps(x).length > 0)],
+    ["nofile", tr("بلا صورة"), by((x) => isExp(x) && !x.fileId && x.cat !== "salary" && n(x.amount) > 0)],
+    ["src", tr("إيداعات ودفع مباشر بلا مصدر"), by((x) => needsSrc(x) && !srcOk(x))],
+    ["late", tr("فواتير متأخرة للمراجعة"), by((x) => x.lateRev && !x.lateOk)],
+  ];
+}
+function acctPanel() {
+  if (!isAdmin()) return "";
+  const L = acctLists(),
+    cur = S.acctL || "d0";
+  const sel = L.find((l) => l[0] === cur) || L[0];
+  const why = (x) =>
+    sel[0] === "gap"
+      ? taxGaps(x)
+          .map((g) => tr(g))
+          .join("، ")
+      : sel[0] === "nofile"
+        ? x.noFileWhy
+          ? tr("السبب") + ": " + x.noFileWhy
+          : vchOk(x)
+            ? tr("سند صرف") + ": " + x.vch.name
+            : tr("بلا سبب ولا سند")
+        : sel[0] === "late"
+          ? tr("تاريخها الأصلي") + " " + (x.origDate || "")
+          : sel[0] === "src"
+            ? x.kind === "dep"
+              ? tr("إيداع")
+              : tr("دفع مباشر من المدير العام")
+            : "";
+  const tot = sel[2].reduce((a, x) => a + n(x.amount), 0);
+  return `<div class="panel acctbox"><h2>${tr("مراجعة المحاسب")}</h2>
+   <div class="tabs" role="tablist">${L.map(([k, l, a]) => `<button role="tab" aria-selected="${k === sel[0]}" data-act="cuacl" data-k="${k}">${l} <span class="num">${a.length}</span></button>`).join("")}</div>
+   <p class="small" style="margin:6px 0">${tr("العدد")} <b class="num">${sel[2].length}</b> · ${tr("الإجمالي")} <b class="num">${money(tot)}</b> ${tr("درهم")}</p>
+   <div class="list">${
+     sel[2]
+       .map(
+         (x) =>
+           `<button class="entry docrow" data-act="cuacopen" data-id="${esc(x.id)}"><span class="docno num">${esc(dateOf(x))}</span><span class="docp"><b><bdi>${esc(x.kind === "dep" ? tr("توريد من المدير العام") : x.kind === "xfer" ? tr("تحويل إلى ") + (x.to || "") : x.kind === "spay" ? tr("سداد للمورد: ") + (x.supplier || "") : cuName(x))}</bdi></b><span class="small muted">${esc(why(x))}</span></span><span class="docamt"><b class="num">${money(x.amount)}</b></span></button>`,
+       )
+       .join("") || `<div class="empty">${tr("لا شيء هنا.")}</div>`
+   }</div>
+   <div class="grid2" style="margin-top:8px"><label>${tr("حد الفاتورة الضريبية الكاملة (درهم)")}<input type="number" inputmode="numeric" min="0" data-set="vatMin" value="${esc(vatMin())}"></label></div>
+   <h3>📊 ${tr("Excel للمحاسب")}</h3>
+   <div class="grid2"><label>${tr("من")}<input type="date" id="ax-from" value="${esc(S.axFrom || today().slice(0, 8) + "01")}"></label><label>${tr("إلى")}<input type="date" id="ax-to" value="${esc(S.axTo || today())}"></label></div>
+   <button class="${S.busy === "ax" ? "busy" : ""}" data-act="cuacxls">${tr("تنزيل Excel: المشتريات والمبيعات والإيداعات وسداد الموردين")}</button></div>`;
+}
+/* ---- the accountant's Excel: four sheets, fixed columns, the record number, a total that matches the app ---- */
+function acctRows(from, to) {
+  const inR = (d) => d >= from && d <= to;
+  const cu = Object.values(S.cu).filter((x) => x.kind !== "close" && !x.reading && inR(dateOf(x)));
+  const pur = cu
+    .filter(isCost)
+    .sort((a, b) => dateOf(a).localeCompare(dateOf(b)))
+    .map((x) => {
+      const gaps = taxGaps(x),
+        vat = vatOut(x) || gaps.length || x.vatCo !== "yes" ? 0 : n(x.vat);
+      return [
+        x.id,
+        dateOf(x),
+        x.origDate || "",
+        cuName(x),
+        digits(x.supTrn),
+        x.invNo || "",
+        tr((DOCT.find((t) => t[0] === (x.docType || "")) || DOCT[0])[1]).replace(/^— .* —$/, ""),
+        cuTargetName(x).replace(/^\S+\s/, ""),
+        payLbl(x),
+        r2(n(x.amount) - vat),
+        vat,
+        n(x.amount),
+        gaps.map((g) => tr(g)).join("، "),
+      ];
+    });
+  const P = { from, to };
+  const sal = vatData(P).sales.map((s) => [s.no, s.date, s.to, s.site, s.net, s.vat, s.gross]);
+  const dep = cu
+    .filter((x) => x.kind === "dep")
+    .sort((a, b) => dateOf(a).localeCompare(dateOf(b)))
+    .map((x) => [x.id, dateOf(x), tr((SRC.find((s) => s[0] === x.src) || ["", "—"])[1]), x.desc || "", n(x.amount)]);
+  const spay = Object.values(cuSuppliers())
+    .flatMap((s) => s.pay.map((p) => ({ s, p })))
+    .filter(({ p }) => inR(dateOf(p)))
+    .sort((a, b) => dateOf(a.p).localeCompare(dateOf(b.p)))
+    .map(({ s, p }) => [
+      p.virt || p.id,
+      dateOf(p),
+      s.name,
+      p.virt ? tr("مع الفاتورة نقداً من العهدة") : tr(PAYM[p.method] || ""),
+      tr((SRC.find((v) => v[0] === p.src) || ["", ""])[1]),
+      p.desc || "",
+      n(p.amount),
+    ]);
+  return { pur, sal, dep, spay };
+}
+function acctXlsxParts(from, to) {
+  const R = acctRows(from, to);
+  const sheets = [
+    [
+      tr("المشتريات"),
+      [
+        tr("رقم السجل"),
+        tr("التاريخ"),
+        tr("التاريخ الأصلي"),
+        tr("المورد"),
+        "TRN",
+        tr("رقم الفاتورة"),
+        tr("النوع"),
+        tr("على حساب"),
+        tr("الدفع"),
+        tr("قبل الضريبة"),
+        tr("الضريبة"),
+        tr("الإجمالي"),
+        tr("ناقصة ضريبياً"),
+      ],
+      R.pur,
+      [9, 10, 11],
+    ],
+    [
+      tr("المبيعات"),
+      [tr("رقم المستند"), tr("التاريخ"), tr("العميل"), tr("الموقع"), tr("قبل الضريبة"), tr("الضريبة"), tr("الإجمالي")],
+      R.sal,
+      [4, 5, 6],
+    ],
+    [tr("الإيداعات"), [tr("رقم السجل"), tr("التاريخ"), tr("المصدر"), tr("البيان"), tr("المبلغ")], R.dep, [4]],
+    [
+      tr("سداد الموردين"),
+      [tr("رقم السجل"), tr("التاريخ"), tr("المورد"), tr("طريقة السداد"), tr("المصدر"), tr("البيان"), tr("المبلغ")],
+      R.spay,
+      [6],
+    ],
+  ];
+  const col = (i) => String.fromCharCode(65 + i);
+  const files = [];
+  sheets.forEach(([, head, rows, nums], si) => {
+    const out = [];
+    const cell = (r, c, v, st) =>
+      typeof v === "number"
+        ? `<c r="${col(c)}${r}" s="${st || 4}"><v>${v}</v></c>`
+        : `<c r="${col(c)}${r}" s="${st || 3}" t="inlineStr"><is><t>${xEsc(v ?? "")}</t></is></c>`;
+    out.push(`<row r="1">${head.map((h, c) => cell(1, c, String(h), 2)).join("")}</row>`);
+    rows.forEach((row, i) =>
+      out.push(`<row r="${i + 2}">${row.map((v, c) => cell(i + 2, c, nums.includes(c) ? r2(v) : String(v ?? ""))).join("")}</row>`),
+    );
+    const t = rows.length + 2;
+    out.push(
+      `<row r="${t}">${head
+        .map((h, c) =>
+          c === 0
+            ? cell(t, 0, tr("الإجمالي"), 6)
+            : nums.includes(c)
+              ? `<c r="${col(c)}${t}" s="6"><f>SUM(${col(c)}2:${col(c)}${t - 1})</f><v>${r2(rows.reduce((a, r) => a + n(r[c]), 0))}</v></c>`
+              : cell(t, c, "", 6),
+        )
+        .join("")}</row>`,
+    );
+    files.push([
+      `xl/worksheets/sheet${si + 1}.xml`,
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView rightToLeft="1" workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${head.map((h, i) => `<col min="${i + 1}" max="${i + 1}" width="${i === 0 ? 16 : 14}" customWidth="1"/>`).join("")}</cols><sheetData>${out.join("")}</sheetData></worksheet>`,
+    ]);
+  });
+  const ov = sheets
+    .map(
+      (s, i) =>
+        `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`,
+    )
+    .join("");
+  return [
+    [
+      "[Content_Types].xml",
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${ov}<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`,
+    ],
+    [
+      "_rels/.rels",
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+    ],
+    [
+      "xl/workbook.xml",
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><bookViews><workbookView/></bookViews><sheets>${sheets.map((s, i) => `<sheet name="${xEsc(s[0])}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets><calcPr fullCalcOnLoad="1"/></workbook>`,
+    ],
+    [
+      "xl/_rels/workbook.xml.rels",
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((s, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("")}<Relationship Id="rId${sheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`,
+    ],
+    ["xl/styles.xml", XSTY],
+    ...files,
+  ];
+}
+/* ---- payment voucher (سند صرف): the recipient's name and finger signature, as a PDF ---- */
+async function makeVchPdf(x) {
+  const B = [
+    `<div class="rb"><div class="kv" style="grid-template-columns:repeat(2,1fr)"><div>${tr("رقم السجل")}<b class="num">${esc(x.id)}</b></div><div>${tr("التاريخ")}<b class="num">${esc(dateOf(x))}</b></div><div>${tr("المبلغ")}<b class="num">${money(x.amount)} ${tr("درهم")}</b></div><div>${tr("على حساب")}<b>${esc(cuTargetName(x))}</b></div></div>
+    <p style="margin:12px 0 4px">${tr("البيان")}: ${esc(x.desc || cuName(x))}</p><p style="margin:4px 0">${tr("صُرف إلى")}: <b>${esc((x.vch && x.vch.name) || "")}</b></p>
+    <p style="margin:4px 0">${tr("صرفه")}: ${esc(x.by || "")}</p><div style="margin-top:10px">${tr("توقيع المستلم")}:<br>${x.vch && x.vch.sig ? `<img src="${x.vch.sig}" style="height:90px;border-bottom:1px solid #999">` : ""}</div></div>`,
+  ];
+  await cuPdf(tr("سند صرف"), B, `${tr("سند صرف")} ${dateOf(x)} ${(x.vch && x.vch.name) || ""}.pdf`, "cust");
+}
+// the finger signature pad: strokes drawn on the canvas, kept as a small image once the finger lifts
+let sigDraw = null;
+app.addEventListener("pointerdown", (e) => {
+  const cv = e.target.closest && e.target.closest("canvas.sigpad");
+  if (!cv) return;
+  e.preventDefault();
+  const r = cv.getBoundingClientRect(),
+    g = cv.getContext("2d");
+  g.lineWidth = 2.4;
+  g.lineCap = "round";
+  g.strokeStyle = "#111";
+  g.beginPath();
+  g.moveTo(((e.clientX - r.left) * cv.width) / r.width, ((e.clientY - r.top) * cv.height) / r.height);
+  sigDraw = { cv, g, r };
+  try {
+    cv.setPointerCapture(e.pointerId);
+  } catch (x) {}
+});
+app.addEventListener("pointermove", (e) => {
+  if (!sigDraw) return;
+  const { cv, g, r } = sigDraw;
+  g.lineTo(((e.clientX - r.left) * cv.width) / r.width, ((e.clientY - r.top) * cv.height) / r.height);
+  g.stroke();
+});
+const sigEnd = () => {
+  if (!sigDraw) return;
+  const { cv } = sigDraw;
+  sigDraw = null;
+  const x = S.cu[cv.dataset.id];
+  if (!x) return;
+  if (!cuOrig[x.id]) cuOrig[x.id] = JSON.parse(JSON.stringify(x));
+  x.vch = { ...(x.vch || {}), sig: cv.toDataURL("image/png") };
+  const card = cv.closest(".cuent");
+  card && card.querySelectorAll(".cunsaved,.cucx").forEach((el) => (el.hidden = false));
+};
+app.addEventListener("pointerup", sigEnd);
+app.addEventListener("pointercancel", sigEnd);
+const acctBadge = () => {
+  try {
+    const k = acctLists().reduce((a, l) => a + l[2].length, 0);
+    return k ? `<span class="secb warn"><span class="num">${k}</span> ${tr("للمراجعة")}</span>` : "";
+  } catch (e) {
+    return "";
+  }
+};
 /* ---- UI ---- */
 const cf = (x, k, l, t = "text", extra = "") =>
   `<label>${l}<input id="cu-${x.id}-${k}" data-cu="${x.id}.${k}" type="${t}" ${t === "number" ? 'inputmode="decimal" min="0"' : ""} value="${esc(x[k] ?? "")}" ${extra}></label>`;
@@ -8695,7 +9197,7 @@ function delBtn(x) {
   return (x && x.id ? auditBtn("custody", x.id) : "") + delBtn0(x) + (x && x.id ? auditBox("custody", x.id) : "");
 }
 function delBtn0(x) {
-  if (isExp(x) && !cuEditor()) return "";
+  if ((isExp(x) && !cuEditor()) || (x.ok && rowLocked(x))) return "";
   const k = "cu" + x.id;
   return `<button class="ghost danger ${S.armed === k ? "armed" : ""}" data-act="cudel" data-id="${x.id}">${S.armed === k ? (x.purId ? "تأكيد الحذف (ومن مشتريات الموقع)" : "تأكيد الحذف") : "حذف"}</button>`;
 }
@@ -8727,12 +9229,13 @@ function cuCompact(x) {
   return `<div class="entry cuent compact ${x.kind === "dep" ? "dep" : x.kind === "xfer" ? "xfer" : x.kind === "spay" ? "spay" : ""} ${miss.length || dup ? "miss" : ""} ${x.pay === "credit" ? "cred" : ""}">
     <div class="full row" style="justify-content:space-between;flex-wrap:nowrap;gap:8px"><b style="min-width:0"><bdi>${esc(title)}</bdi></b><span class="num" style="white-space:nowrap"><b>${money(x.amount)}</b></span></div>
     <div class="full row" style="justify-content:space-between;gap:6px"><span class="small muted" style="min-width:0"><span class="num">${esc(x.date || "")}</span>${sub ? " · " + esc(sub) : ""}</span>
-      <span class="row" style="gap:4px">${miss.length ? `<span class="chip bad">${tr("ناقصة")}</span>` : ""}${dup ? `<span class="chip bad">${tr("مكررة؟")}</span>` : ""}${isExp(x) ? `<span class="chip ${x.pay === "credit" ? "ex" : "done"}">${payLbl(x)}</span>` : ""}${needsXfer(x) ? `<span class="chip ex">${tr("لم تُحوَّل")}</span>` : ""}${revMark(x)}${cuLocked(x) ? (cuEditor() || !x.rev ? `<span class="chip">🔒 ${tr("مقفلة")}</span>` : `<span class="chip done">✓ ${tr("رُوجعت")}</span>`) : `<button class="ghost small" data-act="cuedit" data-id="${x.id}">✏️ تعديل</button>`}</span></div></div>`;
+      <span class="row" style="gap:4px">${miss.length ? `<span class="chip bad">${tr("ناقصة")}</span>` : ""}${dup ? `<span class="chip bad">${tr("مكررة؟")}</span>` : ""}${acctChips(x)}${isExp(x) ? `<span class="chip ${x.pay === "credit" ? "ex" : "done"}">${payLbl(x)}</span>` : ""}${needsXfer(x) ? `<span class="chip ex">${tr("لم تُحوَّل")}</span>` : ""}${revMark(x)}${cuLocked(x) ? (cuEditor() || !x.rev ? `<span class="chip">🔒 ${tr("مقفلة")}</span>` : `<span class="chip done">✓ ${tr("رُوجعت")}</span>`) : `<button class="ghost small" data-act="cuedit" data-id="${x.id}">✏️ تعديل</button>`}</span></div></div>`;
 }
 const okBtn = (x) =>
   `<span class="chip bad cunsaved" ${cuOrig[x.id] ? "" : "hidden"}>${tr("✏️ لم يُحفظ — اضغط ✓ موافق")}</span><button class="primary" data-act="cuok2" data-id="${x.id}">✓ موافق</button><button class="ghost cucx" data-act="cucancel" data-id="${x.id}" ${cuOrig[x.id] || S.cuEdit === x.id ? "" : "hidden"}>${tr("إلغاء التعديل")}</button>`;
 // invoices: only Hesham and GM change, delete or review them; others complete their own until «✓ حفظ» or 24 hours (also enforced in the database)
-const cuLocked = (x) => isExp(x) && !cuEditor() && !cuMineOpen(x);
+// a saved movement dated inside a locked VAT quarter changes for nobody (also refused by the server)
+const cuLocked = (x) => (isExp(x) && !cuEditor() && !cuMineOpen(x)) || (!!x.ok && rowLocked(x));
 function cuCard(x) {
   if ((x.ok && S.cuEdit !== x.id) || cuLocked(x)) return cuCompact(x);
   if (x.kind === "xfer") {
@@ -8749,23 +9252,30 @@ function cuCard(x) {
     return `<div class="entry cuent dep">
     <div class="full row" style="justify-content:space-between"><b>📥 توريد من المدير العام</b><span class="num"><b>${money(x.amount)}</b> درهم</span></div>
     ${cf(x, "date", "التاريخ", "date")}${cf(x, "amount", "المبلغ (درهم)", "number")}
+    ${srcSel(x)}
     <div class="full">${cf(x, "desc", "ملاحظة", "text", 'placeholder="مثال: تحويل من المدير العام"')}</div>
     <div class="full row">${cuThumb(x)}${x.reading ? `<span class="chip ex">جارٍ قراءة الإشعار…</span>` : okBtn(x)}${delBtn(x)}</div></div>`;
   if (x.kind === "spay")
     return `<div class="entry cuent spay">
     <div class="full row" style="justify-content:space-between"><b>💳 سداد للمورد: ${esc(x.supplier || "")}</b><span class="num"><b>${money(x.amount)}</b> درهم</span></div>
     ${csel(x, "method", "طريقة السداد", Object.entries(PAYM))}${cf(x, "amount", "المبلغ (درهم)", "number")}
-    ${cf(x, "date", "التاريخ", "date")}${cf(x, "desc", "ملاحظة / رقم الشيك")}
+    ${cf(x, "date", "التاريخ", "date")}${cf(x, "desc", "ملاحظة / رقم الشيك")}${x.method === "transfer" ? srcSel(x) : ""}
     <div class="full row">${cuThumb(x)}<button data-act="cufile" data-id="${x.id}">${x.fileId ? "تغيير الإثبات" : "إرفاق صورة الشيك / التحويل"}</button>${okBtn(x)}${delBtn(x)}</div></div>`;
   const miss = cuMissing(x);
   const c = cuCat(x.cat);
   const dup = cuDupOf(x);
   return `<div class="entry cuent ${miss.length || dup ? "miss" : ""} ${x.pay === "credit" ? "cred" : ""}">
     <div class="full row" style="justify-content:space-between"><span><b><bdi>${esc(cuName(x))}</bdi></b> · <span class="num">${money(x.amount)}</span> درهم</span>
-      <span class="row" style="gap:4px">${x.reading ? `<span class="chip ex">جارٍ القراءة…</span>` : ""}${miss.length ? `<span class="chip bad">ناقصة: ${miss.map((m) => tr(m)).join("، ")}</span>` : ""}<span class="chip ${x.pay === "credit" ? "ex" : "done"}">${payLbl(x)}</span>${revMark(x)}</span></div>
+      <span class="row" style="gap:4px">${x.reading ? `<span class="chip ex">جارٍ القراءة…</span>` : ""}${miss.length ? `<span class="chip bad">ناقصة: ${miss.map((m) => tr(m)).join("، ")}</span>` : ""}<span class="chip ${x.pay === "credit" ? "ex" : "done"}">${payLbl(x)}</span>${acctChips(x)}${revMark(x)}</span></div>
     <div class="full small muted">${esc(cuTargetName(x))}${x.autoCar && x.target === "car:" + x.autoCar ? " (" + tr("من رقم اللوحة") + ")" : ""}${c ? " · " + esc(c.l) : ""}${x.by ? ` · صوّرها: <b>${esc(x.by)}</b>` : ""}${x.plate && !String(x.target || "").startsWith("car:") ? ` · 🚗 لوحة <bdi dir="ltr">${esc(x.plate)}</bdi> غير مسجّلة في السيارات` : ""}</div>
     ${dup ? `<div class="full notice small dupbox"><b>⚠️ قد تكون مكررة</b><span>تشبه فاتورة <bdi class="u">${esc(dup.supplier || "")}</bdi> بمبلغ <span class="num">${money(dup.amount)}</span> بتاريخ <span class="num">${esc(dup.date || "")}</span>${dup.by ? " — " + tr("صوّرها: ") + esc(dup.by) : ""}.</span><div class="row">${delBtn(x)}<button class="ghost" data-act="cudupok" data-id="${x.id}">ليست مكررة</button></div></div>` : ""}
     ${csel(x, "target", "على حساب", targetOpts(x))}${csel(x, "cat", "البند", catOpts())}
+    ${csel(
+      x,
+      "docType",
+      tr("نوع المستند"),
+      DOCT.map(([v, l]) => [v, tr(l)]),
+    )}
     ${cf(x, "supplier", "المورد")}${csel(x, "pay", "من دفع؟", [["cash", "💵 نقداً (من العهدة)"], ["credit", "🤝 آجل، كله أو جزء منه (على حساب المورد)"], ["gm", "🏦 تحويل مباشر من المدير العام (لا يُخصم من العهدة)"], ...(x.pay === "bank" ? [["bank", "🏦 تحويل بنكي من العهدة"]] : [])])}
     ${cf(x, "amount", "المبلغ شامل الضريبة (درهم)", "number")}${cf(x, "date", "التاريخ", "date")}
     ${x.pay === "credit" ? creditBox(x) : ""}
@@ -8773,7 +9283,14 @@ function cuCard(x) {
     ${
       vatOut(x)
         ? `<div class="full small muted">🧾 ${tr("لا تدخل في تقرير الضريبة")} (${tr(VAT_WHY[vatOut(x)])})</div>`
-        : `${cf(x, "vat", "الضريبة VAT (درهم)", "number")}${cf(x, "supTrn", "TRN المورد", "text", 'dir="ltr" inputmode="numeric"')}
+        : `${cf(x, "net", tr("الصافي قبل الضريبة (درهم)"), "number")}${cf(x, "vat", "الضريبة VAT (درهم)", "number")}${cf(x, "supTrn", "TRN المورد", "text", 'dir="ltr" inputmode="numeric"')}${cf(x, "buyer", tr("اسم المشتري في الفاتورة"))}
+    ${
+      taxGaps(x).length
+        ? `<div class="full notice small"><b>🧾 ${tr("ناقصة ضريبياً")}:</b> ${taxGaps(x)
+            .map((g) => esc(tr(g)))
+            .join("، ")}<span>${tr("تُحفظ، لكن ضريبتها لا تُحتسب حتى تكتمل.")}</span></div>`
+        : ""
+    }
     ${!vatKnown(x) && n(x.amount) > 0 ? `<div class="full row"><button class="ghost small" data-act="cuvat5" data-id="${x.id}">${tr("احسب 5%")} = <span class="num">${money(vat5(x.amount))}</span></button></div>` : ""}`
     }
     ${
@@ -8785,10 +9302,34 @@ function cuCard(x) {
           ])}${x.buyer ? `<span class="small muted full">${tr("المشتري المكتوب في الفاتورة")}: <bdi>${esc(x.buyer)}</bdi></span>` : ""}`
         : ""
     }
+    ${x.pay === "gm" ? srcSel(x) : ""}
+    ${!x.fileId && x.cat !== "salary" ? noFileBox(x) : ""}
+    ${cuEditor() && isCost(x) && x.pay !== "credit" && !x.purId ? `<div class="full row"><button class="ghost small" data-act="cutospay" data-id="${x.id}">↪️ ${tr("هذا سداد لفواتير قديمة للمورد")}</button></div>` : ""}
     ${cuEditor() && x.pay !== "gm" && (x.pay !== "credit" || paidNow(x) > 0) && (holders().length || holderOf(x) !== "main") ? csel(x, "holder", "دُفعت من", [["main", "💼 العهدة الرئيسية"], ...holders().map((h) => [h, "🧾 " + tr("عهدة ") + h])]) : ""}
     ${needsXfer(x) ? `<div class="full notice small xferbox"><b>⏳ ${tr("عهدة")} <bdi class="u">${esc(holderOf(x))}</bdi> ${tr("لا تكفي — المستحق له")} <span class="num">${money(Math.min(n(x.amount), holderShort(holderOf(x))))}</span></b><button class="primary" data-act="cuxinv" data-id="${x.id}">↔️ تم تحويل <span class="num">${money(Math.min(n(x.amount), holderShort(holderOf(x))))}</span> إلى <bdi class="u">${esc(holderOf(x))}</bdi></button></div>` : ""}
     ${x.xferId && S.cu[x.xferId] ? `<div class="full small" style="color:var(--ok)">✓ حُوِّلت قيمتها إلى <bdi class="u">${esc(holderOf(x))}</bdi> بتاريخ <span class="num">${esc(S.cu[x.xferId].date || "")}</span></div>` : ""}
     <div class="full row">${cuThumb(x)}${x.fileId && x.fileType === "image" && !x.reading && (!n(x.amount) || !x.supplier) ? `<button class="primary" data-act="cureread" data-id="${x.id}">🔄 قراءة الفاتورة</button>` : ""}${miss.includes("الموقع") && !x.reading ? `<button data-act="cupickopen" data-id="${x.id}">📍 اختر الموقع</button>` : ""}${x.reading ? "" : okBtn(x)}${delBtn(x)}</div></div>`;
+}
+// the accountant's marks on a movement: tax-incomplete, not an expense, locked quarter, entered late
+function acctChips(x) {
+  const c = [];
+  if (isExp(x) && NOCOST.includes(x.docType)) c.push(`<span class="chip">${tr("لا تُحسب مصروفاً")}</span>`);
+  if (taxGaps(x).length) c.push(`<span class="chip bad">${tr("ناقصة ضريبياً")}</span>`);
+  if (x.ok && rowLocked(x)) c.push(`<span class="chip">🔒 ${tr("ربع مقفل")}</span>`);
+  if (x.lateRev && !x.lateOk)
+    c.push(`<span class="chip ex">${tr("للمراجعة")} · ${tr("تاريخها")} <span class="num">${esc(x.origDate || "")}</span></span>`);
+  if (needsSrc(x) && !srcOk(x) && x.ok) c.push(`<span class="chip ex">${tr("بلا مصدر")}</span>`);
+  return c.join("");
+}
+const srcSel = (x) => csel(x, "src", tr("مصدر المال"), [["", tr("— اختر —")], ...SRC.map(([v, l]) => [v, tr(l)])]);
+// a record without its document: a reason, or a payment voucher with the recipient's name and finger signature
+function noFileBox(x) {
+  return `<div class="full notice small nofile"><b>📎 ${tr("لا توجد صورة للفاتورة")}</b><span>${tr("اكتب السبب، أو أنشئ سند صرف باسم المستلم وتوقيعه.")}</span>
+    ${cf(x, "noFileWhy", tr("السبب"), "text", `placeholder="${tr("مثلاً: أجرة عامل يومية بلا فاتورة")}"`)}
+    <label>${tr("أو سند صرف: اسم المستلم")}<input id="cu-${x.id}-vchn" data-vch="${x.id}" value="${esc((x.vch && x.vch.name) || "")}"></label>
+    <div><span class="small muted">${tr("توقيع المستلم بإصبعه")}</span><canvas class="sigpad" data-id="${x.id}" width="600" height="200" style="width:100%;max-width:340px;height:110px;background:#fff;border:1px dashed var(--line);border-radius:8px;touch-action:none;display:block"></canvas>
+    ${x.vch && x.vch.sig ? `<img src="${x.vch.sig}" alt="${tr("التوقيع")}" style="height:44px;background:#fff;border-radius:6px">` : ""}
+    <div class="row"><button class="ghost xs" data-act="cusigclr" data-id="${x.id}">${tr("مسح التوقيع")}</button>${vchOk(x) ? `<button class="xs" data-act="cuvchpdf" data-id="${x.id}">🧾 ${tr("سند صرف PDF")}</button>` : ""}</div></div></div>`;
 }
 // an invoice on credit: what was paid at once from the custody, the rest owed to the supplier, and when it falls due
 const restTxt = (x) => tr("الباقي على حساب المورد") + ": " + money(onCredit(x)) + " " + tr("درهم");
@@ -8926,6 +9467,7 @@ function cuSecList(HS) {
   return `<div class="cuseclist">
     <button class="cusecrow ${S.busy === "cust" ? "busy" : ""}" data-act="cupdf">${ico("filetext")}<span class="sl">${S.busy === "cust" ? tr("جارٍ التجهيز…") : tr("كشف العهدة للمدير")}</span><span class="secb">PDF</span><span class="sch">${ico("chev")}</span></button>
     ${isAdmin() ? row("vat", "tax", tr("تقرير الضريبة"), vb) : ""}
+    ${isAdmin() ? row("acct", "filetext", tr("مراجعة المحاسب"), acctBadge()) : ""}
     ${row("car", "car", tr("مصروف السيارات"), "")}
     ${row("emp", "users", tr("عهد الموظفين"), pend ? `<span class="secb warn"><span class="num">${pend}</span> ${tr("مستحق")}</span>` : HS.length ? `<span class="secb"><span class="num">${HS.length}</span> ${tr("أشخاص")}</span>` : "")}
     ${old ? row("old", "history", tr("تحويلات عُهد قديمة"), `<span class="secb"><span class="num">${old}</span></span>`) : ""}
@@ -9033,6 +9575,7 @@ function cuView() {
       : ""
   }
   ${S.cuSec === "vat" ? `<div class="cusecbody">${vatPanel()}</div>` : ""}
+  ${S.cuSec === "acct" ? `<div class="cusecbody">${acctPanel()}</div>` : ""}
   ${S.cuSec === "car" ? `<div class="cusecbody">${carPanel()}</div>` : ""}
   ${
     S.cuSec === "emp"
@@ -9263,7 +9806,7 @@ async function cuRead(id, file) {
   try {
     const img = await compress(file, 1400);
     d = await sample.json(
-      `هذه صورة فاتورة مشتريات (ألمنيوم/زجاج/سيليكون/مواد/وقود). استخرج منها: اسم المورد (البائع الذي أصدر الفاتورة، وليس المشتري)، والمبلغ الإجمالي النهائي شامل الضريبة كرقم فقط، ومبلغ ضريبة القيمة المضافة VAT المكتوب في الفاتورة كرقم فقط (0 إن لم تُذكر ضريبة)، والرقم الضريبي للمورد TRN إن وُجد، واسم المشتري المكتوب في الفاتورة (العميل: Bill To / Customer / Sold To / اسم العميل) كما هو مكتوب، والرقم الضريبي للمشتري إن وُجد، وهل عنوان المستند «فاتورة ضريبية / Tax Invoice»، وتاريخ الفاتورة بصيغة YYYY-MM-DD، ووصفاً مختصراً للمشتريات ${lang === "en" ? "باللغة الإنجليزية" : "بالعربية الفصحى"} في بضع كلمات. أجب بـ JSON فقط بهذا الشكل: {"vat":0,"trn":"","buyer":"","buyerTrn":"","taxInvoice":false,"supplier":"","amount":0,"date":"","desc":"","invoiceNo":"","plate":"","payment":""}. invoiceNo هو رقم الفاتورة أو الإيصال. plate هو رقم لوحة السيارة إن كان مكتوباً في الفاتورة (شائع في فواتير الوقود والصيانة). payment هو "cash" إذا كُتب أن الدفع نقدي، أو "credit" إذا كُتب آجل/Credit، وإلا اتركه فارغاً. اترك الحقل فارغاً إذا لم يكن واضحاً.`,
+      `هذه صورة فاتورة مشتريات (ألمنيوم/زجاج/سيليكون/مواد/وقود). استخرج منها: اسم المورد (البائع الذي أصدر الفاتورة، وليس المشتري)، والمبلغ الإجمالي النهائي شامل الضريبة كرقم فقط، ومبلغ ضريبة القيمة المضافة VAT المكتوب في الفاتورة كرقم فقط (0 إن لم تُذكر ضريبة)، والرقم الضريبي للمورد TRN إن وُجد، واسم المشتري المكتوب في الفاتورة (العميل: Bill To / Customer / Sold To / اسم العميل) كما هو مكتوب، والرقم الضريبي للمشتري إن وُجد، وهل عنوان المستند «فاتورة ضريبية / Tax Invoice»، وتاريخ الفاتورة بصيغة YYYY-MM-DD، ووصفاً مختصراً للمشتريات ${lang === "en" ? "باللغة الإنجليزية" : "بالعربية الفصحى"} في بضع كلمات. وnet هو المبلغ قبل الضريبة (Subtotal / Net / الصافي) كرقم إن كان مكتوباً. وdocType نوع المستند: "tax" فاتورة ضريبية، "rcpt" إيصال أو فاتورة بسيطة بلا ضريبة، "stmt" كشف حساب أو Statement of Account، "rej" عملية مرفوضة أو ملغاة (Declined / Rejected / Failed)، "vch" سند صرف. أجب بـ JSON فقط بهذا الشكل: {"vat":0,"net":0,"docType":"","trn":"","buyer":"","buyerTrn":"","taxInvoice":false,"supplier":"","amount":0,"date":"","desc":"","invoiceNo":"","plate":"","payment":""}. invoiceNo هو رقم الفاتورة أو الإيصال. plate هو رقم لوحة السيارة إن كان مكتوباً في الفاتورة (شائع في فواتير الوقود والصيانة). payment هو "cash" إذا كُتب أن الدفع نقدي، أو "credit" إذا كُتب آجل/Credit، وإلا اتركه فارغاً. اترك الحقل فارغاً إذا لم يكن واضحاً.`,
       { images: [img], cache: false },
     );
   } catch (e) {
@@ -9295,6 +9838,9 @@ async function cuRead(id, file) {
       if (tn.length >= 15) x.supTrn = tn.slice(0, 15);
     }
     vatBuyerFrom(x, d);
+    if (n(d.net) > 0 && !netGiven(x)) x.net = Math.round(n(d.net) * 100) / 100;
+    // the type read from the image is a suggestion: shown on the invoice to confirm or change
+    if (!x.docType && DOCT.some((t) => t[0] && t[0] === d.docType)) x.docType = d.docType;
     if (d.payment === "credit") x.pay = "credit";
     if (isCreditSup(x.supplier)) {
       x.pay = "credit";
@@ -9880,9 +10426,10 @@ function vatData(P) {
     out = [],
     miss = [],
     notCo = [],
-    unchk = [];
+    unchk = [],
+    inc = [];
   Object.values(S.cu)
-    .filter((x) => isExp(x) && inR(dateOf(x)))
+    .filter((x) => isCost(x) && inR(dateOf(x)))
     .forEach((x) => {
       const why = vatOut(x);
       const row = {
@@ -9905,6 +10452,12 @@ function vatData(P) {
       }
       if (x.vatCo !== "yes") {
         unchk.push(row);
+        return;
+      }
+      // tax-incomplete (the threshold or more without its number, VAT, TRN or buyer, or net + VAT ≠ total): not counted
+      if (taxGaps(x).length) {
+        row.gaps = taxGaps(x);
+        inc.push(row);
         return;
       }
       if (!vatKnown(x)) {
@@ -9931,6 +10484,8 @@ function vatData(P) {
     miss,
     notCo,
     unchk,
+    inc,
+    incGross: S_("gross")(inc),
     ncGross: S_("gross")(notCo),
     ucGross: S_("gross")(unchk),
     sNet: S_("net")(sales),
@@ -9987,8 +10542,23 @@ function vatPanel() {
      <div class="row"><button class="${S.armed === "vat5" ? "danger armed" : ""}" data-act="vat5" data-q="${P.key}">${S.armed === "vat5" ? "اضغط مرة أخرى للتأكيد" : "احسب 5% لهذه الفواتير"}</button><button class="ghost" data-act="vatmiss" data-q="${P.key}">عرضها</button></div></div>`
        : ""
    }
+   ${
+     d.inc.length
+       ? `<div class="notice small dupbox"><b>🧾 <span class="num">${d.inc.length}</span> ${tr("فاتورة ناقصة ضريبياً")} (<span class="num">${money(d.incGross)}</span> ${tr("درهم")})</b><span>${tr("لا تُحتسب ضريبتها حتى تكتمل: رقم الفاتورة، والضريبة، وTRN المورد، واسم المشتري، وأن يساوي الصافي مع الضريبة الإجمالي.")}</span><div class="row"><button class="ghost" data-act="cuacopenl" data-k="gap">${tr("عرضها")}</button></div></div>`
+       : ""
+   }
    <div class="row"><button class="primary" data-act="vatpdf" data-q="${P.key}">📄 PDF</button><button data-act="vatxls" data-q="${P.key}">📊 Excel</button></div>
-   ${pdfNotice("vat")}</details>`;
+   ${pdfNotice("vat")}${vatLockBox(P)}</details>`;
+}
+// locking a quarter once its return is filed (Hesham and GM): nothing dated inside it changes after; reopening needs a reason
+function vatLockBox(P) {
+  const L = (S.vatLocks || []).find((q) => q.key === P.key);
+  if (L)
+    return `<div class="notice small vatlock"><b>🔒 ${tr("الربع مقفل")}</b><span>${tr("أقفله")} ${esc(L.by || "")} · <span class="num">${esc(String(L.at || "").slice(0, 10))}</span>. ${tr("لا يُضاف ولا يُعدَّل ولا يُحذف شيء بتاريخ داخله. الفاتورة المتأخرة تُسجَّل في الفترة المفتوحة.")}</span>
+     ${cuEditor() ? `<label>${tr("سبب إعادة الفتح")}<input id="vat-why" value="${esc(S.vatWhy || "")}"></label><button class="ghost danger ${S.armed === "vatopen" + P.key ? "armed" : ""}" data-act="vatreopen" data-q="${P.key}">${S.armed === "vatopen" + P.key ? tr("اضغط مرة أخرى لإعادة الفتح") : tr("↩️ إعادة فتح الربع")}</button>` : ""}</div>`;
+  if (!cuEditor() || P.to >= today())
+    return P.to >= today() ? `<p class="small muted" style="margin:6px 0 0">${tr("يُقفل الربع بعد انتهائه وتقديم الإقرار.")}</p>` : "";
+  return `<button class="${S.armed === "vatlock" + P.key ? "danger armed" : ""}" data-act="vatlock" data-q="${P.key}" style="margin-top:8px">${S.armed === "vatlock" + P.key ? tr("اضغط مرة أخرى: بعد الإقفال لا تعديل بتاريخ داخل الربع") : "🔒 " + tr("إقفال الربع بعد تقديم الإقرار")}</button>`;
 }
 async function makeVatPdf(P) {
   const d = vatData(P);
@@ -10202,6 +10772,26 @@ app.addEventListener("click", async (e) => {
     render();
     return;
   }
+  if (a === "vatlock" || a === "vatreopen") {
+    if (!cuEditor() || !window.__vatLocks) return;
+    const why = String((document.getElementById("vat-why") || {}).value || "").trim();
+    if (a === "vatreopen" && why.length < 3) {
+      toast(tr("اكتب سبب إعادة الفتح"));
+      return;
+    }
+    if (!armTwice((a === "vatlock" ? "vatlock" : "vatopen") + P.key, 6000)) return;
+    try {
+      if (a === "vatlock") await window.__vatLocks.lock(P.key, P.from, P.to);
+      else await window.__vatLocks.reopen(P.key, why);
+      S.vatWhy = "";
+      toast(a === "vatlock" ? tr("🔒 أُقفل الربع") : tr("↩️ أُعيد فتح الربع، وسُجّل السبب"));
+    } catch (err) {
+      toast(tr("تعذر: ") + ((err && err.message) || ""));
+    }
+    await vatLocksLoad();
+    render();
+    return;
+  }
   if (a === "vatpdf" || a === "vatxls") {
     if (S.busy) return;
     S.busy = true;
@@ -10257,8 +10847,26 @@ app.addEventListener("input", (e) => {
     timers._set = setTimeout(settingsSave, 600);
     return;
   }
+  if (t.id === "vat-why") {
+    S.vatWhy = t.value;
+    return;
+  }
+  if (t.dataset.vch) {
+    const v = S.cu[t.dataset.vch];
+    if (!v) return;
+    if (!cuOrig[v.id]) cuOrig[v.id] = JSON.parse(JSON.stringify(v));
+    v.vch = { ...(v.vch || {}), name: t.value };
+    const card = t.closest(".cuent");
+    card && card.querySelectorAll(".cunsaved,.cucx").forEach((el) => (el.hidden = false));
+    return;
+  }
   if (!t.dataset.cu) return;
   const [id, k] = t.dataset.cu.split(".");
+  if (k === "date" && dayFuture(t.value)) {
+    toast(tr("التاريخ في المستقبل. اكتب تاريخ الفاتورة الفعلي."));
+    t.value = (S.cu[id] && S.cu[id].date) || today();
+    return;
+  }
   const x = S.cu[id];
   if (!x) return;
   if (!cuOrig[id]) cuOrig[id] = JSON.parse(JSON.stringify(x));
@@ -10307,6 +10915,7 @@ const CU_ACTS = {
     S.view = "cust";
     S.pick = null;
     S.cuSup = null;
+    vatLocksLoad();
     render();
     window.scrollTo(0, 0);
   },
@@ -10727,10 +11336,112 @@ const CU_ACTS = {
     settingsUndo(L, prev, "🗑️ تم الحذف");
     render();
   },
+  cuacopenl: async ({ b }) => {
+    S.cuSec = "acct";
+    S.acctL = b.dataset.k;
+    render();
+  },
+  cuacl: async ({ b }) => {
+    S.acctL = b.dataset.k;
+    render();
+  },
+  cuacopen: async ({ b }) => {
+    const id = b.dataset.id,
+      x = S.cu[id];
+    if (!x) return;
+    S.cuOld = true;
+    S.cuF = "all";
+    S.cuH = null;
+    S.cuCar = null;
+    S.vatShow = null;
+    S.cuSup = null;
+    if (!cuLocked(x)) S.cuEdit = id;
+    render();
+    setTimeout(() => {
+      const el = document.getElementById(`cu-${id}-amount`) || document.querySelector(`[data-id="${id}"]`);
+      el && el.scrollIntoView({ block: "center" });
+    }, 60);
+  },
+  cuacxls: async ({ b }) => {
+    if (S.busy) return;
+    const from = (document.getElementById("ax-from") || {}).value,
+      to = (document.getElementById("ax-to") || {}).value;
+    if (!from || !to || from > to) {
+      toast(tr("اختر الفترة: من تاريخ إلى تاريخ"));
+      return;
+    }
+    S.axFrom = from;
+    S.axTo = to;
+    S.busy = "ax";
+    render();
+    try {
+      if (!downloads) throw new Error(tr("الحفظ غير متاح في هذا العرض"));
+      await downloads.save({ filename: `${tr("للمحاسب")} ${from} - ${to}.xlsx`, data: zipStore(acctXlsxParts(from, to)) });
+    } catch (err) {
+      if (!(err && err.code === "declined")) toast(tr("تعذر إنشاء الملف: ") + ((err && err.message) || ""));
+    }
+    S.busy = false;
+    render();
+  },
+  cusigclr: async ({ x }) => {
+    if (!x) return;
+    if (!cuOrig[x.id]) cuOrig[x.id] = JSON.parse(JSON.stringify(x));
+    if (x.vch) delete x.vch.sig;
+    render();
+  },
+  cuvchpdf: async ({ x }) => {
+    if (!x || S.busy) return;
+    S.busy = "cust";
+    render();
+    try {
+      await makeVchPdf(x);
+    } catch (err) {
+      toast(tr("تعذر إنشاء الملف: ") + ((err && err.message) || ""));
+    }
+    S.busy = false;
+    render();
+  },
+  // a record that pays old invoices (not a new expense): it becomes a payment to the supplier, same amount, date and image
+  cutospay: async ({ x }) => {
+    if (!x || !isExp(x) || !cuEditor()) return;
+    if (!String(x.supplier || "").trim()) {
+      toast(tr("اكتب اسم المورد أولاً"));
+      return;
+    }
+    if (!armTwice("cutospay" + x.id, 5000)) return;
+    const snap = cuSnap([x.id]);
+    const was = x.pay;
+    [
+      "pay",
+      "paid",
+      "target",
+      "cat",
+      "vat",
+      "net",
+      "supTrn",
+      "buyer",
+      "buyerTrn",
+      "vatCo",
+      "vatCoHand",
+      "docType",
+      "invNo",
+      "due",
+      "holder",
+    ].forEach((k) => delete x[k]);
+    x.kind = "spay";
+    x.method = was === "gm" ? "transfer" : "cash";
+    x.fromExp = true;
+    cuPut(x, true);
+    S.cuEdit = null;
+    undoToast(tr("✓ صار سداداً للمورد"), snap);
+    render();
+  },
   cuedit: async ({ x, id }) => {
     if (x) {
       if (cuLocked(x)) {
-        toast("هذه الفاتورة محفوظة. تعديلها لهشام وGM فقط");
+        toast(
+          x.ok && rowLocked(x) ? tr("تاريخها داخل ربع ضريبي مقفل، فلا تُعدَّل ولا تُحذف.") : "هذه الفاتورة محفوظة. تعديلها لهشام وGM فقط",
+        );
         return;
       }
       S.cuEdit = id;
@@ -10751,6 +11462,20 @@ const CU_ACTS = {
       if (!(n(x.amount) > 0)) {
         toast("أدخل المبلغ أولاً");
         return;
+      }
+      const stop = acctCheck(x);
+      if (stop) {
+        toast(stop);
+        render();
+        return;
+      }
+      // an old date: asked once more, and the confirmation kept with the record
+      if (dayOld(x.date) && !x.oldOk && !x.lateRev) {
+        if (!armTwice("cuold" + id, 6000)) {
+          toast(tr("التاريخ أقدم من 30 يوماً. اضغط «✓ موافق» مرة أخرى للتأكيد."));
+          return;
+        }
+        x.oldOk = true;
       }
       const snap = cuOrig[id] ? { [id]: JSON.parse(JSON.stringify(cuOrig[id])) } : cuSnap([id]);
       x.ok = true;
@@ -13867,17 +14592,24 @@ async function makePdf(s, kind) {
     if (hasScopes(s)) {
       // the works, as one table like the company's own summary sheet, then each work's schedule
       const C = scopeCalc(s),
-        stl = (sc) => tr((SCOPE_ST.find((x) => x[0] === (sc.status || "wait")) || SCOPE_ST[0])[1]) + (sc.status === "make" || sc.status === "install" ? ` ${n(sc.pct)}%` : "");
+        stl = (sc) =>
+          tr((SCOPE_ST.find((x) => x[0] === (sc.status || "wait")) || SCOPE_ST[0])[1]) +
+          (sc.status === "make" || sc.status === "install" ? ` ${n(sc.pct)}%` : "");
       // a work with its «counted» tick removed is hidden from the client's report altogether
       const IN = C.rows.filter((r) => !r.out);
-      const T = IN.reduce((a, r) => ({ net: a.net + r.net, vat: a.vat + r.vat, total: a.total + r.total, recv: a.recv + r.recv, left: a.left + r.left }), { net: 0, vat: 0, total: 0, recv: 0, left: 0 });
+      const T = IN.reduce(
+        (a, r) => ({ net: a.net + r.net, vat: a.vat + r.vat, total: a.total + r.total, recv: a.recv + r.recv, left: a.left + r.left }),
+        { net: 0, vat: 0, total: 0, recv: 0, left: 0 },
+      );
       blocks.push(`<div class="rb"><h2>الأعمال</h2><table><tr><th>العمل</th><th>عرض السعر</th><th>الحالة</th><th>قبل الضريبة</th><th>الضريبة</th><th>الإجمالي</th><th>المستلم</th><th>الباقي</th></tr>
     ${IN.map((r) => `<tr><td>${U(r.sc.name || "—")}</td><td class="num"><bdi dir="ltr">${U(r.sc.quoteNo || "—")}</bdi></td><td>${stl(r.sc)}</td><td class="num">${money(r.net)}</td><td class="num">${r.vat ? money(r.vat) : "—"}</td><td class="num">${money(r.total)}</td><td class="num">${r.recv ? money(r.recv) : "—"}</td><td class="num"><b>${money(r.left)}</b></td></tr>`).join("")}
     ${C.looseSum ? `<tr><td colspan="6">دفعات غير موزعة على عمل</td><td class="num">${money(C.looseSum)}</td><td class="num">−${money(C.looseSum)}</td></tr>` : ""}
     <tr><th colspan="3">المجموع</th><th class="num">${money(T.net)}</th><th class="num">${money(T.vat)}</th><th class="num">${money(T.total)}</th><th class="num">${money(T.recv + C.looseSum)}</th><th class="num">${money(T.left - C.looseSum)}</th></tr></table></div>`);
       const dues = dueAlerts(s);
       if (dues.length)
-        blocks.push(`<div class="rb"><h2>المستحق الآن</h2><table>${dues.map((m) => `<tr><td>${U(m.name)}</td><td class="num">${money(m.left)}</td></tr>`).join("")}<tr><th>المجموع</th><th class="num">${money(dues.reduce((a, m) => a + m.left, 0))}</th></tr></table></div>`);
+        blocks.push(
+          `<div class="rb"><h2>المستحق الآن</h2><table>${dues.map((m) => `<tr><td>${U(m.name)}</td><td class="num">${money(m.left)}</td></tr>`).join("")}<tr><th>المجموع</th><th class="num">${money(dues.reduce((a, m) => a + m.left, 0))}</th></tr></table></div>`,
+        );
       C.rows
         .filter((r) => r.ms.length && !r.out)
         .forEach((r) =>
@@ -13918,12 +14650,12 @@ async function makePdf(s, kind) {
                   ? `<bdi class="u">The project value has not been set yet.</bdi>`
                   : `<bdi class="u">لم تُحدد قيمة المشروع بعد.</bdi>`
                 : c.remaining > 0
-                ? lang === "en"
-                  ? `<bdi class="u">The balance due is <b class="num">AED ${money(c.remaining)}</b>.</bdi>`
-                  : `<bdi class="u">المبلغ المتبقي للسداد <b class="num">${money(c.remaining)}</b> درهم.</bdi>`
-                : lang === "en"
-                  ? `<bdi class="u">The full project value has been paid. Thank you.</bdi>`
-                  : `<bdi class="u">تم سداد كامل قيمة المشروع. شكراً لكم.</bdi>`,
+                  ? lang === "en"
+                    ? `<bdi class="u">The balance due is <b class="num">AED ${money(c.remaining)}</b>.</bdi>`
+                    : `<bdi class="u">المبلغ المتبقي للسداد <b class="num">${money(c.remaining)}</b> درهم.</bdi>`
+                  : lang === "en"
+                    ? `<bdi class="u">The full project value has been paid. Thank you.</bdi>`
+                    : `<bdi class="u">تم سداد كامل قيمة المشروع. شكراً لكم.</bdi>`,
               lang === "en"
                 ? `<bdi class="u">Site work progress to date is <b class="num">${c.pct}%</b>.</bdi>`
                 : `<bdi class="u">نسبة إنجاز الأعمال في الموقع حتى تاريخه <b class="num">${c.pct}%</b>.</bdi>`,
@@ -14026,7 +14758,10 @@ async function makePdf(s, kind) {
       done = repDone(s),
       blk = repBlockers(s),
       snOpen = (s.issues || []).filter((x) => isSnag(x) && x.status !== "done").length,
-      plan = String(s.repPlan || "").split(/\n+/).map((t) => t.trim()).filter(Boolean),
+      plan = String(s.repPlan || "")
+        .split(/\n+/)
+        .map((t) => t.trim())
+        .filter(Boolean),
       dp = prev ? c.pct - n(prev.pct) : null;
     blocks.push(`<div class="rb"><h2>لمحة</h2>
     <div style="display:grid;grid-template-columns:repeat(${n(s.repCrew) ? 3 : 2},1fr);gap:10px;margin-bottom:10px">
@@ -14138,13 +14873,21 @@ async function makePdf(s, kind) {
     {
       const SN = (s.issues || []).filter(isSnag);
       if (SN.length)
-        blocks.push(`<div class="rb"><h2>ملاحظات التسليم — مقفلة <span class="num">${SN.filter((x) => x.status === "done").length}</span> من <span class="num">${SN.length}</span></h2>${
-          SN.some((x) => x.status !== "done")
-            ? `<table><tr><th>المفتوحة</th><th>المكان</th><th>التاريخ</th></tr>${SN.filter((x) => x.status !== "done").map((x) => `<tr><td>${U(x.text || "—")}</td><td>${U([faceName(x.face), x.loc].filter(Boolean).join(" · ") || "—")}</td><td class="num">${U(x.date || "")}</td></tr>`).join("")}</table>`
-            : `<p style="margin:0">✓ كلها مقفلة — التفاصيل بالصور في «تقرير التسليم».</p>`
-        }</div>`);
+        blocks.push(
+          `<div class="rb"><h2>ملاحظات التسليم — مقفلة <span class="num">${SN.filter((x) => x.status === "done").length}</span> من <span class="num">${SN.length}</span></h2>${
+            SN.some((x) => x.status !== "done")
+              ? `<table><tr><th>المفتوحة</th><th>المكان</th><th>التاريخ</th></tr>${SN.filter((x) => x.status !== "done")
+                  .map(
+                    (x) =>
+                      `<tr><td>${U(x.text || "—")}</td><td>${U([faceName(x.face), x.loc].filter(Boolean).join(" · ") || "—")}</td><td class="num">${U(x.date || "")}</td></tr>`,
+                  )
+                  .join("")}</table>`
+              : `<p style="margin:0">✓ كلها مقفلة — التفاصيل بالصور في «تقرير التسليم».</p>`
+          }</div>`,
+        );
     }
-    if (s.notes && S.repInt) blocks.push(`<div class="rb"><h2>ملاحظات</h2><p style="margin:0;white-space:pre-wrap">${U(s.notes)}</p></div>`);
+    if (s.notes && S.repInt)
+      blocks.push(`<div class="rb"><h2>ملاحظات</h2><p style="margin:0;white-space:pre-wrap">${U(s.notes)}</p></div>`);
   }
   rep.innerHTML = blocks.join("");
   translate(rep);
@@ -14971,6 +15714,20 @@ async function docIssue() {
     toast(d.kind === "rv" ? "اكتب المبلغ" : "اكتب مبلغ البند");
     return;
   }
+  // dates (Dec 2026): none in the future, none inside a locked VAT quarter (the server refuses both); an old one is confirmed
+  const dd = docDate(d);
+  if (dayFuture(dd)) {
+    toast(tr("التاريخ في المستقبل. اكتب التاريخ الفعلي."));
+    return;
+  }
+  if (d.kind !== "rv" && lockOf(dd)) {
+    toast(tr("هذا التاريخ داخل ربع ضريبي مقفل. اختر تاريخاً في الفترة المفتوحة."));
+    return;
+  }
+  if (dayOld(dd) && !armTwice("docold", 6000)) {
+    toast(tr("التاريخ أقدم من 30 يوماً. اضغط «إصدار» مرة أخرى للتأكيد."));
+    return;
+  }
   if (d.kind === "cn") {
     const inv = S.docs[d.refId];
     if (!inv || inv.status !== "issued") {
@@ -15020,6 +15777,10 @@ async function docSaveEd(quiet) {
   if (!d || d.isNew) return true;
   if (!docParty(d)) {
     toast(d.kind === "rv" ? "اكتب اسم الدافع (received from)" : "اكتب اسم العميل بالإنجليزية");
+    return false;
+  }
+  if (d.kind !== "rv" && lockOf(docDate(d))) {
+    toast(tr("تاريخها داخل ربع ضريبي مقفل، فلا يُعدَّل فيها شيء."));
     return false;
   }
   // a locked document: only its stamps and PAID mark are sent changed; anything else stays as saved
@@ -15254,6 +16015,10 @@ app.addEventListener("click", async (e) => {
     render();
     window.scrollTo(0, 0);
   } else if (a === "docvoid") {
+    if (S.docEd && S.docEd.kind !== "rv" && lockOf(docDate(S.docEd))) {
+      toast(tr("تاريخها داخل ربع ضريبي مقفل، فلا تُلغى. صحّحها بإشعار دائن في الفترة المفتوحة."));
+      return;
+    }
     const why = String((document.getElementById("dc-voidwhy") || {}).value || "").trim();
     if (S.docEd && S.docEd.kind !== "rv" && !why) {
       toast(tr("اكتب سبب الإلغاء أولاً"));
@@ -15358,7 +16123,13 @@ function siteReport(from, to) {
         profit: r2(total - spentAll),
         // a site split into works: what each work got in the period and what is left on it
         works: hasScopes(s)
-          ? scopeCalc(s).rows.filter((w) => !w.out).map((w) => ({ name: w.sc.name || tr("عمل"), recvP: r2(w.pays.filter((p) => inP(p.date || "")).reduce((a, p) => a + n(p.amount), 0)), left: w.left }))
+          ? scopeCalc(s)
+              .rows.filter((w) => !w.out)
+              .map((w) => ({
+                name: w.sc.name || tr("عمل"),
+                recvP: r2(w.pays.filter((p) => inP(p.date || "")).reduce((a, p) => a + n(p.amount), 0)),
+                left: w.left,
+              }))
           : null,
       };
     })
@@ -15379,14 +16150,17 @@ const srepLabel = (p) => {
   return `${+d1} – ${+d2} ${monthName(y + "-" + m)}`;
 };
 function srepBody(R, forPdf) {
-  const line = (l, v, cls) => `<tr><td class="muted">${tr(l)}</td><td class="num ${cls || ""}" style="text-align:left">${money(v)}</td></tr>`;
+  const line = (l, v, cls) =>
+    `<tr><td class="muted">${tr(l)}</td><td class="num ${cls || ""}" style="text-align:left">${money(v)}</td></tr>`;
   return `<div class="srepsum"><div><span class="small muted">${tr("استلمنا في الفترة")}</span><b class="num pos">${money(R.recvP)}</b></div>
      <div><span class="small muted">${tr("صرفنا في الفترة")}</span><b class="num neg">${money(R.spentP)}</b></div></div>
    ${
      R.sites.length
        ? R.sites
            .map(
-             (x) => `<div class="srepsite"><div class="row" style="justify-content:space-between"><b><bdi>${esc(x.name)}</bdi></b><span class="small muted">${tr("العقد")} <span class="num">${money(x.total)}</span></span></div>
+             (
+               x,
+             ) => `<div class="srepsite"><div class="row" style="justify-content:space-between"><b><bdi>${esc(x.name)}</bdi></b><span class="small muted">${tr("العقد")} <span class="num">${money(x.total)}</span></span></div>
        <table style="width:100%">${line("استلمنا في الفترة", x.recvP, "pos")}${line("صرفنا في الفترة", x.spentP, "neg")}${line("المستلم حتى نهاية الفترة", x.recvAll)}${line("المصروف حتى نهاية الفترة", x.spentAll)}${line("الباقي عند العميل", x.remaining)}${line("الربح التقديري", x.profit)}</table>${
          (R.works || {})[x.id]
            ? `<table style="width:100%;margin-top:6px" class="small"><tr><th style="text-align:right">${tr("العمل")}</th><th>${tr("في الفترة")}</th><th>${tr("الباقي")}</th></tr>${R.works[x.id].map((w) => `<tr><td><bdi>${esc(w.name)}</bdi></td><td class="num" style="text-align:center">${money(w.recvP)}</td><td class="num" style="text-align:left">${money(w.left)}</td></tr>`).join("")}</table>`
@@ -15721,17 +16495,23 @@ function duesView() {
   const chqRow = (c) =>
     `<div class="entry" data-act="duesgo" data-id="${c.s.id}" role="button" style="cursor:pointer"><div class="full row" style="justify-content:space-between"><b>${U(c.s.name)}</b><span class="chip ${c.st === "bnc" || c.toDeposit ? "bad" : "ex"}">${chqLabel(c.st)}</span></div>
      <p class="full small" style="margin:0">${tr("شيك")} <bdi dir="ltr">${esc(c.p.chequeNo || "—")}</bdi> · ${esc(c.p.bank || "")} · <b class="num">${money(c.p.amount)}</b> · ${tr("تاريخه")} <span class="num">${esc(c.p.date || "—")}</span>${
-       c.st === "held" ? ` · ${c.days > 0 ? `${tr("بعد")} <span class="num">${c.days}</span> ${tr("يوماً")}` : c.days === 0 ? tr("اليوم") : `${tr("فات موعده")} <span class="num">${-c.days}</span> ${tr("يوماً")}`}` : ""
+       c.st === "held"
+         ? ` · ${c.days > 0 ? `${tr("بعد")} <span class="num">${c.days}</span> ${tr("يوماً")}` : c.days === 0 ? tr("اليوم") : `${tr("فات موعده")} <span class="num">${-c.days}</span> ${tr("يوماً")}`}`
+         : ""
      }</p></div>`;
   const dep = C.filter((c) => c.toDeposit),
     held = C.filter((c) => c.st === "held" && !c.toDeposit),
     inBank = C.filter((c) => c.st === "dep"),
     bnc = C.filter((c) => c.st === "bnc");
-  const sec = (t, L, note) => (L.length ? `<h3>${t} <span class="num">${L.length}</span> · <span class="num">${money(L.reduce((a, c) => a + n(c.p.amount), 0))}</span></h3>${note ? `<p class="small muted" style="margin:0">${note}</p>` : ""}<div class="list">${L.map(chqRow).join("")}</div>` : "");
+  const sec = (t, L, note) =>
+    L.length
+      ? `<h3>${t} <span class="num">${L.length}</span> · <span class="num">${money(L.reduce((a, c) => a + n(c.p.amount), 0))}</span></h3>${note ? `<p class="small muted" style="margin:0">${note}</p>` : ""}<div class="list">${L.map(chqRow).join("")}</div>`
+      : "";
   return `<div class="top top-site"><div class="brand"><button class="backbtn" data-act="duesback" aria-label="${tr("رجوع")}">${lang === "en" ? "←" : "→"}</button><span class="eyebrow u">${esc(coName())}</span><h1>💰 ${tr("المستحقات والشيكات")}</h1></div><div class="row">${userChip()}</div></div>
    <div class="panel"><h2>${tr("المستحق على العملاء")}</h2>
     <div class="stats" style="grid-template-columns:repeat(5,minmax(0,1fr))"><div class="stat hl"><span class="small muted">${tr("الإجمالي")}</span><b class="num">${money(R.total)}</b></div>${AGE_B.map(
-      ([, , l], i) => `<div class="stat ${i >= 2 && R.T[i] ? "badst" : ""}"><span class="small muted"><span class="num">${l}</span> ${tr("يوماً")}</span><b class="num">${money(R.T[i])}</b></div>`,
+      ([, , l], i) =>
+        `<div class="stat ${i >= 2 && R.T[i] ? "badst" : ""}"><span class="small muted"><span class="num">${l}</span> ${tr("يوماً")}</span><b class="num">${money(R.T[i])}</b></div>`,
     ).join("")}</div>
     <p class="small muted" style="margin:0">${tr("العمر يُحسب من أول يوم ظهرت فيه الدفعة مستحقة في التطبيق.")}</p>
     ${
@@ -15781,7 +16561,9 @@ function repDone(s) {
 // what holds the work up and is not ours: replies late at the consultant, issues marked as waiting on others, and lines written for this report
 function repBlockers(s) {
   const out = [];
-  (s.subs || []).filter(subLate).forEach((x) => out.push(`${x.code || ""} ${x.title || ""} — عند الاستشاري منذ ${daysSince(x.subDate)} يوماً بدون رد`.trim()));
+  (s.subs || [])
+    .filter(subLate)
+    .forEach((x) => out.push(`${x.code || ""} ${x.title || ""} — عند الاستشاري منذ ${daysSince(x.subDate)} يوماً بدون رد`.trim()));
   (s.issues || []).filter((x) => !isSnag(x) && x.ext && x.status !== "done").forEach((x) => out.push(x.text || "—"));
   String(s.repBlock || "")
     .split(/\n+/)
@@ -15802,24 +16584,22 @@ const BUD = [
 // which work and which budget line each purchase belongs to is kept per site (purMap), apart from the purchase itself
 const purOf = (s, p) => (s.purMap || {})[p.id] || {};
 function budCalc(s) {
-  const rows = (s.scopes || [])
-    .filter(scopeIn)
-    .map((sc) => {
-      const m = scopeMoney(sc),
-        bud = sc.bud || {},
-        act = { alu: 0, glass: 0, acc: 0, lab: 0, other: 0 };
-      (s.purchases || []).forEach((p) => {
-        const o = purOf(s, p);
-        if (o.scope === sc.id) act[BUD.some((b) => b[0] === o.bud) ? o.bud : "other"] += n(p.amount);
-      });
-      (s.labor || []).forEach((l) => {
-        if (l.scope === sc.id) act.lab += laborAmt(l);
-      });
-      const lines = BUD.map(([k, l]) => ({ k, l, b: n(bud[k]), a: r2s(act[k]) })),
-        bt = r2s(lines.reduce((a, x) => a + x.b, 0)),
-        at = r2s(lines.reduce((a, x) => a + x.a, 0));
-      return { sc, net: m.net, lines, bt, at, profitB: r2s(m.net - bt), marginB: m.net ? Math.round(((m.net - bt) / m.net) * 100) : 0 };
+  const rows = (s.scopes || []).filter(scopeIn).map((sc) => {
+    const m = scopeMoney(sc),
+      bud = sc.bud || {},
+      act = { alu: 0, glass: 0, acc: 0, lab: 0, other: 0 };
+    (s.purchases || []).forEach((p) => {
+      const o = purOf(s, p);
+      if (o.scope === sc.id) act[BUD.some((b) => b[0] === o.bud) ? o.bud : "other"] += n(p.amount);
     });
+    (s.labor || []).forEach((l) => {
+      if (l.scope === sc.id) act.lab += laborAmt(l);
+    });
+    const lines = BUD.map(([k, l]) => ({ k, l, b: n(bud[k]), a: r2s(act[k]) })),
+      bt = r2s(lines.reduce((a, x) => a + x.b, 0)),
+      at = r2s(lines.reduce((a, x) => a + x.a, 0));
+    return { sc, net: m.net, lines, bt, at, profitB: r2s(m.net - bt), marginB: m.net ? Math.round(((m.net - bt) / m.net) * 100) : 0 };
+  });
   const loosePur = (s.purchases || []).filter((p) => !(s.scopes || []).some((sc) => sc.id === purOf(s, p).scope)),
     looseLab = (s.labor || []).filter((l) => !(s.scopes || []).some((sc) => sc.id === l.scope));
   return { rows, loosePur, looseLab };
@@ -15833,7 +16613,10 @@ function budgetHtml(s) {
    <p class="small muted" style="margin:0">${tr("اكتب ميزانية كل بند عند عرض السعر، ثم حدّد لكل فاتورة شراء وكل أجر عمّال العمل الذي يخصه. يظهر التنبيه بالأحمر عند تجاوز الميزانية.")}</p>
    ${B.rows
      .map(
-       (r, ri) => `<div class="entry bud"><div class="full row" style="justify-content:space-between"><b>${esc(r.sc.name || tr("عمل"))}</b><span class="small">${tr("قبل الضريبة")} <b class="num">${money(r.net)}</b></span></div>
+       (
+         r,
+         ri,
+       ) => `<div class="entry bud"><div class="full row" style="justify-content:space-between"><b>${esc(r.sc.name || tr("عمل"))}</b><span class="small">${tr("قبل الضريبة")} <b class="num">${money(r.net)}</b></span></div>
      ${r.lines
        .map((x) => {
          const over = x.b > 0 && x.a > x.b,
@@ -15849,26 +16632,40 @@ function budgetHtml(s) {
      B.loosePur.length || B.looseLab.length
        ? `<h3>${tr("لم تُحدد لأي عمل")}</h3><p class="small muted" style="margin:0">${tr("اختر البند أولاً ثم العمل.")}</p><div class="list">${B.loosePur
            .map(
-             (p) => `<div class="entry"><p class="full small" style="margin:0"><b>${U(p.supplier || p.desc || tr("فاتورة"))}</b> · <span class="num">${esc(p.date || "")}</span> · <b class="num">${money(p.amount)}</b></p>
-       <label>${tr("البند")}<select data-pm="${esc(p.id)}.bud">${BUD.filter((b) => b[0] !== "lab").map(([k, l]) => `<option value="${k}" ${(purOf(s, p).bud || "other") === k ? "selected" : ""}>${tr(l)}</option>`).join("")}</select></label>
+             (
+               p,
+             ) => `<div class="entry"><p class="full small" style="margin:0"><b>${U(p.supplier || p.desc || tr("فاتورة"))}</b> · <span class="num">${esc(p.date || "")}</span> · <b class="num">${money(p.amount)}</b></p>
+       <label>${tr("البند")}<select data-pm="${esc(p.id)}.bud">${BUD.filter((b) => b[0] !== "lab")
+         .map(([k, l]) => `<option value="${k}" ${(purOf(s, p).bud || "other") === k ? "selected" : ""}>${tr(l)}</option>`)
+         .join("")}</select></label>
        <label>${tr("العمل")}${wsel(purOf(s, p).scope || "", `data-pm="${esc(p.id)}.scope"`)}</label></div>`,
            )
            .join("")}${B.looseLab
            .map(
-             (l) => `<div class="entry"><p class="full small" style="margin:0"><b>${U(l.desc || tr("أجور عمال"))}</b> · <span class="num">${esc(l.date || "")}</span> · <b class="num">${money(laborAmt(l))}</b></p>
+             (
+               l,
+             ) => `<div class="entry"><p class="full small" style="margin:0"><b>${U(l.desc || tr("أجور عمال"))}</b> · <span class="num">${esc(l.date || "")}</span> · <b class="num">${money(laborAmt(l))}</b></p>
        <label class="full">${tr("العمل")}${wsel(l.scope || "", `data-lw="${esc(l.id)}"`)}</label></div>`,
            )
            .join("")}</div>`
        : ""
    }
-   ${(s.purchases || []).some((p) => purOf(s, p).scope) ? `<details><summary class="small">${tr("الفواتير الموزعة على الأعمال")}</summary><div class="list">${(s.purchases || [])
-     .filter((p) => purOf(s, p).scope)
-     .map(
-       (p) => `<div class="entry"><p class="full small" style="margin:0"><b>${U(p.supplier || p.desc || "")}</b> · <b class="num">${money(p.amount)}</b></p>
+   ${
+     (s.purchases || []).some((p) => purOf(s, p).scope)
+       ? `<details><summary class="small">${tr("الفواتير الموزعة على الأعمال")}</summary><div class="list">${(s.purchases || [])
+           .filter((p) => purOf(s, p).scope)
+           .map(
+             (
+               p,
+             ) => `<div class="entry"><p class="full small" style="margin:0"><b>${U(p.supplier || p.desc || "")}</b> · <b class="num">${money(p.amount)}</b></p>
        <label>${tr("العمل")}${wsel(purOf(s, p).scope || "", `data-pm="${esc(p.id)}.scope"`)}</label>
-       <label>${tr("البند")}<select data-pm="${esc(p.id)}.bud">${BUD.filter((b) => b[0] !== "lab").map(([k, l]) => `<option value="${k}" ${(purOf(s, p).bud || "other") === k ? "selected" : ""}>${tr(l)}</option>`).join("")}</select></label></div>`,
-     )
-     .join("")}</div></details>` : ""}</div>`;
+       <label>${tr("البند")}<select data-pm="${esc(p.id)}.bud">${BUD.filter((b) => b[0] !== "lab")
+         .map(([k, l]) => `<option value="${k}" ${(purOf(s, p).bud || "other") === k ? "selected" : ""}>${tr(l)}</option>`)
+         .join("")}</select></label></div>`,
+           )
+           .join("")}</div></details>`
+       : ""
+   }</div>`;
 }
 
 /* ---------- answers from links, put back if a save went over them ---------- */
@@ -16765,14 +17562,20 @@ function pplView() {
         T = payTotals(m);
       sub = `<span class="pt-s small muted">${esc(m)}</span>${T.rows.length ? `<b class="pt-v num" style="color:var(--good)">${money(T.allT)} ${tr("درهم")}</b>` : ""}`;
     } catch (e) {}
-    tiles.push(`<button class="ppltile" data-act="payopen"><span class="pt-ic pt-pay">${PPL_IC.pay}</span><b class="pt-t">${tr("المرتبات")}</b>${sub}</button>`);
+    tiles.push(
+      `<button class="ppltile" data-act="payopen"><span class="pt-ic pt-pay">${PPL_IC.pay}</span><b class="pt-t">${tr("المرتبات")}</b>${sub}</button>`,
+    );
   }
   if (hasPerm("docs")) {
     const D = S.edLoaded ? edDue() : [],
       red = D.filter((x) => x.days < 30).length;
     tiles.push(
       `<button class="ppltile" data-act="edopen">${D.length ? `<span class="pt-badge ${red ? "" : "warn"} num">${D.length}</span>` : ""}<span class="pt-ic pt-docs">${PPL_IC.docs}</span><b class="pt-t">${tr("وثائق العاملين")}</b><span class="pt-s small muted">${tr("هوية، جواز، إقامة")}</span>${
-        D.length ? `<b class="pt-v small" style="color:var(${red ? "--bad" : "--warn"})">${D.length} ${tr("تنتهي قريباً")}</b>` : S.edLoaded ? `<b class="pt-v small" style="color:var(--good)">✓ ${tr("كلها سليمة")}</b>` : ""
+        D.length
+          ? `<b class="pt-v small" style="color:var(${red ? "--bad" : "--warn"})">${D.length} ${tr("تنتهي قريباً")}</b>`
+          : S.edLoaded
+            ? `<b class="pt-v small" style="color:var(--good)">✓ ${tr("كلها سليمة")}</b>`
+            : ""
       }</button>`,
     );
   }
@@ -16907,7 +17710,8 @@ app.addEventListener("input", (e) => {
   if (t.id === "adv-emp") S.advEmp = t.value;
   const p = document.getElementById("adv-prev");
   if (p) p.innerHTML = advPreview();
-  if (t.id === "adv-n") document.querySelectorAll('[data-act="payadvn"]').forEach((x) => x.classList.toggle("primary", x.dataset.n === String(t.value)));
+  if (t.id === "adv-n")
+    document.querySelectorAll('[data-act="payadvn"]').forEach((x) => x.classList.toggle("primary", x.dataset.n === String(t.value)));
 });
 app.addEventListener("change", (e) => {
   if (e.target && e.target.id === "adv-emp") S.advEmp = e.target.value;
@@ -17527,8 +18331,23 @@ function schemaPanel() {
   if (!isAdmin() || S.mode !== "db" || !window.__schema) return "";
   if (S.schema === undefined) {
     S.schema = "loading";
-    window.__schema().then((v) => { S.schema = v; if (S.view === "settings") render(); }).catch(() => { S.schema = null; });
-    if (window.__roles) window.__roles().then((v) => { S.roles = v; if (S.view === "settings") render(); }).catch(() => {});
+    window
+      .__schema()
+      .then((v) => {
+        S.schema = v;
+        if (S.view === "settings") render();
+      })
+      .catch(() => {
+        S.schema = null;
+      });
+    if (window.__roles)
+      window
+        .__roles()
+        .then((v) => {
+          S.roles = v;
+          if (S.view === "settings") render();
+        })
+        .catch(() => {});
   }
   const roleWarn = rolesWarning();
   const st = S.schema && S.schema !== "loading" ? S.schema : null;
@@ -17578,32 +18397,37 @@ Object.entries({
     "This check is not available yet: run audit-setup.sql, payroll-setup.sql or limits-setup.sql, and what has and has not been run shows here.",
   "دالة accounts على الخادم قديمة: انشر accounts.ts ليعمل إقفال الدخول بعد المحاولات الخاطئة.":
     "The accounts function on the server is out of date: deploy accounts.ts so sign-in locks after wrong PINs.",
-  "شغّل الملف الناقص في Supabase: SQL Editor ← New query ← الصق ← Run.": "Run the missing file in Supabase: SQL Editor → New query → paste → Run.",
-  "السجل": "History",
-  "أنشأها": "created it",
-  "حذفها": "deleted it",
-  "عدّلها": "changed it",
+  "شغّل الملف الناقص في Supabase: SQL Editor ← New query ← الصق ← Run.":
+    "Run the missing file in Supabase: SQL Editor → New query → paste → Run.",
+  السجل: "History",
+  أنشأها: "created it",
+  حذفها: "deleted it",
+  عدّلها: "changed it",
   "غير معروف": "unknown",
   "جارٍ التحميل…": "Loading…",
   "لا توجد تعديلات مسجّلة بعد. السجل يبدأ من يوم تفعيله.": "No changes recorded yet. The history starts the day it is switched on.",
-  "سجل التعديلات غير مفعّل بعد: شغّل ملف audit-setup.sql مرة واحدة في Supabase.": "The change history is not switched on yet: run audit-setup.sql once in Supabase.",
+  "سجل التعديلات غير مفعّل بعد: شغّل ملف audit-setup.sql مرة واحدة في Supabase.":
+    "The change history is not switched on yet: run audit-setup.sql once in Supabase.",
   "تعذر تحميل السجل": "Could not load the history",
   "أرصدة العُهد في الخادم": "Custody balances on the server",
   "الحسابات في الخادم: العُهد والموردون والمرتبات والضريبة": "Figures on the server: custody, suppliers, payroll, VAT",
   "أرصدة العُهد والموردين والمرتبات والضريبة مطابقة لحساب الخادم": "Custody, supplier, payroll and VAT figures match the server's",
   "فرق بين التطبيق والخادم": "The app and the server differ",
-  "المورد": "Supplier",
-  "الموقع": "Site",
+  المورد: "Supplier",
+  الموقع: "Site",
   "الملف الناقص يُنشر تلقائياً مع التحديث القادم.": "The missing file is deployed automatically with the next update.",
   "الاستقرار: نسخة التطبيق وسجل الأخطاء": "Stability: app version and error log",
-  "نسخة جديدة من التطبيق متاحة. حدّثه الآن، فالنسخة الحالية لا تستطيع الحفظ.": "A new version of the app is available. Update now: this copy cannot save.",
+  "نسخة جديدة من التطبيق متاحة. حدّثه الآن، فالنسخة الحالية لا تستطيع الحفظ.":
+    "A new version of the app is available. Update now: this copy cannot save.",
   "تحديث الآن": "Update now",
   "أخطاء التطبيق": "App errors",
   "سجل الأخطاء غير مفعّل بعد على قاعدة البيانات.": "The error log is not switched on in the database yet.",
   "لا توجد أخطاء مسجّلة.": "No errors recorded.",
-  "عدّل شخص آخر هذه الحركة قبلك، فعُرضت آخر نسخة منها. أعد تعديلك إن لزم.": "Someone else changed this entry first, so its latest version is shown. Make your change again if needed.",
+  "عدّل شخص آخر هذه الحركة قبلك، فعُرضت آخر نسخة منها. أعد تعديلك إن لزم.":
+    "Someone else changed this entry first, so its latest version is shown. Make your change again if needed.",
   "نسخة التطبيق قديمة: حدّثه ثم أعد المحاولة": "This copy of the app is out of date: update it, then try again",
-  "عدّل شخص آخر هذا المستند قبلك. أغلقه وافتحه لترى آخر نسخة، ثم أعد تعديلك.": "Someone else changed this document first. Close and reopen it to see the latest version, then make your change again.",
+  "عدّل شخص آخر هذا المستند قبلك. أغلقه وافتحه لترى آخر نسخة، ثم أعد تعديلك.":
+    "Someone else changed this document first. Close and reopen it to see the latest version, then make your change again.",
   "نسخة خارجية مشفّرة": "Encrypted offsite backup",
   "اكتب كلمة مرور النسخ الخارجية (BACKUP_PASSWORD) لفتحها.": "Type the offsite backup password (BACKUP_PASSWORD) to open it.",
   "فتح النسخة": "Open the backup",
@@ -17620,7 +18444,10 @@ Object.entries({
 function appStale(on) {
   S.appStale = !!on;
   let bar = document.getElementById("stalebar");
-  if (!on) { if (bar) bar.remove(); return; }
+  if (!on) {
+    if (bar) bar.remove();
+    return;
+  }
   if (bar) return;
   bar = document.createElement("div");
   bar.id = "stalebar";
@@ -17631,10 +18458,17 @@ function appStale(on) {
 }
 function appStaleCheck() {
   if (!window.__appStale || !S.user) return;
-  window.__appStale().then((v) => { if (v === true) appStale(true); }).catch(() => {});
+  window
+    .__appStale()
+    .then((v) => {
+      if (v === true) appStale(true);
+    })
+    .catch(() => {});
 }
 setInterval(appStaleCheck, 10 * 60 * 1000);
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") appStaleCheck(); });
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") appStaleCheck();
+});
 
 const errSeen = new Set();
 function reportError(msg, stack, place) {
@@ -17645,16 +18479,28 @@ function reportError(msg, stack, place) {
   if (window.__logError) window.__logError({ msg, stack: String(stack || ""), place: place || S.view + (S.cur ? ":" + S.cur : "") });
 }
 window.addEventListener("error", (e) => reportError(e.message, e.error && e.error.stack));
-window.addEventListener("unhandledrejection", (e) => { const r = e.reason; reportError((r && (r.message || r.code)) || String(r), r && r.stack); });
+window.addEventListener("unhandledrejection", (e) => {
+  const r = e.reason;
+  reportError((r && (r.message || r.code)) || String(r), r && r.stack);
+});
 
 S.errList = undefined;
 function errorsPanel() {
   if (!(typeof cuEditor === "function" ? cuEditor() : isAdmin()) || S.mode !== "db" || !window.__errors) return "";
   const L = Array.isArray(S.errList) ? S.errList : [];
   return `<details class="panel" ${S.errOpen ? "open" : ""}><summary style="cursor:pointer;font-weight:600" data-act="erropen">🐞 ${tr("أخطاء التطبيق")}${L.length ? ` <span class="chip bad">${L.length}</span>` : ""}</summary>
-   ${S.errList === "loading" ? `<p class="small muted" style="margin:0">⏳</p>` : S.errList === null ? `<p class="small muted" style="margin:0">${tr("سجل الأخطاء غير مفعّل بعد على قاعدة البيانات.")}</p>`
-     : L.length ? L.map((e) => `<div class="audline"><div class="small"><b><bdi class="u">${esc(e.name || "—")}</bdi></b> · <span class="num">${esc(String(e.at).slice(0, 16).replace("T", " "))}</span> · <span class="muted">${esc(e.place || "")}</span></div><div class="small neg" dir="ltr">${esc(e.msg)}</div></div>`).join("")
-     : `<p class="small muted" style="margin:0">✓ ${tr("لا توجد أخطاء مسجّلة.")}</p>`}</details>`;
+   ${
+     S.errList === "loading"
+       ? `<p class="small muted" style="margin:0">⏳</p>`
+       : S.errList === null
+         ? `<p class="small muted" style="margin:0">${tr("سجل الأخطاء غير مفعّل بعد على قاعدة البيانات.")}</p>`
+         : L.length
+           ? L.map(
+               (e) =>
+                 `<div class="audline"><div class="small"><b><bdi class="u">${esc(e.name || "—")}</bdi></b> · <span class="num">${esc(String(e.at).slice(0, 16).replace("T", " "))}</span> · <span class="muted">${esc(e.place || "")}</span></div><div class="small neg" dir="ltr">${esc(e.msg)}</div></div>`,
+             ).join("")
+           : `<p class="small muted" style="margin:0">✓ ${tr("لا توجد أخطاء مسجّلة.")}</p>`
+   }</details>`;
 }
 app.addEventListener("click", (e) => {
   const b = e.target.closest('[data-act="erropen"]');
@@ -17663,7 +18509,16 @@ app.addEventListener("click", (e) => {
   S.errOpen = !S.errOpen;
   if (S.errOpen && !Array.isArray(S.errList)) {
     S.errList = "loading";
-    window.__errors().then((L) => { S.errList = L; render(); }).catch(() => { S.errList = null; render(); });
+    window
+      .__errors()
+      .then((L) => {
+        S.errList = L;
+        render();
+      })
+      .catch(() => {
+        S.errList = null;
+        render();
+      });
   }
   render();
 });
@@ -17674,7 +18529,8 @@ app.addEventListener("click", (e) => {
    A difference counts only if the next check shows the same one; it is then listed in Settings → قاعدة البيانات
    and logged once in the error log, so it can be traced before the server's figure is relied on. */
 S.balChk = null; // {at, ok, diffs:[{h,app,srv}]}
-let balPrev = "", balTimer = null;
+let balPrev = "",
+  balTimer = null;
 const balRound = (v) => Math.round(n(v) * 100) / 100;
 function balPending() {
   // cuT also holds the low-balance and idle reminders (keys starting with «_»): those are not saves
@@ -17734,17 +18590,28 @@ async function ledgerDiffs(cmp) {
 }
 async function balCheck() {
   if (!isAdmin() || S.mode !== "db" || !S.cuLoaded || !window.__balances) return;
-  if (balPending()) { balSoon(); return; }
+  if (balPending()) {
+    balSoon();
+    return;
+  }
   const srv = await window.__balances().catch(() => null);
   if (!srv || srv.main == null) return;
-  if (balPending()) { balSoon(); return; }
+  if (balPending()) {
+    balSoon();
+    return;
+  }
   const names = new Set([...holders(), ...Object.keys(srv.holders || {})]);
   const diffs = [];
-  const cmp = (h, a, b) => { if (Math.abs(balRound(a) - balRound(b)) > 0.009) diffs.push({ h, app: balRound(a), srv: balRound(b) }); };
+  const cmp = (h, a, b) => {
+    if (Math.abs(balRound(a) - balRound(b)) > 0.009) diffs.push({ h, app: balRound(a), srv: balRound(b) });
+  };
   cmp("main", holderBal("main"), srv.main);
   names.forEach((h) => cmp(h, holderBal(h), (srv.holders || {})[h] || 0));
   await ledgerDiffs(cmp);
-  if (balPending()) { balSoon(); return; }
+  if (balPending()) {
+    balSoon();
+    return;
+  }
   const key = JSON.stringify(diffs);
   const steady = key === balPrev;
   balPrev = key;
@@ -17755,10 +18622,14 @@ async function balCheck() {
     return;
   }
   S.balChk = { at: Date.now(), ok: !diffs.length, diffs };
-  if (diffs.length) reportError("ledger differs from the server: " + diffs.map((d) => `${d.h} app ${d.app} server ${d.srv}`).join("; "), "", "balance");
+  if (diffs.length)
+    reportError("ledger differs from the server: " + diffs.map((d) => `${d.h} app ${d.app} server ${d.srv}`).join("; "), "", "balance");
   if (S.view === "settings") render();
 }
-function balSoon() { clearTimeout(balTimer); balTimer = setTimeout(balCheck, 8000); }
+function balSoon() {
+  clearTimeout(balTimer);
+  balTimer = setTimeout(balCheck, 8000);
+}
 setInterval(balCheck, 5 * 60 * 1000);
 function balLine() {
   const c = S.balChk;

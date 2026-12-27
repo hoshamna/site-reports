@@ -102,7 +102,7 @@ function cuLocal() {
 }
 function cuSync(x) {
   if (!x || x.kind !== "exp" || !isAdmin()) return;
-  const want = S.sites[x.target] ? x.target : null;
+  const want = S.sites[x.target] && isCost(x) ? x.target : null;
   if (x.purSite && x.purSite !== want) {
     const o = S.sites[x.purSite];
     if (o && o.purchases) {
@@ -634,8 +634,9 @@ const isCashX = (x) => isExp(x) && x.pay !== "credit" && x.pay !== "gm";
 /* part paid, the rest on credit (Dec 2026): an invoice on credit may carry «paid», what was paid at once from the custody
    of whoever bought it. The custody loses that part; the supplier is owed the rest. Same rules in ledger-setup.sql. */
 const paidNow = (x) => (isExp(x) && x.pay === "credit" ? Math.min(Math.max(0, n(x.paid)), Math.max(0, n(x.amount))) : 0);
-const fromCu = (x) => (isCashX(x) ? n(x.amount) : paidNow(x)); // what an invoice takes out of a custody
-const onCredit = (x) => (isExp(x) && x.pay === "credit" ? n(x.amount) - paidNow(x) : 0); // what it leaves owed to the supplier
+// a statement or a refused transaction (docType, Dec 2026) is no expense: it takes nothing and leaves nothing owed
+const fromCu = (x) => (!isCost(x) ? 0 : isCashX(x) ? n(x.amount) : paidNow(x)); // what an invoice takes out of a custody
+const onCredit = (x) => (isCost(x) && x.pay === "credit" ? n(x.amount) - paidNow(x) : 0); // what it leaves owed to the supplier
 // when an invoice on credit falls due: its own date, else the supplier's terms (settings, 30 days by default) after the invoice
 const cuTermDays = () => Math.max(0, Math.round(n(S.settings.cuTerms ?? 30)));
 function dueOf(x) {
@@ -652,7 +653,7 @@ function carSpend(from, to) {
     rows[c.n] = { n: c.n, fuel: 0, fix: 0, other: 0, total: 0, count: 0 };
   });
   Object.values(S.cu).forEach((x) => {
-    if (!isExp(x) || !String(x.target || "").startsWith("car:")) return;
+    if (!isCost(x) || !String(x.target || "").startsWith("car:")) return;
     const d = dateOf(x);
     if ((from && d < from) || (to && d > to)) return;
     const k = x.target.slice(4);
@@ -689,7 +690,7 @@ function cuSuppliers() {
   };
   cuCredit().forEach(add);
   Object.values(S.cu).forEach((x) => {
-    if (isExp(x) && x.pay === "credit") {
+    if (isCost(x) && x.pay === "credit") {
       const s = add(x.supplier);
       s.inv.push(x);
       // the part paid at once shows in the supplier's statement as a payment on the invoice's day

@@ -175,7 +175,7 @@ select pg_temp.expect((select (data->>'amount')::int from custody where id = 'g1
 select pg_temp.expect((select v from r where k = 'g_del_own') = 'denied' and exists (select 1 from custody where id = 'g4'), 'an employee cannot delete even his own invoice');
 select pg_temp.expect((select v from r where k = 'g_old') = 'denied', 'an unsaved invoice locks itself after 24 hours');
 set role authenticated; set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
-update custody set data = data || '{"ok":true,"amount":61}' where id = 'g1';
+update custody set data = data || '{"ok":true,"amount":61,"fileId":"pic-g1"}' where id = 'g1';
 do $$ begin update custody set data = data || '{"amount":999}' where id = 'g1'; insert into r values ('g_upd', 'allowed'); exception when others then insert into r values ('g_upd', 'denied'); end $$;
 reset role;
 select pg_temp.expect((select (data->>'amount')::int from custody where id = 'g1') = 61 and (select v from r where k = 'g_upd') = 'denied', 'after «✓ حفظ» the employee can no longer change it');
@@ -562,3 +562,66 @@ end $$;
 select pg_temp.expect((select v::jsonb -> 0 ->> 'seen' from r where k = 'dx') = 'false', 'documents: a document never notified is marked unseen (first notice due)');
 select pg_temp.expect((select v::jsonb -> 0 ->> 'seen' from r where k = 'dx2') = 'true', 'documents: once notified it is seen (marking twice is harmless)');
 select pg_temp.expect((select v from r where k = 'dn_auth') = 'closed', 'documents: the notice record is closed to the app (server only)');
+
+-- ===================== the accountant's rules (accountant-setup.sql, Dec 2026) =====================
+set request.jwt.claim.sub = '';
+delete from custody; delete from docs where id like 'ac%'; delete from vat_locks;
+insert into custody (id, data) values
+  ('ac_old', '{"kind":"exp","amount":100,"date":"2026-10-15","supplier":"Old","ok":true}'),            -- inside the quarter to lock
+  ('ac_old2', '{"kind":"exp","amount":40,"date":"2026-10-20","createdAt":1000,"ok":true}');           -- an old record without image: left alone
+set role authenticated;
+-- Hesham (editor) and a buyer: no future date for anyone
+set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+do $$ begin insert into custody (id, data) values ('ac_f1', jsonb_build_object('kind','exp','amount',5,'date', to_char((now() at time zone 'Asia/Dubai') + interval '2 days','YYYY-MM-DD'))); insert into r values ('ac_fut_h','allowed'); exception when others then insert into r values ('ac_fut_h','denied'); end $$;
+do $$ begin insert into custody (id, data) values ('ac_f2', jsonb_build_object('kind','dep','amount',5,'date', to_char((now() at time zone 'Asia/Dubai') + interval '1 day','YYYY-MM-DD'))); insert into r values ('ac_fut_dep','allowed'); exception when others then insert into r values ('ac_fut_dep','denied'); end $$;
+do $$ begin insert into custody (id, data) values ('ac_t', jsonb_build_object('kind','exp','amount',5,'date', public.acct_today(),'fileId','f1')); insert into r values ('ac_today','allowed'); exception when others then insert into r values ('ac_today','denied'); end $$;
+-- a record without its document, saved: a reason or a signed voucher (salaries apart); older records are left alone
+do $$ begin insert into custody (id, data) values ('ac_n1', jsonb_build_object('kind','exp','amount',50,'date',public.acct_today(),'createdAt',1798387300000,'ok',true)); insert into r values ('ac_nofile','allowed'); exception when others then insert into r values ('ac_nofile','denied'); end $$;
+do $$ begin insert into custody (id, data) values ('ac_n2', jsonb_build_object('kind','exp','amount',50,'date',public.acct_today(),'createdAt',1798387300000,'ok',true,'noFileWhy','daily labour')); insert into r values ('ac_why','allowed'); exception when others then insert into r values ('ac_why','denied'); end $$;
+do $$ begin insert into custody (id, data) values ('ac_n3', jsonb_build_object('kind','exp','amount',50,'date',public.acct_today(),'createdAt',1798387300000,'ok',true,'vch',jsonb_build_object('name','Ali','sig','data:image/png;base64,x'))); insert into r values ('ac_vch','allowed'); exception when others then insert into r values ('ac_vch','denied'); end $$;
+do $$ begin insert into custody (id, data) values ('ac_n4', jsonb_build_object('kind','exp','amount',50,'date',public.acct_today(),'createdAt',1798387300000,'ok',true,'vch',jsonb_build_object('name','Ali'))); insert into r values ('ac_vch_nosig','allowed'); exception when others then insert into r values ('ac_vch_nosig','denied'); end $$;
+do $$ begin insert into custody (id, data) values ('ac_n5', jsonb_build_object('kind','exp','amount',50,'cat','salary','date',public.acct_today(),'createdAt',1798387300000,'ok',true)); insert into r values ('ac_salary','allowed'); exception when others then insert into r values ('ac_salary','denied'); end $$;
+do $$ begin update custody set data = data || '{"desc":"x"}' where id = 'ac_old2'; insert into r values ('ac_oldrec','allowed'); exception when others then insert into r values ('ac_oldrec','denied'); end $$;
+-- where the money came from: deposits, the GM's direct payments, supplier payments by transfer
+do $$ begin insert into custody (id, data) values ('ac_d1', jsonb_build_object('kind','dep','amount',500,'date',public.acct_today(),'createdAt',1798387300000,'ok',true,'fileId','f')); insert into r values ('ac_dep_nosrc','allowed'); exception when others then insert into r values ('ac_dep_nosrc','denied'); end $$;
+do $$ begin insert into custody (id, data) values ('ac_d2', jsonb_build_object('kind','dep','amount',500,'date',public.acct_today(),'createdAt',1798387300000,'ok',true,'fileId','f','src','owner')); insert into r values ('ac_dep_src','allowed'); exception when others then insert into r values ('ac_dep_src','denied'); end $$;
+do $$ begin insert into custody (id, data) values ('ac_g1', jsonb_build_object('kind','exp','pay','gm','amount',500,'date',public.acct_today(),'createdAt',1798387300000,'ok',true,'fileId','f')); insert into r values ('ac_gm_nosrc','allowed'); exception when others then insert into r values ('ac_gm_nosrc','denied'); end $$;
+do $$ begin insert into custody (id, data) values ('ac_s1', jsonb_build_object('kind','spay','method','transfer','amount',500,'date',public.acct_today(),'createdAt',1798387300000,'ok',true,'src','loan')); insert into r values ('ac_spay_src','allowed'); exception when others then insert into r values ('ac_spay_src','denied'); end $$;
+-- locking a quarter: Hesham and GM only, once it has ended; then nothing dated inside it changes
+set request.jwt.claim.sub = '44444444-4444-4444-4444-444444444444';
+do $$ begin perform lock_vat_quarter('2026-Q4x', '2026-10-01', '2026-10-31'); insert into r values ('ac_lock_salem','allowed'); exception when others then insert into r values ('ac_lock_salem','denied'); end $$;
+set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+do $$ begin perform lock_vat_quarter('2099-Q1', '2099-01-01', '2099-03-31'); insert into r values ('ac_lock_open','allowed'); exception when others then insert into r values ('ac_lock_open','denied'); end $$;
+select lock_vat_quarter('2026-Q4x', '2026-10-01', '2026-10-31');
+insert into r select 'ac_list', vat_locks_list()::text;
+do $$ begin insert into custody (id, data) values ('ac_l1', '{"kind":"exp","amount":10,"date":"2026-10-10","fileId":"f"}'); insert into r values ('ac_lk_ins','allowed'); exception when others then insert into r values ('ac_lk_ins','denied'); end $$;
+do $$ begin update custody set data = data || '{"amount":99}' where id = 'ac_old'; insert into r values ('ac_lk_upd','allowed'); exception when others then insert into r values ('ac_lk_upd','denied'); end $$;
+do $$ begin update custody set data = data || '{"date":"2026-11-15"}' where id = 'ac_old'; insert into r values ('ac_lk_move','allowed'); exception when others then insert into r values ('ac_lk_move','denied'); end $$;
+do $$ begin update custody set data = data || '{"rev":{"by":"GM"}}' where id = 'ac_old'; insert into r values ('ac_lk_rev','allowed'); exception when others then insert into r values ('ac_lk_rev','denied'); end $$;
+do $$ begin delete from custody where id = 'ac_old'; insert into r values ('ac_lk_del', case when found then 'allowed' else 'none' end); exception when others then insert into r values ('ac_lk_del','denied'); end $$;
+do $$ begin insert into custody (id, data) values ('ac_late', jsonb_build_object('kind','exp','amount',10,'date',public.acct_today(),'origDate','2026-10-10','lateRev',true,'fileId','f')); insert into r values ('ac_lk_late','allowed'); exception when others then insert into r values ('ac_lk_late','denied'); end $$;
+-- documents: no future date; nothing dated in the locked quarter
+do $$ begin insert into docs (id, data) values ('ac_doc1', jsonb_build_object('kind','tax','status','new','invoiceDate',to_char((now() at time zone 'Asia/Dubai') + interval '3 days','YYYY-MM-DD'))); insert into r values ('ac_doc_fut','allowed'); exception when others then insert into r values ('ac_doc_fut','denied'); end $$;
+do $$ begin insert into docs (id, data) values ('ac_doc2', '{"kind":"cn","status":"issued","no":"CN/2026/009","invoiceDate":"2026-10-12"}'); insert into r values ('ac_doc_lk','allowed'); exception when others then insert into r values ('ac_doc_lk','denied'); end $$;
+-- reopening: a written reason, kept with who reopened
+do $$ begin perform reopen_vat_quarter('2026-Q4x', ''); insert into r values ('ac_reopen_noreason','allowed'); exception when others then insert into r values ('ac_reopen_noreason','denied'); end $$;
+select reopen_vat_quarter('2026-Q4x', 'late supplier invoice');
+do $$ begin update custody set data = data || '{"amount":99}' where id = 'ac_old'; insert into r values ('ac_after_reopen','allowed'); exception when others then insert into r values ('ac_after_reopen','denied'); end $$;
+reset role; reset request.jwt.claim.sub;
+select pg_temp.expect((select v from r where k = 'ac_fut_h') = 'denied' and (select v from r where k = 'ac_fut_dep') = 'denied' and (select v from r where k = 'ac_today') = 'allowed', 'accountant: no date in the future, even for Hesham; today is fine');
+select pg_temp.expect((select v from r where k = 'ac_nofile') = 'denied' and (select v from r where k = 'ac_vch_nosig') = 'denied', 'accountant: a new record without its document needs a reason or a signed voucher');
+select pg_temp.expect((select v from r where k = 'ac_why') = 'allowed' and (select v from r where k = 'ac_vch') = 'allowed' and (select v from r where k = 'ac_salary') = 'allowed' and (select v from r where k = 'ac_oldrec') = 'allowed', 'accountant: a reason, a signed voucher or a salary is enough; old records are left alone');
+select pg_temp.expect((select v from r where k = 'ac_dep_nosrc') = 'denied' and (select v from r where k = 'ac_gm_nosrc') = 'denied' and (select v from r where k = 'ac_dep_src') = 'allowed' and (select v from r where k = 'ac_spay_src') = 'allowed', 'accountant: deposits and the GM''s direct payments say where the money came from');
+select pg_temp.expect((select v from r where k = 'ac_lock_salem') = 'denied' and (select v from r where k = 'ac_lock_open') = 'denied', 'accountant: only Hesham or GM lock a quarter, and only once it has ended');
+select pg_temp.expect((select v::jsonb -> 0 ->> 'by' from r where k = 'ac_list') = 'هشام', 'accountant: the lock keeps who locked it');
+select pg_temp.expect((select v from r where k = 'ac_lk_ins') = 'denied' and (select v from r where k = 'ac_lk_upd') = 'denied' and (select v from r where k = 'ac_lk_move') = 'denied' and (select v from r where k = 'ac_lk_del') = 'denied', 'accountant: nothing dated in a locked quarter is added, changed, moved out or deleted');
+select pg_temp.expect((select v from r where k = 'ac_lk_rev') = 'allowed' and (select v from r where k = 'ac_lk_late') = 'allowed', 'accountant: a review mark still allowed; a late invoice goes in the open period with its first date');
+select pg_temp.expect((select v from r where k = 'ac_doc_fut') = 'denied' and (select v from r where k = 'ac_doc_lk') = 'denied', 'accountant: documents: no future date, none in a locked quarter');
+select pg_temp.expect((select v from r where k = 'ac_reopen_noreason') = 'denied' and (select v from r where k = 'ac_after_reopen') = 'allowed', 'accountant: reopening needs a reason; then the quarter takes changes again');
+select pg_temp.expect((select count(*) from vat_lock_log where quarter = '2026-Q4x' and action = 'reopen' and by_name = 'هشام' and reason = 'late supplier invoice') = 1, 'accountant: the reopening is logged with who and why');
+-- tax-incomplete and not-an-expense as the server reads them
+select pg_temp.expect(vat_incomplete('{"amount":600,"vat":28.57,"invNo":"1","supTrn":"100000000000003","buyer":"Aseel"}', 500) = false, 'accountant: a complete tax invoice');
+select pg_temp.expect(vat_incomplete('{"amount":600,"vat":28.57,"supTrn":"100000000000003","buyer":"Aseel"}', 500) and vat_incomplete('{"amount":600,"invNo":"1","supTrn":"100000000000003","buyer":"Aseel"}', 500)
+  and vat_incomplete('{"amount":600,"vat":28.57,"invNo":"1","supTrn":"1000","buyer":"Aseel"}', 500) and vat_incomplete('{"amount":600,"vat":28.57,"invNo":"1","supTrn":"100000000000003"}', 500), 'accountant: missing number, VAT, TRN or buyer makes it incomplete');
+select pg_temp.expect(vat_incomplete('{"amount":600,"vat":28.57,"net":500,"invNo":"1","supTrn":"100000000000003","buyer":"Aseel"}', 500) and not vat_incomplete('{"amount":600,"vat":28.57,"net":571.43,"invNo":"1","supTrn":"100000000000003","buyer":"Aseel"}', 500), 'accountant: net + VAT must equal the total');
+select pg_temp.expect(not vat_incomplete('{"amount":300}', 500), 'accountant: under the threshold it is not checked');

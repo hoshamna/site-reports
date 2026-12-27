@@ -104,7 +104,8 @@ test("a reviewed invoice shows as reviewed to the employee; a full-access user c
 
 test("only Hesham and GM change invoices; an employee saves his own, then it is locked; another full-access user cannot edit", async (t) => {
   const app = await openApp({ init: () => { setTimeout(() => { const D = window.__mockDB(); const c = (id, d) => { D.custody[id] = { id, created_by: null, data: { id, createdAt: Date.now(), hv: 2, kind: "exp", by: "أحمد", holder: "main", target: "gen", cat: "acc", pay: "cash", supplier: "S", date: "2026-11-13", ...d } }; };
-    c("e1", { supplier: "New shop", amount: 30 });
+    // a new invoice with its image and today's date (a record without its document needs a reason; an old date a second tap)
+    const d = new Date(); c("e1", { supplier: "New shop", amount: 30, fileId: "img1", date: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` });
     c("e2", { supplier: "Saved shop", amount: 20, ok: true });
     c("e3", { supplier: "Old shop", amount: 10, createdAt: Date.now() - 2 * 864e5 }); }, 0); } });
   t.after(() => app.close()); const { page } = app;

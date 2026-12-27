@@ -39,8 +39,26 @@ app.addEventListener("input", (e) => {
     timers._set = setTimeout(settingsSave, 600);
     return;
   }
+  if (t.id === "vat-why") {
+    S.vatWhy = t.value;
+    return;
+  }
+  if (t.dataset.vch) {
+    const v = S.cu[t.dataset.vch];
+    if (!v) return;
+    if (!cuOrig[v.id]) cuOrig[v.id] = JSON.parse(JSON.stringify(v));
+    v.vch = { ...(v.vch || {}), name: t.value };
+    const card = t.closest(".cuent");
+    card && card.querySelectorAll(".cunsaved,.cucx").forEach((el) => (el.hidden = false));
+    return;
+  }
   if (!t.dataset.cu) return;
   const [id, k] = t.dataset.cu.split(".");
+  if (k === "date" && dayFuture(t.value)) {
+    toast(tr("التاريخ في المستقبل. اكتب تاريخ الفاتورة الفعلي."));
+    t.value = (S.cu[id] && S.cu[id].date) || today();
+    return;
+  }
   const x = S.cu[id];
   if (!x) return;
   if (!cuOrig[id]) cuOrig[id] = JSON.parse(JSON.stringify(x));
@@ -89,6 +107,7 @@ const CU_ACTS = {
     S.view = "cust";
     S.pick = null;
     S.cuSup = null;
+    vatLocksLoad();
     render();
     window.scrollTo(0, 0);
   },
@@ -509,10 +528,112 @@ const CU_ACTS = {
     settingsUndo(L, prev, "🗑️ تم الحذف");
     render();
   },
+  cuacopenl: async ({ b }) => {
+    S.cuSec = "acct";
+    S.acctL = b.dataset.k;
+    render();
+  },
+  cuacl: async ({ b }) => {
+    S.acctL = b.dataset.k;
+    render();
+  },
+  cuacopen: async ({ b }) => {
+    const id = b.dataset.id,
+      x = S.cu[id];
+    if (!x) return;
+    S.cuOld = true;
+    S.cuF = "all";
+    S.cuH = null;
+    S.cuCar = null;
+    S.vatShow = null;
+    S.cuSup = null;
+    if (!cuLocked(x)) S.cuEdit = id;
+    render();
+    setTimeout(() => {
+      const el = document.getElementById(`cu-${id}-amount`) || document.querySelector(`[data-id="${id}"]`);
+      el && el.scrollIntoView({ block: "center" });
+    }, 60);
+  },
+  cuacxls: async ({ b }) => {
+    if (S.busy) return;
+    const from = (document.getElementById("ax-from") || {}).value,
+      to = (document.getElementById("ax-to") || {}).value;
+    if (!from || !to || from > to) {
+      toast(tr("اختر الفترة: من تاريخ إلى تاريخ"));
+      return;
+    }
+    S.axFrom = from;
+    S.axTo = to;
+    S.busy = "ax";
+    render();
+    try {
+      if (!downloads) throw new Error(tr("الحفظ غير متاح في هذا العرض"));
+      await downloads.save({ filename: `${tr("للمحاسب")} ${from} - ${to}.xlsx`, data: zipStore(acctXlsxParts(from, to)) });
+    } catch (err) {
+      if (!(err && err.code === "declined")) toast(tr("تعذر إنشاء الملف: ") + ((err && err.message) || ""));
+    }
+    S.busy = false;
+    render();
+  },
+  cusigclr: async ({ x }) => {
+    if (!x) return;
+    if (!cuOrig[x.id]) cuOrig[x.id] = JSON.parse(JSON.stringify(x));
+    if (x.vch) delete x.vch.sig;
+    render();
+  },
+  cuvchpdf: async ({ x }) => {
+    if (!x || S.busy) return;
+    S.busy = "cust";
+    render();
+    try {
+      await makeVchPdf(x);
+    } catch (err) {
+      toast(tr("تعذر إنشاء الملف: ") + ((err && err.message) || ""));
+    }
+    S.busy = false;
+    render();
+  },
+  // a record that pays old invoices (not a new expense): it becomes a payment to the supplier, same amount, date and image
+  cutospay: async ({ x }) => {
+    if (!x || !isExp(x) || !cuEditor()) return;
+    if (!String(x.supplier || "").trim()) {
+      toast(tr("اكتب اسم المورد أولاً"));
+      return;
+    }
+    if (!armTwice("cutospay" + x.id, 5000)) return;
+    const snap = cuSnap([x.id]);
+    const was = x.pay;
+    [
+      "pay",
+      "paid",
+      "target",
+      "cat",
+      "vat",
+      "net",
+      "supTrn",
+      "buyer",
+      "buyerTrn",
+      "vatCo",
+      "vatCoHand",
+      "docType",
+      "invNo",
+      "due",
+      "holder",
+    ].forEach((k) => delete x[k]);
+    x.kind = "spay";
+    x.method = was === "gm" ? "transfer" : "cash";
+    x.fromExp = true;
+    cuPut(x, true);
+    S.cuEdit = null;
+    undoToast(tr("✓ صار سداداً للمورد"), snap);
+    render();
+  },
   cuedit: async ({ x, id }) => {
     if (x) {
       if (cuLocked(x)) {
-        toast("هذه الفاتورة محفوظة. تعديلها لهشام وGM فقط");
+        toast(
+          x.ok && rowLocked(x) ? tr("تاريخها داخل ربع ضريبي مقفل، فلا تُعدَّل ولا تُحذف.") : "هذه الفاتورة محفوظة. تعديلها لهشام وGM فقط",
+        );
         return;
       }
       S.cuEdit = id;
@@ -533,6 +654,20 @@ const CU_ACTS = {
       if (!(n(x.amount) > 0)) {
         toast("أدخل المبلغ أولاً");
         return;
+      }
+      const stop = acctCheck(x);
+      if (stop) {
+        toast(stop);
+        render();
+        return;
+      }
+      // an old date: asked once more, and the confirmation kept with the record
+      if (dayOld(x.date) && !x.oldOk && !x.lateRev) {
+        if (!armTwice("cuold" + id, 6000)) {
+          toast(tr("التاريخ أقدم من 30 يوماً. اضغط «✓ موافق» مرة أخرى للتأكيد."));
+          return;
+        }
+        x.oldOk = true;
       }
       const snap = cuOrig[id] ? { [id]: JSON.parse(JSON.stringify(cuOrig[id])) } : cuSnap([id]);
       x.ok = true;

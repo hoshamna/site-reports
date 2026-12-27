@@ -51,7 +51,13 @@ function siteReport(from, to) {
         profit: r2(total - spentAll),
         // a site split into works: what each work got in the period and what is left on it
         works: hasScopes(s)
-          ? scopeCalc(s).rows.filter((w) => !w.out).map((w) => ({ name: w.sc.name || tr("عمل"), recvP: r2(w.pays.filter((p) => inP(p.date || "")).reduce((a, p) => a + n(p.amount), 0)), left: w.left }))
+          ? scopeCalc(s)
+              .rows.filter((w) => !w.out)
+              .map((w) => ({
+                name: w.sc.name || tr("عمل"),
+                recvP: r2(w.pays.filter((p) => inP(p.date || "")).reduce((a, p) => a + n(p.amount), 0)),
+                left: w.left,
+              }))
           : null,
       };
     })
@@ -72,14 +78,17 @@ const srepLabel = (p) => {
   return `${+d1} – ${+d2} ${monthName(y + "-" + m)}`;
 };
 function srepBody(R, forPdf) {
-  const line = (l, v, cls) => `<tr><td class="muted">${tr(l)}</td><td class="num ${cls || ""}" style="text-align:left">${money(v)}</td></tr>`;
+  const line = (l, v, cls) =>
+    `<tr><td class="muted">${tr(l)}</td><td class="num ${cls || ""}" style="text-align:left">${money(v)}</td></tr>`;
   return `<div class="srepsum"><div><span class="small muted">${tr("استلمنا في الفترة")}</span><b class="num pos">${money(R.recvP)}</b></div>
      <div><span class="small muted">${tr("صرفنا في الفترة")}</span><b class="num neg">${money(R.spentP)}</b></div></div>
    ${
      R.sites.length
        ? R.sites
            .map(
-             (x) => `<div class="srepsite"><div class="row" style="justify-content:space-between"><b><bdi>${esc(x.name)}</bdi></b><span class="small muted">${tr("العقد")} <span class="num">${money(x.total)}</span></span></div>
+             (
+               x,
+             ) => `<div class="srepsite"><div class="row" style="justify-content:space-between"><b><bdi>${esc(x.name)}</bdi></b><span class="small muted">${tr("العقد")} <span class="num">${money(x.total)}</span></span></div>
        <table style="width:100%">${line("استلمنا في الفترة", x.recvP, "pos")}${line("صرفنا في الفترة", x.spentP, "neg")}${line("المستلم حتى نهاية الفترة", x.recvAll)}${line("المصروف حتى نهاية الفترة", x.spentAll)}${line("الباقي عند العميل", x.remaining)}${line("الربح التقديري", x.profit)}</table>${
          (R.works || {})[x.id]
            ? `<table style="width:100%;margin-top:6px" class="small"><tr><th style="text-align:right">${tr("العمل")}</th><th>${tr("في الفترة")}</th><th>${tr("الباقي")}</th></tr>${R.works[x.id].map((w) => `<tr><td><bdi>${esc(w.name)}</bdi></td><td class="num" style="text-align:center">${money(w.recvP)}</td><td class="num" style="text-align:left">${money(w.left)}</td></tr>`).join("")}</table>`

@@ -84,17 +84,23 @@ function duesView() {
   const chqRow = (c) =>
     `<div class="entry" data-act="duesgo" data-id="${c.s.id}" role="button" style="cursor:pointer"><div class="full row" style="justify-content:space-between"><b>${U(c.s.name)}</b><span class="chip ${c.st === "bnc" || c.toDeposit ? "bad" : "ex"}">${chqLabel(c.st)}</span></div>
      <p class="full small" style="margin:0">${tr("شيك")} <bdi dir="ltr">${esc(c.p.chequeNo || "—")}</bdi> · ${esc(c.p.bank || "")} · <b class="num">${money(c.p.amount)}</b> · ${tr("تاريخه")} <span class="num">${esc(c.p.date || "—")}</span>${
-       c.st === "held" ? ` · ${c.days > 0 ? `${tr("بعد")} <span class="num">${c.days}</span> ${tr("يوماً")}` : c.days === 0 ? tr("اليوم") : `${tr("فات موعده")} <span class="num">${-c.days}</span> ${tr("يوماً")}`}` : ""
+       c.st === "held"
+         ? ` · ${c.days > 0 ? `${tr("بعد")} <span class="num">${c.days}</span> ${tr("يوماً")}` : c.days === 0 ? tr("اليوم") : `${tr("فات موعده")} <span class="num">${-c.days}</span> ${tr("يوماً")}`}`
+         : ""
      }</p></div>`;
   const dep = C.filter((c) => c.toDeposit),
     held = C.filter((c) => c.st === "held" && !c.toDeposit),
     inBank = C.filter((c) => c.st === "dep"),
     bnc = C.filter((c) => c.st === "bnc");
-  const sec = (t, L, note) => (L.length ? `<h3>${t} <span class="num">${L.length}</span> · <span class="num">${money(L.reduce((a, c) => a + n(c.p.amount), 0))}</span></h3>${note ? `<p class="small muted" style="margin:0">${note}</p>` : ""}<div class="list">${L.map(chqRow).join("")}</div>` : "");
+  const sec = (t, L, note) =>
+    L.length
+      ? `<h3>${t} <span class="num">${L.length}</span> · <span class="num">${money(L.reduce((a, c) => a + n(c.p.amount), 0))}</span></h3>${note ? `<p class="small muted" style="margin:0">${note}</p>` : ""}<div class="list">${L.map(chqRow).join("")}</div>`
+      : "";
   return `<div class="top top-site"><div class="brand"><button class="backbtn" data-act="duesback" aria-label="${tr("رجوع")}">${lang === "en" ? "←" : "→"}</button><span class="eyebrow u">${esc(coName())}</span><h1>💰 ${tr("المستحقات والشيكات")}</h1></div><div class="row">${userChip()}</div></div>
    <div class="panel"><h2>${tr("المستحق على العملاء")}</h2>
     <div class="stats" style="grid-template-columns:repeat(5,minmax(0,1fr))"><div class="stat hl"><span class="small muted">${tr("الإجمالي")}</span><b class="num">${money(R.total)}</b></div>${AGE_B.map(
-      ([, , l], i) => `<div class="stat ${i >= 2 && R.T[i] ? "badst" : ""}"><span class="small muted"><span class="num">${l}</span> ${tr("يوماً")}</span><b class="num">${money(R.T[i])}</b></div>`,
+      ([, , l], i) =>
+        `<div class="stat ${i >= 2 && R.T[i] ? "badst" : ""}"><span class="small muted"><span class="num">${l}</span> ${tr("يوماً")}</span><b class="num">${money(R.T[i])}</b></div>`,
     ).join("")}</div>
     <p class="small muted" style="margin:0">${tr("العمر يُحسب من أول يوم ظهرت فيه الدفعة مستحقة في التطبيق.")}</p>
     ${
@@ -144,7 +150,9 @@ function repDone(s) {
 // what holds the work up and is not ours: replies late at the consultant, issues marked as waiting on others, and lines written for this report
 function repBlockers(s) {
   const out = [];
-  (s.subs || []).filter(subLate).forEach((x) => out.push(`${x.code || ""} ${x.title || ""} — عند الاستشاري منذ ${daysSince(x.subDate)} يوماً بدون رد`.trim()));
+  (s.subs || [])
+    .filter(subLate)
+    .forEach((x) => out.push(`${x.code || ""} ${x.title || ""} — عند الاستشاري منذ ${daysSince(x.subDate)} يوماً بدون رد`.trim()));
   (s.issues || []).filter((x) => !isSnag(x) && x.ext && x.status !== "done").forEach((x) => out.push(x.text || "—"));
   String(s.repBlock || "")
     .split(/\n+/)
@@ -165,24 +173,22 @@ const BUD = [
 // which work and which budget line each purchase belongs to is kept per site (purMap), apart from the purchase itself
 const purOf = (s, p) => (s.purMap || {})[p.id] || {};
 function budCalc(s) {
-  const rows = (s.scopes || [])
-    .filter(scopeIn)
-    .map((sc) => {
-      const m = scopeMoney(sc),
-        bud = sc.bud || {},
-        act = { alu: 0, glass: 0, acc: 0, lab: 0, other: 0 };
-      (s.purchases || []).forEach((p) => {
-        const o = purOf(s, p);
-        if (o.scope === sc.id) act[BUD.some((b) => b[0] === o.bud) ? o.bud : "other"] += n(p.amount);
-      });
-      (s.labor || []).forEach((l) => {
-        if (l.scope === sc.id) act.lab += laborAmt(l);
-      });
-      const lines = BUD.map(([k, l]) => ({ k, l, b: n(bud[k]), a: r2s(act[k]) })),
-        bt = r2s(lines.reduce((a, x) => a + x.b, 0)),
-        at = r2s(lines.reduce((a, x) => a + x.a, 0));
-      return { sc, net: m.net, lines, bt, at, profitB: r2s(m.net - bt), marginB: m.net ? Math.round(((m.net - bt) / m.net) * 100) : 0 };
+  const rows = (s.scopes || []).filter(scopeIn).map((sc) => {
+    const m = scopeMoney(sc),
+      bud = sc.bud || {},
+      act = { alu: 0, glass: 0, acc: 0, lab: 0, other: 0 };
+    (s.purchases || []).forEach((p) => {
+      const o = purOf(s, p);
+      if (o.scope === sc.id) act[BUD.some((b) => b[0] === o.bud) ? o.bud : "other"] += n(p.amount);
     });
+    (s.labor || []).forEach((l) => {
+      if (l.scope === sc.id) act.lab += laborAmt(l);
+    });
+    const lines = BUD.map(([k, l]) => ({ k, l, b: n(bud[k]), a: r2s(act[k]) })),
+      bt = r2s(lines.reduce((a, x) => a + x.b, 0)),
+      at = r2s(lines.reduce((a, x) => a + x.a, 0));
+    return { sc, net: m.net, lines, bt, at, profitB: r2s(m.net - bt), marginB: m.net ? Math.round(((m.net - bt) / m.net) * 100) : 0 };
+  });
   const loosePur = (s.purchases || []).filter((p) => !(s.scopes || []).some((sc) => sc.id === purOf(s, p).scope)),
     looseLab = (s.labor || []).filter((l) => !(s.scopes || []).some((sc) => sc.id === l.scope));
   return { rows, loosePur, looseLab };
@@ -196,7 +202,10 @@ function budgetHtml(s) {
    <p class="small muted" style="margin:0">${tr("اكتب ميزانية كل بند عند عرض السعر، ثم حدّد لكل فاتورة شراء وكل أجر عمّال العمل الذي يخصه. يظهر التنبيه بالأحمر عند تجاوز الميزانية.")}</p>
    ${B.rows
      .map(
-       (r, ri) => `<div class="entry bud"><div class="full row" style="justify-content:space-between"><b>${esc(r.sc.name || tr("عمل"))}</b><span class="small">${tr("قبل الضريبة")} <b class="num">${money(r.net)}</b></span></div>
+       (
+         r,
+         ri,
+       ) => `<div class="entry bud"><div class="full row" style="justify-content:space-between"><b>${esc(r.sc.name || tr("عمل"))}</b><span class="small">${tr("قبل الضريبة")} <b class="num">${money(r.net)}</b></span></div>
      ${r.lines
        .map((x) => {
          const over = x.b > 0 && x.a > x.b,
@@ -212,26 +221,40 @@ function budgetHtml(s) {
      B.loosePur.length || B.looseLab.length
        ? `<h3>${tr("لم تُحدد لأي عمل")}</h3><p class="small muted" style="margin:0">${tr("اختر البند أولاً ثم العمل.")}</p><div class="list">${B.loosePur
            .map(
-             (p) => `<div class="entry"><p class="full small" style="margin:0"><b>${U(p.supplier || p.desc || tr("فاتورة"))}</b> · <span class="num">${esc(p.date || "")}</span> · <b class="num">${money(p.amount)}</b></p>
-       <label>${tr("البند")}<select data-pm="${esc(p.id)}.bud">${BUD.filter((b) => b[0] !== "lab").map(([k, l]) => `<option value="${k}" ${(purOf(s, p).bud || "other") === k ? "selected" : ""}>${tr(l)}</option>`).join("")}</select></label>
+             (
+               p,
+             ) => `<div class="entry"><p class="full small" style="margin:0"><b>${U(p.supplier || p.desc || tr("فاتورة"))}</b> · <span class="num">${esc(p.date || "")}</span> · <b class="num">${money(p.amount)}</b></p>
+       <label>${tr("البند")}<select data-pm="${esc(p.id)}.bud">${BUD.filter((b) => b[0] !== "lab")
+         .map(([k, l]) => `<option value="${k}" ${(purOf(s, p).bud || "other") === k ? "selected" : ""}>${tr(l)}</option>`)
+         .join("")}</select></label>
        <label>${tr("العمل")}${wsel(purOf(s, p).scope || "", `data-pm="${esc(p.id)}.scope"`)}</label></div>`,
            )
            .join("")}${B.looseLab
            .map(
-             (l) => `<div class="entry"><p class="full small" style="margin:0"><b>${U(l.desc || tr("أجور عمال"))}</b> · <span class="num">${esc(l.date || "")}</span> · <b class="num">${money(laborAmt(l))}</b></p>
+             (
+               l,
+             ) => `<div class="entry"><p class="full small" style="margin:0"><b>${U(l.desc || tr("أجور عمال"))}</b> · <span class="num">${esc(l.date || "")}</span> · <b class="num">${money(laborAmt(l))}</b></p>
        <label class="full">${tr("العمل")}${wsel(l.scope || "", `data-lw="${esc(l.id)}"`)}</label></div>`,
            )
            .join("")}</div>`
        : ""
    }
-   ${(s.purchases || []).some((p) => purOf(s, p).scope) ? `<details><summary class="small">${tr("الفواتير الموزعة على الأعمال")}</summary><div class="list">${(s.purchases || [])
-     .filter((p) => purOf(s, p).scope)
-     .map(
-       (p) => `<div class="entry"><p class="full small" style="margin:0"><b>${U(p.supplier || p.desc || "")}</b> · <b class="num">${money(p.amount)}</b></p>
+   ${
+     (s.purchases || []).some((p) => purOf(s, p).scope)
+       ? `<details><summary class="small">${tr("الفواتير الموزعة على الأعمال")}</summary><div class="list">${(s.purchases || [])
+           .filter((p) => purOf(s, p).scope)
+           .map(
+             (
+               p,
+             ) => `<div class="entry"><p class="full small" style="margin:0"><b>${U(p.supplier || p.desc || "")}</b> · <b class="num">${money(p.amount)}</b></p>
        <label>${tr("العمل")}${wsel(purOf(s, p).scope || "", `data-pm="${esc(p.id)}.scope"`)}</label>
-       <label>${tr("البند")}<select data-pm="${esc(p.id)}.bud">${BUD.filter((b) => b[0] !== "lab").map(([k, l]) => `<option value="${k}" ${(purOf(s, p).bud || "other") === k ? "selected" : ""}>${tr(l)}</option>`).join("")}</select></label></div>`,
-     )
-     .join("")}</div></details>` : ""}</div>`;
+       <label>${tr("البند")}<select data-pm="${esc(p.id)}.bud">${BUD.filter((b) => b[0] !== "lab")
+         .map(([k, l]) => `<option value="${k}" ${(purOf(s, p).bud || "other") === k ? "selected" : ""}>${tr(l)}</option>`)
+         .join("")}</select></label></div>`,
+           )
+           .join("")}</div></details>`
+       : ""
+   }</div>`;
 }
 
 /* ---------- answers from links, put back if a save went over them ---------- */

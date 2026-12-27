@@ -86,6 +86,12 @@
       signOut:async()=>{ session=null; SV("session",null); fireAuth("SIGNED_OUT"); return {error:null}; } },
     from:q,
     rpc:async(n,args)=>{
+      if(n==="vat_locks_list"){ if(role()!=="admin") return {data:null,error:{message:"not allowed"}}; return {data:Object.values(DB.vat_locks||{}).sort((x,y)=>x.from<y.from?-1:1),error:null}; }
+      if(n==="lock_vat_quarter"||n==="reopen_vat_quarter"){ if(!(window.__cuEditors||["هشام","GM"]).includes(name())) return {data:null,error:{code:"42501",message:"not allowed"}};
+        DB.vat_locks=DB.vat_locks||{}; DB.vat_lock_log=DB.vat_lock_log||[];
+        if(n==="lock_vat_quarter"){ DB.vat_locks[args.p_key]={key:args.p_key,from:args.p_from,to:args.p_to,by:name(),at:new Date().toISOString()}; DB.vat_lock_log.push({q:args.p_key,action:"lock",by:name()}); }
+        else { if(!String(args.p_reason||"").trim()) return {data:null,error:{message:"need: a written reason"}}; delete DB.vat_locks[args.p_key]; DB.vat_lock_log.push({q:args.p_key,action:"reopen",by:name(),reason:args.p_reason}); }
+        save(); return {data:null,error:null}; }
       if(n==="next_doc_no"||n==="set_doc_counter"){ if(role()!=="admin") return {data:null,error:{message:"not allowed"}}; if(window.__noDocsSql) return {data:null,error:{message:"Could not find the function public."+n,code:"PGRST202"}};
         seedCounters(); const C=DB.doc_counters; const k=args.p_counter;
         const used=Math.max(0,...Object.values(DB.docs||{}).filter(d=>d.data.counter===k).map(d=>+d.data.seq||0));

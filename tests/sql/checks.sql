@@ -625,3 +625,4 @@ select pg_temp.expect(vat_incomplete('{"amount":600,"vat":28.57,"supTrn":"100000
   and vat_incomplete('{"amount":600,"vat":28.57,"invNo":"1","supTrn":"1000","buyer":"Aseel"}', 500) and vat_incomplete('{"amount":600,"vat":28.57,"invNo":"1","supTrn":"100000000000003"}', 500), 'accountant: missing number, VAT, TRN or buyer makes it incomplete');
 select pg_temp.expect(vat_incomplete('{"amount":600,"vat":28.57,"net":500,"invNo":"1","supTrn":"100000000000003","buyer":"Aseel"}', 500) and not vat_incomplete('{"amount":600,"vat":28.57,"net":571.43,"invNo":"1","supTrn":"100000000000003","buyer":"Aseel"}', 500), 'accountant: net + VAT must equal the total');
 select pg_temp.expect(not vat_incomplete('{"amount":300}', 500), 'accountant: under the threshold it is not checked');
+select pg_temp.expect(not vat_incomplete('{"amount":600,"vat":28.57,"invNo":"1","supTrn":"100000000000003","vatCo":"yes"}', 500), 'accountant: «in the company''s name: yes» stands for the buyer');

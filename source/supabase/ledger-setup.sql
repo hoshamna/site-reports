@@ -42,7 +42,8 @@ language sql immutable as $fn$
     btrim(coalesce(d ->> 'invNo', '')) = ''
     or not (d ? 'vat' and jsonb_typeof(d -> 'vat') <> 'null' and btrim(d ->> 'vat') <> '')
     or length(regexp_replace(coalesce(d ->> 'supTrn', ''), '[^0-9]', '', 'g')) <> 15
-    or (btrim(coalesce(d ->> 'buyer', '')) = '' and regexp_replace(coalesce(d ->> 'buyerTrn', ''), '[^0-9]', '', 'g') = '')
+    or (btrim(coalesce(d ->> 'buyer', '')) = '' and regexp_replace(coalesce(d ->> 'buyerTrn', ''), '[^0-9]', '', 'g') = ''
+        and coalesce(d ->> 'vatCo', '') <> 'yes')   -- «in the company's name: yes» stands for the buyer (Jan 2027)
     or ((d ? 'net' and jsonb_typeof(d -> 'net') <> 'null' and btrim(d ->> 'net') <> '')
         and abs(round((public.js_num(d -> 'net') + public.js_num(d -> 'vat') - public.js_num(d -> 'amount')) * 100)) > 5))
 $fn$;

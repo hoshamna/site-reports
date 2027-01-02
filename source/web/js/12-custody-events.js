@@ -64,7 +64,11 @@ app.addEventListener("input", (e) => {
   if (!cuOrig[id]) cuOrig[id] = JSON.parse(JSON.stringify(x));
   x[k] = t.type === "number" ? (t.value === "" ? 0 : n(t.value)) : t.value;
   if (k === "holder" || k === "to") x.hv = 2;
-  if (k === "vatCo") x.vatCoHand = 1;
+  if (k === "vatCo") {
+    x.vatCoHand = 1;
+    // chosen «yes, in the company's name»: the buyer's field takes the company's name, if it is empty
+    if (x.vatCo === "yes" && !String(x.buyer || "").trim()) x.buyer = S.settings.legalName || S.settings.companyEn || "ASEEL ALUMINIUM & GLASS WORKS L.L.C";
+  }
   if (k === "pay" && x.pay === "credit" && x.supplier && !isCreditSup(x.supplier)) {
     S.settings.cuCredit = [...cuCredit(), x.supplier.trim()];
     settingsSave();

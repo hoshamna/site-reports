@@ -35,7 +35,8 @@ function taxGaps(x) {
   if (!String(x.invNo || "").trim()) g.push("رقم الفاتورة");
   if (!vatKnown(x)) g.push("الضريبة");
   if (digits(x.supTrn).length !== 15) g.push("TRN المورد");
-  if (!String(x.buyer || "").trim() && !digits(x.buyerTrn)) g.push("اسم المشتري");
+  // «invoice in the company's name: yes» (chosen after looking at the invoice) stands for the buyer's name (Jan 2027)
+  if (x.vatCo !== "yes" && !String(x.buyer || "").trim() && !digits(x.buyerTrn)) g.push("اسم المشتري");
   if (netOff(x)) g.push("الصافي + الضريبة ≠ الإجمالي");
   return g;
 }

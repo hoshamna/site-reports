@@ -104,15 +104,19 @@ test("2 tax-complete: 500 or more needs number, VAT, TRN and buyer, net + VAT = 
     x.invNo = "";
     __T.S.settings.vatMin = 2000;
     const d = { gaps: __T.taxGaps(x) };
-    return { a, b, c, d };
+    __T.S.settings.vatMin = 500; x.invNo = "G-1"; x.vatCo = ""; x.buyer = "";
+    const e = { gaps: __T.taxGaps(x) };
+    x.vatCo = "yes";
+    return { a, b, c, d, e };
   });
-  assert.deepEqual(r.a.gaps, ["رقم الفاتورة", "TRN المورد", "اسم المشتري"]);
+  assert.deepEqual(r.a.gaps, ["رقم الفاتورة", "TRN المورد"], "«in the company's name: yes» stands for the buyer");
   assert.deepEqual(r.a.inc, ["e3"]);
   assert.equal(r.a.pVat, 0, "not counted while incomplete");
   assert.deepEqual(r.b.gaps, ["الصافي + الضريبة ≠ الإجمالي"]);
   assert.deepEqual(r.c.gaps, []);
   assert.equal(r.c.pVat, 50, "counted once complete");
   assert.deepEqual(r.d.gaps, [], "the threshold comes from the settings");
+  assert.deepEqual(r.e.gaps, ["اسم المشتري"], "not marked in the company's name: the buyer's name is asked");
   await app.eval(() => {
     __T.S.settings.vatMin = 500;
     __T.S.cu.e3.invNo = "";
